@@ -14,6 +14,12 @@ import (
 	"unicode"
 )
 
+// issuesPage is where problems with redit are reported.
+const issuesPage = "https://github.com/orderofdan/redit/issues"
+
+// reportIssue ends a next step that asks for a report.
+const reportIssue = "report it at " + issuesPage + "."
+
 // Out is where status lines go: standard output.
 func Out() io.Writer {
 	return os.Stdout
