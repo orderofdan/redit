@@ -1,6 +1,6 @@
 # GitHub Actions for redit's CI
 
-Researched 2026-12-19 on the owner's Windows 11 PC, with gh logged in to the owner's account. Versions observed on that date: actions/checkout v7.0.1 (released 2026-07-20, commit 3d3c42e5aac5ba805825da76410c181273ba90b1), actions/setup-go v7.1.0 (released 2026-11-17, commit d8cbb8045d7f43706b9177cceb36c1f91a6644d5), runner images Ubuntu 26.04, macOS 26 arm64 and Windows Server 2025 (image 20261213). The repo is private (owner, 2026-12-19).
+Researched 2026-12-19 on the owner's Windows 11 PC, with gh logged in to the owner's account. Versions observed on that date: actions/checkout v7.0.1 (released 2026-07-20, commit 3d3c42e5aac5ba805825da76410c181273ba90b1), actions/setup-go v7.1.0 (released 2026-11-17, commit d8cbb8045d7f43706b9177cceb36c1f91a6644d5), runner images Ubuntu 26.04, macOS 26 arm64 and Windows Server 2025 (image 20261213). The repo was private at first, then made public (owner, 2026-12-19).
 
 ## Answer
 
@@ -15,10 +15,17 @@ Researched 2026-12-19 on the owner's Windows 11 PC, with gh logged in to the own
 
 - Pin each action to its full commit, with the version in a comment, so a moved tag cannot change what runs.
 - `permissions: contents: read`, since verify only reads the repo.
-- `concurrency` with `cancel-in-progress`, so a second push to the same branch stops the first run instead of paying for both.
+- `concurrency` with `cancel-in-progress` for pull requests only, so a newer push to a pull request stops the older run, while every commit pushed to main gets a full result. Update 2026-12-19: this was first set for every push, to save cost; a public repo runs free, and a cancelled run on main would leave that commit unchecked.
+- `timeout-minutes: 20`, because verify takes a few minutes and the default limit is 360 minutes.
 - `fail-fast: false`, so a failure on one system still shows the result on the others.
 
 ## Not tested
 
-- The run times and the cost per push on each system, until the first runs.
-- Whether govulncheck reaches its database from every runner; it needs the network.
+- The run times and the cost per push on each system, until the first runs (measured since; see the update below).
+- Whether govulncheck reaches its database from every runner; it needs the network (it did; see the update below).
+
+## Update 2026-12-19, the first runs
+
+The first run on the private repo did not start: every job failed with "The job was not started because recent account payments have failed or your spending limit needs to be increased." The owner made the repo public, where standard runners are free, so the cost estimate above matters only if it becomes private again.
+
+Measured on the first runs: verify took about 2.5 minutes on ubuntu-latest, 4 minutes on macos-latest and 4.5 minutes on windows-latest, with an empty cache. govulncheck reached its database on all three. A force push that replaced main on the first repo, which was deleted and recreated afterwards, did not start a run, although it changed Go files. This was seen once, the cause is unknown and was not looked into, so it is unverified; a push of main to the new repo started a run as expected.
