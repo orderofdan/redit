@@ -1,0 +1,47 @@
+# redit's protocol
+
+Version 1, written 2026-12-19 (RD-2.1). `internal/proto` implements it; decision 0003 explains the handshake and decision 0006 why redit has its own protocol.
+
+redit on the server connects to the helper, `redit-local run`, through the Unix socket that SSH forwards to the helper's TCP port. Both sides speak the same protocol version. Nothing about a file is sent until the handshake has succeeded.
+
+## Frames
+
+Every message is one frame: a 4-byte length in big-endian order, then that many bytes of JSON. The length is never 0. Before the handshake succeeds, a frame is at most 4 KiB, so a stranger cannot make either side hold a large message. After it, a frame is at most 64 MiB. A file is at most 8 MiB, the largest redit edits, and one message holds at most 40 MiB of files, five at the largest size, which base64 keeps within the frame limit.
+
+## Messages
+
+Each message is a JSON object with a `type` field. JSON is read strictly: an unknown field, a repeated field, invalid UTF-8, or a field that belongs to another type makes the message invalid. Byte strings, such as file content, challenges and proofs, are base64. Text a side may print, the `host`, `editor`, `text` and each file's `path`, holds only characters that print, so neither side can be made to print escape sequences, line breaks or direction overrides; a `code` is a short word of lower-case letters and hyphens. The types and their fields:
+
+- `hello`, from redit: `version` and a 32-byte `challenge`.
+- `challenge`, from the helper: `version`, its own 32-byte `challenge`, and a 32-byte `proof`.
+- `proof`, from redit: a 32-byte `proof`.
+- `ready`, from the helper: no fields. The handshake has succeeded.
+- `error`, from either side: a `code`, and an optional `text`. The handshake's codes are `wrong-key` and `version`, which carries the sender's `version`.
+- `open`, from redit: `files`, each with a `path` and `content`, the `host` as the user knows it, and the `line` to start on. The helper uses a path only as a name to show, never as a path on its computer.
+- `opened`, from the helper: the `editor` that opened the files, and `waits` when the editor reports that it closed.
+- `fetch`, from redit: asks for the files' current content.
+- `content`, from the helper: `files` with their current content.
+- `done`, from redit: the `outcome`, one of `saved`, `unchanged`, `cancelled` or `failed`, so the helper knows whether to keep the edited copy.
+
+## The handshake
+
+Both sides hold the same 32-byte key, which `redit-local setup` creates and copies to the server. Each side sends a random challenge, and each proves it holds the key with HMAC-SHA256 under the key, over a label for its role and then both challenges, redit's first. The labels are `redit/1 helper proof` and `redit/1 redit proof`, so neither side's proof can be sent back as the other's.
+
+1. redit sends `hello`.
+2. The helper sends `challenge`, with its proof.
+3. redit checks the helper's proof. Only then does it send `proof`, so redit proves nothing to, and sends nothing but its hello to, a program that does not hold the key.
+4. The helper checks redit's proof and sends `ready`.
+
+When a side finds a wrong proof, it sends `error` with the code `wrong-key` before it stops, so both sides report the same problem. When the first message names another version, the side that reads it sends `error` with the code `version` and its own version. It reads the version before the rest of the message, so a newer side whose messages have other fields is still told about the mismatch.
+
+When a side reads a message it cannot accept during the handshake, it closes the connection without a reply, and the other side reports that the connection was closed. Until the handshake succeeds, the other side is not proved, so an `error` message's `text` is not shown: only its code, a short word. The reason a side gives for refusing a message is always in its own words; it never repeats a type, a field name or other text from the message.
+
+The helper answers anyone who connects with its challenge and proof. That is safe: the proof is an HMAC over a challenge the helper has just made, which says nothing about the key and cannot be used in any later handshake. redit proves itself only after it has checked the helper's proof.
+
+The protocol version is not covered by the proofs themselves; the labels are. A later version must change the labels, so that proofs made for version 1 can never complete a handshake of another version.
+
+After `ready`, the session's messages may be sent, and the handshake's messages may not.
+
+## Timeouts
+
+The protocol has no timeouts of its own. The programs set deadlines on the connection: redit, so that a socket whose helper is not running, which connects and then says nothing, is reported rather than waited on; and the helper, so that a stranger who connects and says nothing cannot hold connections open.

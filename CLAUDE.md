@@ -63,7 +63,7 @@ If unsure about OpenSSH, sudo, a program that calls an editor, an editor's comma
 
 ## Where things are
 
-- Design: `docs/DESIGN.md`. Decisions: `docs/decisions/` (MADR). Research: `docs/research/`. Settings: `docs/SETTINGS.md` (from RD-2.4). User-visible changes: `CHANGELOG.md` under Unreleased.
+- Design: `docs/DESIGN.md`. Protocol: `docs/PROTOCOL.md`. Decisions: `docs/decisions/` (MADR). Research: `docs/research/`. Settings: `docs/SETTINGS.md` (from RD-2.4). User-visible changes: `CHANGELOG.md` under Unreleased.
 - Review: the `code-reviewer` agent in `.claude/agents/`, run from `/finish-task`.
 - The reference for this setup: the owner's melospeak and vmkit repos (`orderofdan` on GitHub).
 
@@ -78,5 +78,6 @@ If unsure about OpenSSH, sudo, a program that calls an editor, an editor's comma
 - Hook and script files must keep LF endings (`.gitattributes`) and be committed executable: `git update-index --chmod=+x FILE`.
 - Claude Code's hooks run `.claude/hooks/guard`, which runs a built copy of the dev program in `.tools/bin` and rebuilds it when a file in `internal/dev` is newer. While the dev program does not build, the last copy keeps guarding. A guard that builds but fails on every call blocks every Bash, Edit and Write call; then ask the owner to set `"disableAllHooks": true` in `.claude/settings.local.json` (Claude Code reloads it at once), fix the guard, and remove the setting again. Claude Code applies a change to `.claude/settings.json` hooks at once, in the running session.
 - The guard reads Bash and PowerShell commands word by word to find skipped hooks and writes into `backlog/`, with quoted text left out. It catches mistakes, not every way around it.
+- `encoding/json/v2` words some of its errors differently from one process to the next, on purpose. Tests check `errors.Is` and redit's own text, never the library's wording.
 - Released sshd versions leave forwarded socket files behind; a test that reconnects with the same socket path fails unless its sshd config sets `StreamLocalBindUnlink yes`.
 - Git on this PC has `core.autocrlf` set to true, and Python's text writes on Windows produce CRLF. `.gitattributes` keeps commits LF either way; when a script writes files, write LF (in Python, `newline=""` or `write_bytes`) so `git status` does not show files as changed after a commit.

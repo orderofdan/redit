@@ -4,6 +4,7 @@ title: 'Core decisions: compare, repair and editor arguments'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:55:13Z'
+updated_date: '2026-12-19T14:29:47Z'
 labels:
   - core
 milestone: m-1
@@ -37,3 +38,9 @@ internal/core: decide changed or unchanged, repair CRLF and byte-order marks the
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+The size limit is MaxFileSize in internal/proto, 8 MiB (8 << 20); the criterion's 8 MB means that. Reuse the constant rather than defining it again.
+<!-- SECTION:NOTES:END -->
