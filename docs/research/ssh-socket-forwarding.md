@@ -273,7 +273,7 @@ Sockets are named `redit-NAME.sock`, where NAME is the computer's name that `red
 
 ## Update 2026-12-19, end to end with a real sshd
 
-The end-to-end tests (RD-2.6) now run Ubuntu 24.04's OpenSSH 9.6p1 sshd (package 1:9.6p1-3ubuntu13.20) as an ordinary user on 127.0.0.1 in WSL Ubuntu 24.04, with the 9.6p1 client. CI is set to run them on GitHub's Ubuntu runners with the runner's own sshd; that a runner has one was not yet confirmed when this was written. What the WSL runs confirmed:
+The end-to-end tests (RD-2.6) now run Ubuntu 24.04's OpenSSH 9.6p1 sshd (package 1:9.6p1-3ubuntu13.20) as an ordinary user on 127.0.0.1 in WSL Ubuntu 24.04, with the 9.6p1 client. They also pass on GitHub's ubuntu-latest runner with its own `/usr/sbin/sshd` (CI run 50548932571 on 2026-12-19, commit 994ab3c); the job fails rather than skips when that sshd is missing, so it ran. The runner image lists OpenSSH 1:9.6p1-3ubuntu13.20. What the WSL runs confirmed:
 
 - sshd runs unprivileged from a folder of its own with `-D -e -f CONFIG`, a host key in a temporary folder, `UsePAM no` and `StrictModes no`; it needs no `/run/sshd`, because it only chroots when run as root. It lets in only the user running it. Unpacked from the package with `dpkg -x`, it needs `libwrap.so.0` from libwrap0, which WSL did not have, through `LD_LIBRARY_PATH`.
 - `SetEnv HOME=...` in sshd_config overrides the HOME of each session, and bash then reads that folder's `.bashrc`, not the real one; the session still starts in the user's real home folder.
