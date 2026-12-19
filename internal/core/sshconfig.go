@@ -109,7 +109,7 @@ const (
 // ErrBrokenBlock is a block of redit's in an SSH config that lacks its end,
 // or appears twice, which setup will not guess about.
 var ErrBrokenBlock = errors.New(
-	"has redit-local setup's begin and end lines for this host missing one, out of order, or twice",
+	"has redit-local setup's begin and end lines missing one, out of order, or twice",
 )
 
 // ErrConfigEncoding is an SSH config that is not plain text setup can add to:
@@ -119,46 +119,55 @@ var ErrBrokenBlock = errors.New(
 var ErrConfigEncoding = errors.New("is not saved as plain UTF-8 text without a byte order mark")
 
 // SetHostBlock gives the SSH config with redit's block for host holding
-// lines: the block replaced where it is, or added at the end, after a blank
-// line. Everything between the block's markers is setup's and is replaced,
-// lines a user added there included, as a comment in the block says. Every
-// line outside it stays as it was, and the config's line endings are kept.
-// It reports no change when the block was already there as it should be.
+// lines, as a Host section: the block replaced where it is, or added at the
+// end, after a blank line. Everything between the block's markers is setup's
+// and is replaced, lines a user added there included, as a comment in the
+// block says. Every line outside it stays as it was, and the config's line
+// endings are kept. It reports no change when the block was already there as
+// it should be.
 func SetHostBlock(config, host string, lines []string) (result string, changed bool, err error) {
 	if hostErr := CheckHost(host); hostErr != nil {
 		return config, false, hostErr
 	}
-	if strings.ContainsRune(config, 0) || strings.HasPrefix(config, "\uFEFF") ||
-		strings.Count(config, "\r") != strings.Count(config, "\r\n") {
-		return config, false, ErrConfigEncoding
+	body := []string{"Host " + host}
+	for _, line := range lines {
+		body = append(body, "    "+line)
+	}
+	return setBlock(config, host, body)
+}
+
+// setBlock gives the text with setup's block named name holding the body
+// lines, replaced where it is or added at the end after a blank line, as
+// SetHostBlock describes. Text that is not plain UTF-8 setup can add to is
+// refused with ErrConfigEncoding.
+func setBlock(text, name string, body []string) (result string, changed bool, err error) {
+	if strings.ContainsRune(text, 0) || strings.HasPrefix(text, "\uFEFF") ||
+		strings.Count(text, "\r") != strings.Count(text, "\r\n") {
+		return text, false, ErrConfigEncoding
 	}
 	eol := "\n"
-	if strings.Contains(config, "\r\n") {
+	if strings.Contains(text, "\r\n") {
 		eol = "\r\n"
 	}
-	block := []string{blockBegin + host, blockNote, "Host " + host}
-	for _, line := range lines {
-		block = append(block, "    "+line)
-	}
-	block = append(block, blockEnd+host)
-	text := strings.Join(block, eol) + eol
-	start, end, err := findBlock(config, host)
+	block := append(append([]string{blockBegin + name, blockNote}, body...), blockEnd+name)
+	wanted := strings.Join(block, eol) + eol
+	start, end, err := findBlock(text, name)
 	switch {
 	case err != nil:
-		return config, false, err
+		return text, false, err
 	case start < 0:
-		prefix := config
+		prefix := text
 		if prefix != "" && !strings.HasSuffix(prefix, "\n") {
 			prefix += eol
 		}
 		if prefix != "" {
 			prefix += eol
 		}
-		return prefix + text, true, nil
-	case config[start:end] == text:
-		return config, false, nil
+		return prefix + wanted, true, nil
+	case text[start:end] == wanted:
+		return text, false, nil
 	default:
-		return config[:start] + text + config[end:], true, nil
+		return text[:start] + wanted + text[end:], true, nil
 	}
 }
 
@@ -168,10 +177,10 @@ func HasHostBlock(config, host string) bool {
 	return err == nil && start >= 0
 }
 
-// findBlock finds redit's block for host: from the start of its first line to
-// the end of its last, line ending included, or -1 when there is none.
-func findBlock(config, host string) (start, end int, err error) {
-	begin, finish := blockBegin+host, blockEnd+host
+// findBlock finds setup's block named name: from the start of its first line
+// to the end of its last, line ending included, or -1 when there is none.
+func findBlock(config, name string) (start, end int, err error) {
+	begin, finish := blockBegin+name, blockEnd+name
 	start, end = -1, -1
 	offset := 0
 	for line := range strings.Lines(config) {
