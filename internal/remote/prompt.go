@@ -17,16 +17,16 @@ import (
 // applies, and C, Escape or Ctrl+C cancel. First it discards keys typed before
 // it asked, so a second Enter typed after the command does not answer. The
 // terminal is in raw mode while it waits, so Ctrl+C arrives as a key rather
-// than as a signal that would also stop git, visudo or sudoedit. A value on
-// stop, a signal such as SIGHUP when the SSH connection drops, and the end of
-// the terminal's input cancel.
+// than as a signal that would also stop git, visudo or sudoedit. A closed stop
+// channel, which a signal such as SIGHUP closes when the SSH connection drops,
+// and the end of the terminal's input cancel.
 //
 // Keys are read in chunks rather than one byte at a time, because only a chunk
 // tells Escape from an arrow, which starts with the same byte. The reading
 // stops at the answer, and Ask always stops its reader before it restores the
 // terminal's mode and returns, so no later key, meant for git, crontab or a
 // second question, is taken.
-func Ask(tty *os.File, stop <-chan os.Signal) (core.Answer, error) {
+func Ask(tty *os.File, stop <-chan struct{}) (core.Answer, error) {
 	var state *term.State
 	err := withFD(tty, func(fd int) error {
 		discardInput(fd)
@@ -69,9 +69,9 @@ type asked struct {
 	err    error
 }
 
-// wait reads until an answer, the end of input, or a value on stop. On stop,
+// wait reads until an answer, the end of input, or stop closes. On stop,
 // it ends the read with a deadline and waits for the reader to finish.
-func wait(tty *os.File, stop <-chan os.Signal) (core.Answer, error) {
+func wait(tty *os.File, stop <-chan struct{}) (core.Answer, error) {
 	done := make(chan asked, 1)
 	go read(tty, done)
 	select {

@@ -238,6 +238,17 @@ func unprintable(r rune) bool {
 	return !unicode.IsPrint(r)
 }
 
+// Printable replaces every character that does not print with _, so text
+// from outside, such as a path or a host name, may go in a message.
+func Printable(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unprintable(r) {
+			return '_'
+		}
+		return r
+	}, text)
+}
+
 func checkHandshake(m Message, proof bool) error {
 	if m.Version < 1 {
 		return fmt.Errorf("the %s message has no version", m.Type)

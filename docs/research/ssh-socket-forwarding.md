@@ -250,3 +250,7 @@ On Windows, ControlMaster is not available. Win32-OpenSSH has never supported it
 - macOS versions and quirks, PuTTY, KiTTY, SecureCRT, Termius, MobaXterm and Bitvise were not tested.
 - ControlMaster behaviour with `RemoteForward`, and the `~C` escape adding `-R` in a running session, were not run.
 - Behaviour on macOS or BSD servers, where `SO_PEERCRED` does not exist, was not studied beyond noting `getpeereid` and `LOCAL_PEERPID`.
+
+## Update 2026-12-19, socket names
+
+Sockets are named `redit-NAME.sock`, where NAME is the computer's name that `redit-local setup` chooses, rather than with `%C`, and each computer's key is `~/.redit/keys/NAME.key` on the server (decision 0008). The server cannot compute `%C`, so it could not pair a socket with the key of the computer it leads to. Like `%C`, a fixed name is the same for Git Bash's ssh and Windows' ssh and differs between the owner's computers.

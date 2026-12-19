@@ -16,6 +16,9 @@ import (
 	"github.com/orderofdan/redit/internal/proto"
 )
 
+// ErrFolder is a name that leads to a folder.
+var ErrFolder = errors.New("is a folder")
+
 // ErrNotRegular is a name that leads to a device, a pipe or another special
 // file, which redit does not write.
 var ErrNotRegular = errors.New("is not a regular file")

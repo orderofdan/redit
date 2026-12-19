@@ -56,7 +56,10 @@ func TestWriteInPlaceNoPermission(t *testing.T) {
 	if _, statErr := os.Stat(copies); statErr == nil {
 		t.Error("a copy was kept although nothing was written")
 	}
-	if got, want := WriteProblem(file, err), output.NoPermission(file); got != want {
+	if got, want := WriteProblem(
+		file,
+		err,
+	), output.NoPermission(file, output.CopyStays); got != want {
 		t.Errorf("line %q, want %q", got, want)
 	}
 }

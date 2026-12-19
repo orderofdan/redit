@@ -29,3 +29,7 @@ A remote TCP port lets every user on the server connect, as rmate does. The term
 - Bad: released sshd versions leave stale socket files, which break the next forward unless the server sets `StreamLocalBindUnlink yes`.
 - Bad: PuTTY cannot forward Unix sockets, and mosh cannot forward at all.
 - Bad: root on the server can always connect; this is accepted, as root can read the files anyway.
+
+## Update 2026-12-19, socket names
+
+Sockets are named `redit-NAME.sock`, where NAME is the computer's name that `redit-local setup` chooses, rather than with `%C`, and each computer's key is `~/.redit/keys/NAME.key` on the server (decision 0008). The server cannot compute `%C`, so it could not pair a socket with the key of the computer it leads to. Like `%C`, a fixed name is the same for Git Bash's ssh and Windows' ssh and differs between the owner's computers.

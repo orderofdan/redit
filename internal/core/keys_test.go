@@ -42,12 +42,3 @@ func TestAnswerOf(t *testing.T) {
 		})
 	}
 }
-
-func TestAnswerString(t *testing.T) {
-	t.Parallel()
-	for answer, want := range map[Answer]string{Apply: "apply", Cancel: "cancel", NoAnswer: "no answer"} {
-		if got := answer.String(); got != want {
-			t.Errorf("%d.String() = %q, want %q", answer, got, want)
-		}
-	}
-}

@@ -14,3 +14,8 @@ func ownedByMe(info fs.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	return ok && int(st.Uid) == os.Getuid()
 }
+
+// private says whether only its owner can read a file.
+func private(info fs.FileInfo) bool {
+	return info.Mode().Perm()&0o077 == 0
+}

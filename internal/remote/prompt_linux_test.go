@@ -80,7 +80,7 @@ type askResult struct {
 }
 
 // ask runs Ask on the slave in the background.
-func ask(slave *os.File, stop <-chan os.Signal) <-chan askResult {
+func ask(slave *os.File, stop <-chan struct{}) <-chan askResult {
 	done := make(chan askResult, 1)
 	go func() {
 		answer, err := Ask(slave, stop)
@@ -189,10 +189,10 @@ func TestAskDiscardsEarlierKeys(t *testing.T) {
 func TestAskSignal(t *testing.T) {
 	t.Parallel()
 	master, slave := openPty(t)
-	stop := make(chan os.Signal, 1)
+	stop := make(chan struct{})
 	done := ask(slave, stop)
 	waitForRaw(t, slave)
-	stop <- syscall.SIGHUP
+	close(stop)
 	if r := result(t, done); r.err != nil || r.answer != core.Cancel {
 		t.Errorf("answer %v, error %v; want cancel", r.answer, r.err)
 	}

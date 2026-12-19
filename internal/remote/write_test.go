@@ -50,7 +50,7 @@ func TestWriteInPlaceMissing(t *testing.T) {
 	if _, statErr := os.Stat(file); statErr == nil {
 		t.Error("the file was created")
 	}
-	if got := WriteProblem(file, err); got != output.Missing(file) {
+	if got := FileProblem(file, err); got != output.Missing(file) {
 		t.Errorf("line %q", got)
 	}
 }
@@ -193,53 +193,64 @@ func TestSettle(t *testing.T) {
 	}
 }
 
-// Every error WriteInPlace returns gets its own line. A write's own failure
-// gets its line even when it wraps a permission error.
+// Every error WriteInPlace returns gets its own line, which says the edited
+// copy is kept. A write's own failure gets its line even when it wraps a
+// permission error.
 func TestWriteProblem(t *testing.T) {
 	t.Parallel()
 	full := errors.New("no space left on device")
 	denied := &fs.PathError{Op: "write", Path: "/etc/hosts", Err: syscall.EACCES}
+	const file = "/etc/hosts"
 	tests := []struct {
 		name string
 		err  error
 		want string
 	}{
 		{
-			"no permission", &fs.PathError{Op: "open", Path: "/etc/hosts", Err: fs.ErrPermission},
-			output.NoPermission("/etc/hosts"),
+			"no permission",
+			&fs.PathError{Op: "open", Path: file, Err: fs.ErrPermission},
+			"Problem: no permission to change " +
+				"/etc/hosts. Your edited copy stays on your computer. Use: sudoedit /etc/hosts",
 		},
 		{
 			"missing",
-			&fs.PathError{Op: "open", Path: "/etc/hosts", Err: fs.ErrNotExist},
-			output.Missing("/etc/hosts"),
+			&fs.PathError{Op: "open", Path: file, Err: fs.ErrNotExist},
+			output.Missing(file, output.CopyStays),
 		},
 		{
 			"a folder",
-			&fs.PathError{Op: "open", Path: "/etc/hosts", Err: syscall.EISDIR},
-			output.Folder("/etc/hosts"),
+			&fs.PathError{Op: "open", Path: file, Err: syscall.EISDIR},
+			output.Folder(file, output.CopyStays),
 		},
-		{"not regular", ErrNotRegular, output.NotRegular("/etc/hosts")},
+		{"not regular", ErrNotRegular, output.NotRegular(file, output.CopyStays)},
 		{
-			"no copy", &CopyError{Folder: "/root/.redit/copies", Err: full},
-			output.CopyFailed("/etc/hosts", "/root/.redit/copies", full),
+			"no copy",
+			&CopyError{Folder: "/root/.redit/copies", Err: full},
+			output.CopyFailed(file, "/root/.redit/copies", full),
 		},
-		{"undone", &UndoneError{Err: full}, output.WriteUndone("/etc/hosts", full)},
-		{"undone, denied", &UndoneError{Err: denied}, output.WriteUndone("/etc/hosts", denied)},
+		{"undone", &UndoneError{Err: full}, output.WriteUndone(file, full)},
+		{"undone, denied", &UndoneError{Err: denied}, output.WriteUndone(file, denied)},
 		{
 			"incomplete",
 			&WriteError{Kept: "/k/hosts.1", Err: full},
-			output.WriteFailed("/etc/hosts", "/k/hosts.1", full),
+			output.WriteFailed(file, "/k/hosts.1", full),
 		},
 		{
-			"incomplete, denied", &WriteError{Kept: "/k/hosts.1", Err: denied},
-			output.WriteFailed("/etc/hosts", "/k/hosts.1", denied),
+			"incomplete, denied",
+			&WriteError{Kept: "/k/hosts.1", Err: denied},
+			output.WriteFailed(file, "/k/hosts.1", denied),
 		},
-		{"other", errors.New("broken"), output.Problem("/etc/hosts", errors.New("broken"))},
+		{
+			"other",
+			errors.New("broken"),
+			"Problem: hosts: broken. Your edited copy stays on your computer. " +
+				"Run redit again, and if it fails the same way, report it.",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := WriteProblem("/etc/hosts", tt.err); got != tt.want {
+			if got := WriteProblem(file, tt.err); got != tt.want {
 				t.Errorf("got  %q\nwant %q", got, tt.want)
 			}
 		})

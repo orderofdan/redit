@@ -11,17 +11,6 @@ const (
 	Cancel
 )
 
-func (a Answer) String() string {
-	switch a {
-	case Apply:
-		return "apply"
-	case Cancel:
-		return "cancel"
-	default:
-		return "no answer"
-	}
-}
-
 // The keys the prompt knows, as a terminal in raw mode sends them. The last
 // is Enter on the number pad in application keypad mode.
 const (

@@ -61,78 +61,176 @@ func Cancelled(names []string) string {
 	return "Cancelled: " + list(names) + " " + verb + " untouched."
 }
 
-// The problems redit meets, each with what to do next.
+// The problems redit meets, each with what to do next. A problem that comes
+// after the edit takes CopyStays as an extra sentence, which goes before the
+// next step, never after a command the user would type.
+
+// CopyStays says where the user's edits are once a session failed.
+const CopyStays = "Your edited copy stays on your computer."
+
+// problem builds a line: what happened, any extra sentences, then the next step.
+func problem(what, next string, extra ...string) string {
+	parts := append([]string{"Problem: " + what + "."}, extra...)
+	return strings.Join(append(parts, next), " ")
+}
+
+// lookAtHelper is the next step when redit-local failed or went away.
+const lookAtHelper = "Look at redit-local on your computer for why, then run redit again."
+
+// setupAgain is the next step when the keys on the two sides do not match.
+const setupAgain = "Run redit-local setup for this server again on your computer."
 
 // NotLinux says redit was started on a system it does not run on.
 func NotLinux() string {
-	return "Problem: redit runs on Linux servers only. On your own computer, use redit-local."
+	return problem("redit runs on Linux servers only", "On your own computer, use redit-local.")
 }
 
 // NoTerminal says redit cannot ask whether to apply.
 func NoTerminal() string {
-	return "Problem: redit needs a terminal to ask whether to apply, and has none. Run it from an SSH session."
+	return problem(
+		"redit needs a terminal to ask whether to apply, and has none",
+		"Run it from an SSH session.",
+	)
+}
+
+// NoHome says redit cannot find the home folder of the user running it.
+func NoHome() string {
+	return problem("redit cannot find your home folder, where it keeps its keys and copies",
+		"Make sure HOME names your own home folder, then run redit again.")
 }
 
 // Missing says a file does not exist; redit does not create files yet.
-func Missing(file string) string {
-	return "Problem: " + file + " does not exist, and redit edits existing files only. " +
-		"Create it first, for example with: touch " + shellQuote(file)
+func Missing(file string, extra ...string) string {
+	return problem(file+" does not exist, and redit edits existing files only",
+		"Create it first, for example with: touch "+shellQuote(file), extra...)
 }
 
 // Folder says a name given to redit is a folder.
-func Folder(file string) string {
-	return "Problem: " + file + " is a folder. Run redit with a file in it."
+func Folder(file string, extra ...string) string {
+	return problem(file+" is a folder", "Run redit with a file in it.", extra...)
 }
 
 // NoPermission says the user cannot change a file, and names the command to
 // use instead (docs/DESIGN.md, Writing files safely).
-func NoPermission(file string) string {
-	return "Problem: no permission to change " + file + ". Use: sudoedit " + shellQuote(file)
+func NoPermission(file string, extra ...string) string {
+	return problem("no permission to change "+file, "Use: sudoedit "+shellQuote(file), extra...)
+}
+
+// ReadOnly says a file is on a file system mounted read-only.
+func ReadOnly(file string, extra ...string) string {
+	return problem(
+		file+" is on a read-only file system",
+		"Remount it read-write, or edit it where it can be changed.",
+		extra...)
+}
+
+// NotRegular says a name leads to a device, a pipe or another special file.
+func NotRegular(file string, extra ...string) string {
+	return problem(
+		file+" is a device, a pipe or another special file",
+		"redit edits regular files only.",
+		extra...)
 }
 
 // WriteFailed says a write failed after the file was truncated, so it may be
 // incomplete, and how to put the kept original back. The edited copy stays in
 // the helper's sessions folder.
 func WriteFailed(file, kept string, err error) string {
-	return "Problem: writing " + file + " failed partway (" + reason(
-		err,
-	) + "), so it may be incomplete. " +
-		"The original is kept; put it back with: cp " + shellQuote(
-		kept,
-	) + " " + shellQuote(
-		file,
-	) +
-		". Your edited copy stays on your computer."
+	return problem(
+		"writing "+file+" failed partway ("+reason(err)+"), so it may be incomplete",
+		"The original is kept; put it back with: cp "+shellQuote(
+			kept,
+		)+" "+shellQuote(
+			file,
+		),
+		CopyStays,
+	)
 }
 
 // WriteUndone says a write failed and the original was put back, so the file
 // is as it was.
 func WriteUndone(file string, err error) string {
-	return "Problem: writing " + file + " failed (" + reason(
-		err,
-	) + "), so redit put the original back, and " +
-		file + " is unchanged. Your edited copy stays on your computer; try again once the cause is fixed."
-}
-
-// NotRegular says a name leads to a device, a pipe or another special file.
-func NotRegular(file string) string {
-	return "Problem: " + file + " is a device, a pipe or another special file. redit edits regular files only."
+	return problem(
+		"writing "+file+" failed ("+reason(err)+"), so redit put the original back, and "+file+
+			" is unchanged",
+		"Try again once the cause is fixed.",
+		CopyStays,
+	)
 }
 
 // CopyFailed says redit could not keep a copy of the original, so it left the
 // file as it was.
 func CopyFailed(file, folder string, err error) string {
-	return "Problem: redit could not keep a copy of " + file + " in " + folder + " (" + reason(
-		err,
-	) +
-		"), so it did not change " + file + ". Your edited copy stays on your computer; make room there, " +
-		"or fix that folder, then run redit again."
+	return problem(
+		"redit could not keep a copy of "+file+" in "+folder+" ("+reason(
+			err,
+		)+"), so it did not change "+
+			file,
+		"Make room there, or fix that folder, then run redit again.",
+		CopyStays,
+	)
+}
+
+// OneFileOnly says redit edits one file per run, until several are supported.
+func OneFileOnly() string {
+	return problem("redit edits one file at a time for now", "Run it once for each file.")
+}
+
+// KeyMissing says this server has no key for the computer a socket leads to.
+func KeyMissing(file string) string {
+	return problem("this server has no key for your computer: "+file+" is missing", setupAgain)
+}
+
+// KeyNotPrivate says other users can reach a key, so redit will not use it.
+func KeyNotPrivate(file string) string {
+	return problem(
+		"the key "+file+" is not private to you",
+		"Make it private with: chmod 600 "+shellQuote(file),
+	)
+}
+
+// KeyNotYours says a key belongs to another user.
+func KeyNotYours(file string) string {
+	return problem("the key "+file+" belongs to another user", setupAgain)
+}
+
+// KeyUnusable says a key cannot be used for another reason.
+func KeyUnusable(file string, err error) string {
+	return problem("the key "+file+" cannot be used ("+reason(err)+")", setupAgain)
+}
+
+// OpenTimedOut says redit-local did not open the file in time; no editor
+// opened, so there is no edited copy.
+func OpenTimedOut(name string) string {
+	return problem("redit-local did not open "+name+" in time", lookAtHelper)
+}
+
+// HelperStopped says redit-local stopped answering after the file was opened.
+func HelperStopped(name string) string {
+	return problem(
+		"redit-local stopped answering, so nothing was written to "+name,
+		lookAtHelper,
+		CopyStays,
+	)
+}
+
+// ConnectionClosed says redit-local closed the connection after the file was
+// opened.
+func ConnectionClosed(name string) string {
+	return problem(
+		"redit-local closed the connection, so nothing was written to "+name,
+		lookAtHelper,
+		CopyStays,
+	)
 }
 
 // HelperUnreachable says no forwarded socket led to a helper that answered.
 func HelperUnreachable() string {
-	return "Problem: redit-local did not answer. Run redit-local run on your computer, then run redit again; " +
-		"if that fails, reconnect with the SSH settings redit-local setup wrote."
+	return problem(
+		"redit-local did not answer",
+		"Run redit-local run on your computer, then run redit again; "+
+			"if that fails, reconnect with the SSH settings redit-local setup wrote.",
+	)
 }
 
 // EditedNotText says the edited copy came back as something redit will not
@@ -151,53 +249,74 @@ func EditedNotText(name string, err error) string {
 }
 
 // Problem turns an error from internal/core or internal/proto, or one the
-// helper reported, into one line about the named file, with what to do next.
-func Problem(name string, err error) string {
+// helper reported, into one line about the named file, with what to do next,
+// and any extra sentences before that.
+func Problem(name string, err error, extra ...string) string {
+	what, next, ok := explainProto(err)
+	if !ok {
+		what, next = explain(name, err)
+	}
+	return problem(what, next, extra...)
+}
+
+// explain says what happened and what to do next for an error from core, or
+// any other error about the named file.
+func explain(name string, err error) (what, next string) {
 	var option *core.OptionError
+	const report = "Run redit again, and if it fails the same way, report it."
+	switch {
+	case errors.Is(err, core.ErrNoFiles):
+		return core.ErrNoFiles.Error(), "Run redit with the file to edit, for example: redit /etc/hosts"
+	case errors.As(err, &option):
+		return "redit takes only file names, and " + option.Arg + " is an option", "Put redit's options in its " +
+			"config file, or put two dashes before a file name that starts with a dash."
+	case errors.Is(err, core.ErrBinary):
+		return name + " " + core.ErrBinary.Error(), "redit edits text files only."
+	case errors.Is(err, core.ErrTooLarge):
+		return name + " " + core.ErrTooLarge.Error(), "redit edits smaller files only."
+	case name != "":
+		return name + ": " + reason(err), report
+	default:
+		return reason(err), report
+	}
+}
+
+// explainProto says what happened and what to do next for an error from the
+// protocol or the helper, and whether it is one.
+func explainProto(err error) (what, next string, ok bool) {
 	var version *proto.VersionError
 	var size *proto.FrameSizeError
 	var remote *proto.RemoteError
 	switch {
-	case errors.Is(err, core.ErrNoFiles):
-		return "Problem: " + core.ErrNoFiles.Error() + ". Run redit with the file to edit, for example: redit /etc/hosts"
-	case errors.As(err, &option):
-		return "Problem: redit takes only file names, and " + option.Arg + " is an option. Put redit's options " +
-			"in its config file, or put two dashes before a file name that starts with a dash."
-	case errors.Is(err, core.ErrBinary):
-		return "Problem: " + name + " " + core.ErrBinary.Error() + ". redit edits text files only."
-	case errors.Is(err, core.ErrTooLarge):
-		return "Problem: " + name + " " + core.ErrTooLarge.Error() + ". redit edits smaller files only."
 	case errors.Is(err, proto.ErrWrongKey):
-		return "Problem: " + proto.ErrWrongKey.Error() + ". Run redit-local setup for this server again on your computer."
+		return proto.ErrWrongKey.Error(), setupAgain, true
 	case errors.As(err, &version):
-		return versionProblem(version)
+		return versionText(version), "Update " + older(version) + ".", true
 	case errors.Is(err, proto.ErrClosed):
-		return "Problem: redit-local closed the connection. " + lookAtHelper
+		return "redit-local closed the connection", lookAtHelper, true
 	case errors.Is(err, proto.ErrBadMessage), errors.As(err, &size):
-		return "Problem: redit could not read what redit-local sent. Another program may be using redit-local's " +
-			"port, or the two are different versions: check that redit-local run is running, and update both."
+		return "redit could not read what redit-local sent", "Another program may be using redit-local's port, " +
+			"or the two are different versions: check that redit-local run is running, and update both.", true
 	case errors.As(err, &remote):
-		return "Problem: redit-local reported " + remoteText(remote) + ". " + lookAtHelper
+		return "redit-local reported " + remoteText(remote), lookAtHelper, true
 	default:
-		return "Problem: " + reason(
-			err,
-		) + ". Run redit again, and if it fails the same way, report it."
+		return "", "", false
 	}
 }
 
-const lookAtHelper = "Look at redit-local on your computer for why, then run redit again."
-
-func versionProblem(e *proto.VersionError) string {
-	older := "redit-local on your computer"
-	if e.Theirs > e.Ours {
-		older = "redit on this server"
-	}
+func versionText(e *proto.VersionError) string {
 	return fmt.Sprintf(
-		"Problem: redit speaks protocol version %d and redit-local version %d. Update %s.",
+		"redit speaks protocol version %d and redit-local version %d",
 		e.Ours,
 		e.Theirs,
-		older,
 	)
+}
+
+func older(e *proto.VersionError) string {
+	if e.Theirs > e.Ours {
+		return "redit on this server"
+	}
+	return "redit-local on your computer"
 }
 
 func remoteText(e *proto.RemoteError) string {

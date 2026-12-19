@@ -1,6 +1,7 @@
 package core
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -53,4 +54,20 @@ func SafeName(name string) string {
 		return base + "_." + rest
 	}
 	return base + "_"
+}
+
+// computerNames are the names redit-local setup gives computers: lower-case
+// letters, digits and hyphens (decision 0008).
+var computerNames = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// SocketName reads a computer's name from a forwarded socket's file name,
+// redit-NAME.sock, and says whether the name is one setup could have given.
+// The name also names the computer's key, so nothing else may pass.
+func SocketName(file string) (string, bool) {
+	name, ok := strings.CutPrefix(file, "redit-")
+	if !ok {
+		return "", false
+	}
+	name, ok = strings.CutSuffix(name, ".sock")
+	return name, ok && computerNames.MatchString(name)
 }

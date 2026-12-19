@@ -97,16 +97,14 @@ func TestRedit(t *testing.T) {
 		{
 			"write failed",
 			WriteFailed("/etc/hosts", "/home/u/.redit/copies/hosts.1", diskFull),
-			"Problem: writing /etc/hosts failed partway (no space left on device), so it may be incomplete. " +
-				"The original is kept; put it back with: cp /home/u/.redit/copies/hosts.1 /etc/hosts. " +
-				"Your edited copy stays on your computer.",
+			"Problem: writing /etc/hosts failed partway (no space left on device), so it may be incomplete. Your edited copy " +
+				"stays on your computer. The original is kept; put it back with: cp /home/u/.redit/copies/hosts.1 /etc/hosts",
 		},
 		{
 			"write undone",
 			WriteUndone("/etc/hosts", diskFull),
-			"Problem: writing /etc/hosts failed (no space left on device), " +
-				"so redit put the original back, and /etc/hosts is unchanged. Your edited copy stays on your computer; " +
-				"try again once the cause is fixed.",
+			"Problem: writing /etc/hosts failed (no space left on device), so redit put the original back, and /etc/hosts " +
+				"is unchanged. Your edited copy stays on your computer. Try again once the cause is fixed.",
 		},
 		{
 			"not regular",
@@ -117,9 +115,49 @@ func TestRedit(t *testing.T) {
 		{
 			"copy failed",
 			CopyFailed("/etc/hosts", "/root/.redit/copies", diskFull),
-			"Problem: redit could not keep a copy " +
-				"of /etc/hosts in /root/.redit/copies (no space left on device), so it did not change /etc/hosts. Your edited " +
-				"copy stays on your computer; make room there, or fix that folder, then run redit again.",
+			"Problem: redit could not keep a copy of /etc/hosts in /root/.redit/copies (no space left on device), so it did " +
+				"not change /etc/hosts. Your edited copy stays on your computer. Make room there, or fix that folder, then run redit again.",
+		},
+		{
+			"one file only",
+			OneFileOnly(),
+			"Problem: redit edits one file at a time for now. Run it once for each file.",
+		},
+		{
+			"key missing",
+			KeyMissing("/home/u/.redit/keys/pc.key"),
+			"Problem: this server has no key for your computer: " +
+				"/home/u/.redit/keys/pc.key is missing. Run redit-local setup for this server again on your computer.",
+		},
+		{
+			"key not private",
+			KeyNotPrivate("/home/u/.redit/keys/pc.key"),
+			"Problem: the key /home/u/.redit/keys/pc.key " +
+				"is not private to you. Make it private with: chmod 600 /home/u/.redit/keys/pc.key",
+		},
+		{
+			"key unusable",
+			KeyUnusable("/k/pc.key", errors.New("it does not hold 64 hexadecimal digits")),
+			"Problem: the key /k/pc.key cannot be used (it does not hold 64 hexadecimal digits). " +
+				"Run redit-local setup for this server again on your computer.",
+		},
+		{
+			"helper stopped",
+			HelperStopped("hosts"),
+			"Problem: redit-local stopped answering, so nothing was written to hosts. Your edited copy stays on your computer. " +
+				"Look at redit-local on your computer for why, then run redit again.",
+		},
+		{
+			"connection closed",
+			ConnectionClosed("hosts"),
+			"Problem: redit-local closed the connection, so nothing was written to hosts. Your edited copy stays on your computer. " +
+				"Look at redit-local on your computer for why, then run redit again.",
+		},
+		{
+			"copy kept",
+			NoPermission("/etc/hosts", CopyStays),
+			"Problem: no permission to change /etc/hosts. " +
+				"Your edited copy stays on your computer. Use: sudoedit /etc/hosts",
 		},
 		{
 			"helper unreachable",
@@ -230,7 +268,7 @@ func TestProblem(t *testing.T) {
 		{
 			"file system",
 			&fs.PathError{Op: "read", Path: "/etc/x", Err: syscall.EIO},
-			"Problem: " + syscall.EIO.Error() + ". Run redit again, and if it fails the same way, report it.",
+			"Problem: hosts: " + syscall.EIO.Error() + ". Run redit again, and if it fails the same way, report it.",
 		},
 	}
 	for _, tt := range tests {
