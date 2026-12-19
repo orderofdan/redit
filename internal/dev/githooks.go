@@ -94,8 +94,9 @@ func notSecret(name string) bool {
 	return !slices.Contains([]string{".pem", ".key", ".p12", ".pfx"}, path.Ext(base))
 }
 
-// prePush runs verify on each commit being pushed, in a temporary worktree of
-// its own, so unfinished work in the working folder does not count.
+// prePush runs verify, then short fuzzing, on each commit being pushed, in a
+// temporary worktree of its own, so unfinished work in the working folder does
+// not count.
 func prePush(ctx context.Context, e *env) error {
 	var commits []string
 	lines := bufio.NewScanner(e.in)
@@ -142,5 +143,5 @@ func verifyCommit(ctx context.Context, e *env, commit string) error {
 		return refuse(e, "verify of commit "+short, err)
 	}
 	e.out.line(strings.TrimSpace(string(out)))
-	return nil
+	return fuzzCommit(ctx, e, dir)
 }

@@ -8,7 +8,7 @@ Edit files on Linux servers in a text editor on your own computer. Inside an SSH
 - `go run ./internal/dev verify`: modules, format, lint for every OS, builds for every target, tests with coverage, race detector, dead code, vulnerabilities; the last line is the verdict. Must pass before a task is done. `--fast` skips the race detector, dead code and vulnerabilities. Run it from the repo's root. It builds the pinned tools into `.tools/bin` when they are missing or the tool modules changed.
 - `go run ./internal/dev setup`: enables the git hooks (`core.hooksPath`) and builds the pinned tools into `.tools/bin`. Run once per clone.
 - `go test ./internal/<pkg>/ -run <TestName>`: one test. `go test -fuzz <FuzzName> ./internal/proto/`: fuzz one target.
-- Commits are checked fast (format and lint of what is staged); a push runs the full verify on the pushed commit and takes a few minutes, so give it a long timeout.
+- Commits are checked fast (format and lint of what is staged); a push runs the full verify on the pushed commit, then fuzzes each fuzz target for 10 seconds, and takes a few minutes, so give it a long timeout. A fuzz failure saves the failing input under the package's `testdata/fuzz`; commit it with the fix.
 - CI: GitHub Actions runs verify on Linux, Windows and macOS for pushes to main and pull requests (`.github/workflows/verify.yml`), except when a push or pull request only changes Markdown, `docs/` or `backlog/`. `gh run list` and `gh run watch` show the result. The repo is public at github.com/orderofdan/redit.
 - Pushes to main are allowed without asking (owner, 2026-12-19). The pre-push hook runs the full verify on what is pushed, and CI runs it again on GitHub.
 

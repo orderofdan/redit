@@ -199,3 +199,34 @@ func blockReason(t *testing.T, output string) string {
 	}
 	return answer.Reason
 }
+
+// fuzzListing answers go list -m and go test -list as for this repo, where
+// only internal/proto has fuzz tests.
+func fuzzListing(c command) ([]byte, error) {
+	switch strings.Join(c.args, " ") {
+	case "go list -m":
+		return []byte("github.com/orderofdan/redit\n"), nil
+	case "go test -list ^Fuzz ./...":
+		return []byte("?   \tgithub.com/orderofdan/redit/cmd/redit\t[no test files]\n" +
+			"ok  \tgithub.com/orderofdan/redit/internal/dev\t1.0s\n" +
+			"FuzzDecode\nFuzzHelperHandshake\n" +
+			"ok  \tgithub.com/orderofdan/redit/internal/proto\t0.9s\n"), nil
+	}
+	return nil, nil
+}
+
+// fuzzCommands and fuzzOutput are what fuzzing a commit runs and prints when
+// fuzzListing answers and every target passes.
+var (
+	fuzzCommands = []string{
+		"go list -m",
+		"go test -list ^Fuzz ./...",
+		"go test -run ^$ -fuzz ^FuzzDecode$ -fuzztime 10s ./internal/proto",
+		"go test -run ^$ -fuzz ^FuzzHelperHandshake$ -fuzztime 10s ./internal/proto",
+	}
+	fuzzOutput = []string{
+		"Checking: FuzzDecode in internal/proto by fuzzing for 10 seconds.",
+		"Checking: FuzzHelperHandshake in internal/proto by fuzzing for 10 seconds.",
+		"OK: fuzzing of 2 targets.",
+	}
+)

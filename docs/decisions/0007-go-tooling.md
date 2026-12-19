@@ -46,3 +46,7 @@ The pre-push hook runs verify in a temporary worktree of the pushed commit. Buil
 ## Update 2026-12-19, CI
 
 GitHub Actions runs the same `go run ./internal/dev verify` on ubuntu-latest, windows-latest and macos-latest (RD-1.4), so CI checks exactly what a developer and the pre-push hook check, with no separate CI script. The actions are pinned to commits, and commits that only change Markdown, `docs/` or `backlog/` do not start a run. Details are in `docs/research/github-actions.md`.
+
+## Update 2026-12-19, fuzzing before a push
+
+The pre-push hook fuzzes each fuzz target of the pushed commit for 10 seconds after verify passes (RD-1.5). It finds the targets with `go test -list '^Fuzz' ./...`, so a new target is fuzzed without a change to the hook. A failing input, which go test writes into the temporary worktree, is copied to the same place in the working folder, so it can be committed with the fix and run as a seed in every test run.
