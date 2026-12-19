@@ -11,3 +11,7 @@ Status: the design is approved and the foundation is being built. Nothing works 
 ## Working on redit
 
 You need Go 1.27 or later (the module fetches go1.27.5 by itself), Git, and Node.js for the task tracker. Run `go run ./internal/dev setup` once after cloning: it enables the git hooks in `.githooks` and builds the pinned tools. Work is tracked with Backlog.md, which `scripts/backlog` installs inside this repo on first use: `scripts/backlog task list --plain`.
+
+## License
+
+GPL-3.0-only: redit is free software under the GNU General Public License, version 3 only. See `LICENSE`.

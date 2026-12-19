@@ -117,8 +117,11 @@ Dependencies stay few, each with a reason in the task notes: `golang.org/x/term`
 - M3, comfort: wait mode for editors that support it, the default editor on each OS, the helper starting at login on each OS, the `StreamLocalBindUnlink` offer, and `redit-local ssh`.
 - M4, release: release binaries with checksums, install instructions, and the decision on publishing.
 
+## License
+
+GPL-3.0-only, worded as in the owner's melospeak (owner, 2026-12-19). The repo is public on GitHub as `orderofdan/redit`.
+
 ## Not decided yet
 
-- The license. The owner's other open projects use GPL-3.0. The repo is public on GitHub as `orderofdan/redit` since 2026-12-19 (owner), so until a license is chosen, others may read the code but have no right to use or share it.
 - The name of the local program, `redit-local`, which the owner should hear with NVDA before it is settled.
 - macOS and BSD servers. The ancestor check needs a different system call there, so they come after M2 if wanted.
