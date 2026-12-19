@@ -180,6 +180,18 @@ Linux temp: systemd's default `tmp.conf` has `q /tmp 1777 root root 10d` and `q 
 
 Hence the recommendation in the Answer: session folders under a per-user state location (`%LOCALAPPDATA%`, `~/Library/Application Support`, `$XDG_STATE_HOME`), not the system temp folder. Create them with 0700 on Unix and an owner-only access list on Windows. Keep the folder until the server confirms the write. After a failed upload, keep it and tell the user the full path. Prune sessions older than a configurable number of days at helper start-up. Also keep a copy of the original as sent, next to the working file but outside the editor's view (for example `<session>/.original`), so the hash check and any later "what changed" report have a baseline.
 
+## Update 2026-12-19: how the helper starts the editor on Windows
+
+Found while building RD-2.4.3, with Go 1.27.5 on the same PC. On Windows a program receives its whole command line as one string. Go's `exec.Command` quotes arguments the way `CommandLineToArgvW` reads them, and its documentation names cmd.exe, and so every batch file, as an exception with a different unquoting algorithm (the doc comment of `Command` in `os/exec/exec.go` of go1.27.5). A batch file started with a file name from the server as an argument would therefore let characters such as `&`, `%` and `^` in that name run commands. This is the BatBadBut class of flaw ([Flatt Security, BatBadBut](https://flatt.tech/research/posts/batbadbut-you-cant-securely-execute-commands-on-windows/)); Rust's fix for it was bypassed by a trailing dot or space, which Windows drops from a name ([CVE-2024-43402](https://github.com/rust-lang/rust/security/advisories/GHSA-2xg3-7mm6-98jj)).
+
+`exec.Command` replaces its `Path` with the program it found only for a bare name; for a full or relative path without an extension it finds the `.cmd` itself later and leaves `Path` as given (`os/exec/exec.go`, `Command` and `Start`). `exec.LookPath` applies `PATHEXT` to bare, relative and full names alike (`os/exec/lp_windows.go`).
+
+So the helper finds the program with `exec.LookPath` first, drops trailing dots and spaces from what it found, and starts it only when it ends in `.exe` or `.com`, the programs `CreateProcess` starts without cmd.exe. It then starts that exact path. Tested on this PC: a `.cmd`, a `.BAT`, a bare name found on `PATH`, a full and a relative path without the extension, and a name with a trailing dot are all refused before anything runs.
+
+This rules out `code`, which on Windows is `bin\code.cmd` in VS Code's folder, so a built-in VS Code rule on Windows must start `Code.exe` itself. Whether `Code.exe --wait` waits like `code --wait` is unverified.
+
+On macOS and Linux the editor is started in a session of its own (`Setsid`), so Ctrl+C in redit-local's terminal, or closing that terminal, does not reach it; this is tested. On Windows it is started in a process group of its own (`CREATE_NEW_PROCESS_GROUP`), which only makes a console editor ignore Ctrl+C: Ctrl+Break and closing the console still reach every program attached to that console. GUI editors such as Notepad and Notepad++ are not attached to it, so neither applies to them. The Windows flag is not tested.
+
 ## Not tested
 
 - Whether `C:\Windows\System32\notepad.exe FILE` blocks until its window closes on this PC. The planned test opened Notepad in a hidden window on a scratch file and closed it by process ID; the permission system blocked it.

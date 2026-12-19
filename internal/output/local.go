@@ -1,6 +1,9 @@
 package output
 
-import "strconv"
+import (
+	"strconv"
+	"strings"
+)
 
 // The lines redit-local prints.
 
@@ -79,6 +82,48 @@ func SettingsNoEditor(file string) string {
 		"redit-local does not know which editor to start",
 		"Set editor_command in "+file+" to your editor's command, for example: editor_command = ['gedit']",
 	)
+}
+
+// EditorNotFound says the editor's program is not where the settings say.
+func EditorNotFound(editor, program, settingsFile string) string {
+	return problem(
+		"redit-local could not start "+editor+", because it cannot find "+program,
+		"Install it there, or "+otherEditor(settingsFile),
+	)
+}
+
+// EditorNotOnPath says a program named without a folder is not on PATH.
+func EditorNotOnPath(program, settingsFile string) string {
+	return problem(
+		"redit-local cannot find "+program+" on PATH",
+		"Install it, or give its full path in editor_command in "+settingsFile+".",
+	)
+}
+
+// EditorNotStarted says the editor's program was found but did not start.
+// Windows words its reasons as full sentences, some with a %1 where the
+// program goes, so the full stop is dropped and the %1 filled in.
+func EditorNotStarted(editor, program, settingsFile string, err error) string {
+	cause := strings.ReplaceAll(strings.TrimSuffix(reason(err), "."), "%1", program)
+	return problem(
+		"redit-local could not start "+editor+" from "+program+": "+cause,
+		"Check that program, or "+otherEditor(settingsFile),
+	)
+}
+
+// EditorNotProgram says the editor is not a program that can safely be given
+// a file's name.
+func EditorNotProgram(program, settingsFile string) string {
+	return problem(
+		"redit-local will not start "+program+" as the editor, because only a program ending in .exe or .com "+
+			"can be given a file's name safely",
+		"Set editor_command in "+settingsFile+" to the editor's program ending in .exe.",
+	)
+}
+
+// otherEditor is the end of every line about an editor that did not start.
+func otherEditor(settingsFile string) string {
+	return "set editor or editor_command in " + settingsFile + " to another editor."
 }
 
 func quoteName(value string) string {
