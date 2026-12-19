@@ -16,7 +16,12 @@ func TestMessages(t *testing.T) {
 			"usage",
 			msgUsage,
 			"Problem: unknown command or option. " +
-				"Use go run ./internal/dev verify, verify --fast, setup, or wsl.",
+				"Use go run ./internal/dev verify, verify --fast, setup, dist, or wsl.",
+		},
+		{
+			"dist done",
+			msgDistDone,
+			"OK: the dist folder holds redit-local, with redit for Linux on x86_64 and aarch64 inside it.",
 		},
 		{
 			"building tools", msgBuildingTools,

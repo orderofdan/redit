@@ -227,3 +227,35 @@ func server(preposition, host string) string {
 	}
 	return " " + preposition + " " + host
 }
+
+// NoReditBuilt says this redit-local has no redit for Linux to install.
+func NoReditBuilt() string {
+	return problem(
+		"this redit-local was built without redit for Linux, so setup cannot install it",
+		"Build redit-local with go run ./internal/dev dist, then run setup again.",
+	)
+}
+
+// MachineNotSupported says redit is not built for the server's processor, or
+// that the server did not say which it has.
+func MachineNotSupported(host, machine string) string {
+	if machine == "" {
+		return problem(
+			host+" did not say which processor it has",
+			"Run setup again, and if it fails the same way, "+
+				"report it at https://github.com/orderofdan/redit/issues.",
+		)
+	}
+	return problem(
+		host+" runs on "+machine+", and redit is built for x86_64 and aarch64 Linux only",
+		"To ask for this processor, open an issue at https://github.com/orderofdan/redit/issues.",
+	)
+}
+
+// ReditNotRead says redit-local could not read the redit built into it.
+func ReditNotRead(err error) string {
+	return problem(
+		"redit-local could not read the redit built into it: "+reason(err),
+		"Build redit-local again with go run ./internal/dev dist, then run setup again.",
+	)
+}

@@ -176,6 +176,31 @@ func TestHelper(t *testing.T) {
 			"Problem: redit-local stopped taking " +
 				"connections: too many open files. Start redit-local run again, and if it fails the same way, report it.",
 		},
+		{
+			"no redit built",
+			NoReditBuilt(),
+			"Problem: this redit-local was built without redit for Linux, so setup " +
+				"cannot install it. Build redit-local with go run ./internal/dev dist, then run setup again.",
+		},
+		{
+			"machine not supported",
+			MachineNotSupported("web1", "armv7l"),
+			"Problem: web1 runs on armv7l, and redit " +
+				"is built for x86_64 and aarch64 Linux only. To ask for this processor, open an issue at " +
+				"https://github.com/orderofdan/redit/issues.",
+		},
+		{
+			"machine not said",
+			MachineNotSupported("web1", ""),
+			"Problem: web1 did not say which processor it has. " +
+				"Run setup again, and if it fails the same way, report it at https://github.com/orderofdan/redit/issues.",
+		},
+		{
+			"redit not read",
+			ReditNotRead(errors.New("bad file")),
+			"Problem: redit-local could not read the redit " +
+				"built into it: bad file. Build redit-local again with go run ./internal/dev dist, then run setup again.",
+		},
 	}
 	checkLines(t, tests)
 }

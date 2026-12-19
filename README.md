@@ -10,7 +10,7 @@ Status: the first milestone, the first edit, is being built. `redit` on a server
 
 ## Working on redit
 
-You need Go 1.27 or later (the module fetches go1.27.5 by itself), Git, and Node.js for the task tracker. Run `go run ./internal/dev setup` once after cloning: it enables the git hooks in `.githooks` and builds the pinned tools. Work is tracked with Backlog.md, which `scripts/backlog` installs inside this repo on first use: `scripts/backlog task list --plain`.
+You need Go 1.27 or later (the module fetches go1.27.5 by itself), Git, and Node.js for the task tracker. Run `go run ./internal/dev setup` once after cloning: it enables the git hooks in `.githooks` and builds the pinned tools. Work is tracked with Backlog.md, which `scripts/backlog` installs inside this repo on first use: `scripts/backlog task list --plain`. To build `redit-local` with the Linux `redit` it installs on servers inside it, run `go run ./internal/dev dist`, or `go run ./internal/dev dist darwin/arm64` for another system; the result is in `dist/`.
 
 ## License
 

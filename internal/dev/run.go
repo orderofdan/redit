@@ -32,6 +32,8 @@ func run(ctx context.Context, args []string, e *env) int {
 		ok = runVerify(ctx, args[1:], e)
 	case args[0] == "setup" && len(args) == 1:
 		ok = setup(ctx, e)
+	case args[0] == "dist":
+		ok = runDist(ctx, args[1:], e)
 	case args[0] == "wsl":
 		ok = runWSL(ctx, args[1:], e)
 	case args[0] == "guard" && len(args) == 2:

@@ -88,3 +88,44 @@ func TestSocketName(t *testing.T) {
 		}
 	}
 }
+
+func TestLinuxArch(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		machine, want string
+		ok            bool
+	}{
+		{"x86_64", "amd64", true},
+		{"amd64", "", false},
+		{"aarch64", "arm64", true},
+		{"arm64", "", false},
+		{"aarch64_be", "", false},
+		{"armv7l", "", false},
+		{"i686", "", false},
+		{"", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.machine, func(t *testing.T) {
+			t.Parallel()
+			if got, ok := LinuxArch(tt.machine); got != tt.want || ok != tt.ok {
+				t.Errorf("LinuxArch(%q) = %q, %v", tt.machine, got, ok)
+			}
+		})
+	}
+}
+
+// Every processor redit is built for has a uname name that maps to it.
+func TestLinuxArchitectures(t *testing.T) {
+	t.Parallel()
+	for _, arch := range LinuxArchitectures {
+		found := false
+		for _, machine := range []string{"x86_64", "aarch64"} {
+			if got, ok := LinuxArch(machine); ok && got == arch {
+				found = true
+			}
+		}
+		if !found || ReditProgram(arch) != "redit-linux-"+arch {
+			t.Errorf("%s has no uname name or program", arch)
+		}
+	}
+}

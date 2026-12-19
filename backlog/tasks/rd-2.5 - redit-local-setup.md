@@ -1,9 +1,11 @@
 ---
 id: RD-2.5
 title: redit-local setup
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-19T01:55:16Z'
+updated_date: '2026-12-19T18:51:49Z'
 labels:
   - setup
 milestone: m-1
@@ -38,3 +40,9 @@ redit-local setup HOST: create the key, copy it and the right redit binary to th
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner, 2026-12-19: setup installs the redit built into redit-local now, and may download from GitHub releases later (decision 0009, DRAFT-15). Split into RD-2.5.1 (the build with redit inside), RD-2.5.2 (pure SSH config and naming in core), RD-2.5.3 (the server over ssh) and RD-2.5.4 (the setup command).
+<!-- SECTION:NOTES:END -->
