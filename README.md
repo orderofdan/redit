@@ -1,0 +1,13 @@
+# redit
+
+Edit files on your Linux servers in the text editor on your own computer.
+
+Inside an SSH session, `redit /etc/nginx/nginx.conf` opens the file in your editor at home, for example Notepad++ on Windows. When you are done, press Enter in the SSH terminal and redit writes your changes back; press C to cancel and the file is left untouched. Set redit as the server's `EDITOR` and git, `crontab -e`, `systemctl edit` and `sudoedit` open their files on your computer too. redit never uses sudo itself: root-owned files are edited with `sudoedit`.
+
+redit is made for screen reader users, who find terminal editors such as nano hard to use. Everything it says is short, starts with a status word, and is worded the same way each time.
+
+Status: the design is approved and the foundation is being built. Nothing works yet. The design is `docs/DESIGN.md`; the reasons are in `docs/decisions/` and the facts in `docs/research/`.
+
+## Working on redit
+
+You need Go 1.27 or later (the module fetches go1.27.5 by itself), Git, and Node.js for the task tracker. Run `go run ./internal/dev setup` once after cloning (from RD-1.3). Work is tracked with Backlog.md, which `scripts/backlog` installs inside this repo on first use: `scripts/backlog task list --plain`.

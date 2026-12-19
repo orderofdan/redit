@@ -1,0 +1,23 @@
+{
+	"$schema": "https://json.schemastore.org/claude-code-settings.json",
+	"permissions": {
+		"allow": [
+			"Bash(scripts/backlog *)",
+			"Bash(go build *)",
+			"Bash(go test *)",
+			"Bash(go vet *)",
+			"Bash(go run ./internal/dev *)",
+			"Bash(go mod tidy)",
+			"Bash(go mod tidy *)",
+			"Bash(go -C tools *)",
+			"Bash(git status *)",
+			"Bash(git diff *)",
+			"Bash(git log *)",
+			"Bash(git add *)",
+			"Bash(git commit *)"
+		],
+		"ask": [
+			"Bash(git push *)"
+		]
+	}
+}

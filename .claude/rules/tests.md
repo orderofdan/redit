@@ -1,0 +1,34 @@
+---
+paths:
+  - '**/*_test.go'
+  - '**/testdata/**'
+---
+
+# Tests
+
+Tests are mandatory:
+
+- Every package has tests. `internal/core` and `internal/proto` keep at least 90 percent statement coverage (`go run ./internal/dev verify` enforces it).
+- Every acceptance criterion gets an automated test. If one truly cannot have one (how NVDA reads a line, how a real editor behaves), the task notes say why and record the manual check for the owner.
+- Write the test with or before the code. A fixed bug gets a regression test that fails without the fix.
+- Do not weaken or delete a failing test to get green; fix the code, or explain in the task notes.
+
+## Style
+
+- The standard library's `testing` only; no testify. Table-driven tests with `t.Run` and named cases. Test helpers call `t.Helper()`.
+- Shared test helpers live in one place per package (`helpers_test.go`), or in `internal/testutil` once two packages need them. Never copy test steps between files.
+- Golden files in `testdata/` for long expected output; update them with a `-update` flag, never by hand.
+- The protocol parser and the line-ending repair have fuzz targets; their seed corpus runs in every test run.
+- Use `testing/synctest` for anything with timeouts, never real sleeps.
+
+## The sandbox
+
+- Tests write only under `t.TempDir()`. They never read or write the owner's settings, sessions folder, `~/.ssh` or real files outside the temporary folder; set `HOME`, `XDG_*`, `APPDATA` and `LOCALAPPDATA` to temporary folders with `t.Setenv` where the code reads them.
+- Tests never launch a real editor or open a window. Editors are replaced by a fake: the test binary itself acting as the editor (the helper-process pattern from `os/exec`'s tests), which edits, waits or fails as the test asks.
+- Unit tests never touch the network. End-to-end tests start an unprivileged OpenSSH server on 127.0.0.1 with its own host key and config in a temporary folder, skip with a reason where `sshd` is missing, and stop it even when they fail.
+- The terminal prompt is tested through a pseudo-terminal, never the real terminal.
+
+## Output
+
+- Pin the exact wording of every message in tests. A wording change is a deliberate test change.
+- Check every message for screen-reader problems: a status word first, no tables, box drawing, emoji, colour as the only signal, or redrawn lines.

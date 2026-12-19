@@ -1,0 +1,25 @@
+project_name: "redit"
+default_status: "To Do"
+statuses: ["To Do", "In Progress", "Blocked", "Done"]
+labels: ["core", "protocol", "remote", "local", "setup", "editors", "tooling", "ci", "docs", "research"]
+date_format: "yyyy-mm-dd"
+max_column_width: 20
+default_editor: 'notepad'
+auto_open_browser: false
+default_port: 6420
+browser_hostname: "127.0.0.1"
+remote_operations: false
+auto_commit: false
+filesystem_only: false
+bypass_git_hooks: false
+check_active_branches: false
+active_branch_days: 30
+task_prefix: "rd"
+definition_of_done:
+  - "Every acceptance criterion has an automated test, or the notes say why it cannot have one and record the manual check."
+  - "go run ./internal/dev verify passes: modules, format, lint for every OS, builds for every target, tests with coverage, race detector, dead code and vulnerabilities."
+  - "Every doc the change affects is updated in the same task: README, CLAUDE.md, .claude/rules, docs/DESIGN.md, decision records, command help and messages. The notes name what was updated, or say that nothing was affected."
+  - "Everything redit prints is plain text a screen reader reads cleanly: a status word first, no tables, box drawing, emoji or redrawn lines, and the exact wording is pinned by tests."
+  - "No file is written unless the user applied and the content differs. A cancelled or failed session leaves the file untouched and keeps the user's edited copy."
+  - "Findings from the code reviewer are resolved."
+  - "CHANGELOG.md is updated if the change is visible to users."

@@ -1,0 +1,21 @@
+# Build output.
+/dist/
+/bin/
+*.exe
+*.test
+*.out
+coverage*.txt
+.DS_Store
+
+# Never commit secrets or local state (also enforced by the guard).
+.env
+*.secrets.env
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Claude Code hook state (session baselines, review diffs).
+.claude/state/
+
+# Locally installed development tools (Backlog.md).
+/.tools/
+tools/backlog/node_modules/

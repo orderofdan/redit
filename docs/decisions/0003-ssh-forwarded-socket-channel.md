@@ -1,0 +1,31 @@
+---
+status: accepted
+date: 2026-12-18
+---
+
+# Reach the local helper through an SSH-forwarded Unix socket, with a shared-key handshake
+
+## Context and Problem Statement
+
+`redit` on the server must reach `redit-local` on the owner's computer, from inside an ordinary SSH session, on Windows, macOS and Linux clients, without other users on the server being able to use or read the channel. See `docs/research/ssh-socket-forwarding.md` and `docs/research/prior-art.md`.
+
+## Considered Options
+
+- A remote Unix socket forwarded to a local TCP port (`RemoteForward /path.sock localhost:PORT`)
+- A remote TCP port forwarded to a local TCP port, as rmate does
+- Sending the file inside the terminal stream with escape sequences, as kitty's edit-in-kitty does
+- A unique socket path per connection through a launcher (`redit-local ssh HOST`)
+
+## Decision Outcome
+
+Chosen: a remote Unix socket, created by sshd with mode 0600, forwarded to `127.0.0.1:PORT` on the owner's computer, with a path set by `redit-local setup` per server (`/run/user/UID/redit-%C.sock`, or under `~/.redit/`). `redit` picks the socket whose listening sshd is its own ancestor (`SO_PEERCRED`), and falls back to the live socket that passes the handshake. Both sides prove they hold a 32-byte key with HMAC-SHA256 over two random challenges before any content is sent. Where the owner has root, setup offers `StreamLocalBindUnlink yes`; the launcher comes later as the fallback for servers that cannot be changed.
+
+A remote TCP port lets every user on the server connect, as rmate does. The terminal-stream approach needs terminal support that Windows Terminal does not have. The local side is TCP because the OpenSSH shipped with Windows cannot connect to local Unix sockets.
+
+### Consequences
+
+- Good: works with plain `ssh` on all three client systems; other users on the server cannot connect.
+- Good: the handshake protects against another local program on the helper's port and against other processes on the server.
+- Bad: released sshd versions leave stale socket files, which break the next forward unless the server sets `StreamLocalBindUnlink yes`.
+- Bad: PuTTY cannot forward Unix sockets, and mosh cannot forward at all.
+- Bad: root on the server can always connect; this is accepted, as root can read the files anyway.

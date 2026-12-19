@@ -1,0 +1,18 @@
+# Owner's requirement: tabs for indentation everywhere (gofmt uses tabs too).
+root = true
+
+[*]
+indent_style = tab
+tab_width = 4
+end_of_line = lf
+charset = utf-8
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.{yml,yaml}]
+# YAML forbids tabs.
+indent_style = space
+indent_size = 2
