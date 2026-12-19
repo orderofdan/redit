@@ -119,7 +119,6 @@ Dependencies stay few, each with a reason in the task notes: `golang.org/x/term`
 
 ## Not decided yet
 
-- The license. The owner's other open projects use GPL-3.0.
-- Whether the repo goes on GitHub now, private, as `orderofdan/redit`.
+- The license. The owner's other open projects use GPL-3.0. The repo is public on GitHub as `orderofdan/redit` since 2026-12-19 (owner), so until a license is chosen, others may read the code but have no right to use or share it.
 - The name of the local program, `redit-local`, which the owner should hear with NVDA before it is settled.
 - macOS and BSD servers. The ancestor check needs a different system call there, so they come after M2 if wanted.

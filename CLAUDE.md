@@ -9,6 +9,7 @@ Edit files on Linux servers in a text editor on your own computer. Inside an SSH
 - `go run ./internal/dev setup`: enables the git hooks (`core.hooksPath`) and builds the pinned tools into `.tools/bin`. Run once per clone.
 - `go test ./internal/<pkg>/ -run <TestName>`: one test. `go test -fuzz <FuzzName> ./internal/proto/`: fuzz one target.
 - Commits are checked fast (format and lint of what is staged); a push runs the full verify on the pushed commit and takes a few minutes, so give it a long timeout.
+- CI: GitHub Actions runs verify on Linux, Windows and macOS for pushes to main and pull requests (`.github/workflows/verify.yml`), except when a push or pull request only changes Markdown, `docs/` or `backlog/`. `gh run list` and `gh run watch` show the result. The repo is public at github.com/orderofdan/redit.
 - Pushing needs the owner's go-ahead until they agree to pushes for this repo.
 
 ## Workflow
@@ -56,7 +57,7 @@ If unsure about OpenSSH, sudo, a program that calls an editor, an editor's comma
 
 ## Machines
 
-- Windows 11 PC: development. Go 1.27 (the toolchain line fetches go1.27.5), Git Bash with OpenSSH 10.3p1, Windows OpenSSH 9.5p2, a per-user gcc for the race detector, Notepad++ 8.9 and classic Notepad.
+- Windows 11 PC: development. Go 1.27 (the toolchain line fetches go1.27.5), Git Bash with OpenSSH 10.3p1, Windows OpenSSH 9.5p2, a per-user gcc for the race detector, the GitHub CLI 2.100.0, Notepad++ 8.9 and classic Notepad.
 - WSL Ubuntu 24.04 on the same PC: Linux tests, sudo and sudoedit behaviour, the end-to-end sshd tests.
 - The owner's Macs and Linux servers: manual tests by the owner only.
 
