@@ -26,3 +26,7 @@ lefthook was rejected because, run through `go tool`, it let a failing commit th
 - Good: one check program for every route, with tests; nothing installed outside the repo and Go's caches.
 - Good: the lint configuration catches duplication (dupl at 50 tokens), long functions, deep nesting, and impure imports in `internal/core`.
 - Bad: the race detector needs a C compiler on Windows. This PC has one; the dev program fails with a clear message where there is none.
+
+## Update 2026-12-18
+
+The purity rule in `.golangci.yml` also covers `internal/proto`, because the design makes the protocol pure too. The lint configuration also rejects `log` and `slog` output outside `internal/output`, and `runtime.GOOS` outside files named for an OS, and lets test files and `internal/testutil` exit and write to stdout for the fake editor (RD-1.1, after review).
