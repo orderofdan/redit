@@ -6,7 +6,7 @@ redit on the server connects to the helper, `redit-local run`, through the Unix 
 
 ## Frames
 
-Every message is one frame: a 4-byte length in big-endian order, then that many bytes of JSON. The length is never 0. Before the handshake succeeds, a frame is at most 4 KiB, so a stranger cannot make either side hold a large message. After it, a frame is at most 64 MiB. A file is at most 8 MiB, the largest redit edits, and one message holds at most 40 MiB of files, five at the largest size, which base64 keeps within the frame limit.
+Every message is one frame: a 4-byte length in big-endian order, then that many bytes of JSON. The length is never 0. Before the handshake succeeds, a frame is at most 4 KiB, so a stranger cannot make either side hold a large message. After it, a frame is at most 64 MiB. A file is at most 8 MiB, the largest redit edits, and one message holds at most 40 MiB of files, five at the largest size, which base64 keeps within the frame limit. A file's path is at most 4096 bytes, Linux's PATH_MAX. A path can still be longer, through a deep working folder or bytes that are not UTF-8 and become a three-byte character each, so redit sends such a path cut to its last 4096 bytes, starting at a character: the helper only shows it, and the file's name stays.
 
 ## Messages
 

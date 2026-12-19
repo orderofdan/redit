@@ -262,10 +262,10 @@ func (s *session) fail(err error) int {
 }
 
 // displayPath is the file's absolute path for the helper to show, made
-// printable as the protocol requires.
+// printable and short enough as the protocol requires.
 func displayPath(file string) string {
 	if abs, err := filepath.Abs(file); err == nil {
 		file = abs
 	}
-	return proto.Printable(file)
+	return proto.DisplayPath(file)
 }
