@@ -9,3 +9,10 @@ import "io/fs"
 func ownedByMe(fs.FileInfo) bool {
 	return true
 }
+
+// private says whether only its owner can read a file. Windows keeps that in
+// access lists, not modes, so every file counts here, where redit only builds
+// and tests.
+func private(fs.FileInfo) bool {
+	return true
+}

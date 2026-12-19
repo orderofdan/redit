@@ -1,0 +1,27 @@
+---
+status: accepted
+date: 2026-12-19
+---
+
+# Name each computer's socket and key alike
+
+## Context and Problem Statement
+
+`redit` on a server must find the socket that leads to the owner's computer and the key that proves it is talking to `redit-local` there (decision 0003). The owner may connect to one server from more than one computer, each with its own `redit-local` and its own key, and `setup` on one computer must not break another. The design named sockets with OpenSSH's `%C`, a hash of the connection, but the server cannot compute `%C` to find the matching key, and the design did not say where the key lives.
+
+## Considered Options
+
+- One key per server user, shared by every computer: `setup` on a second computer would have to reuse the first computer's key, which it cannot read.
+- Socket names with `%C`, and one key per computer: `redit` cannot tell which key belongs to which socket, so it would try every key on every socket, and each wrong try shows a wrong-key problem in another computer's `redit-local`.
+- A name for each computer, used in both the socket's name and the key's name.
+
+## Decision Outcome
+
+Chosen: each computer has a name, which `redit-local setup` makes from the computer's host name: lower-case letters, digits and hyphens. Its socket is `redit-NAME.sock`, in `/run/user/UID` when the server has it and in `~/.redit` otherwise, and its key is `~/.redit/keys/NAME.key`, written as 64 hexadecimal digits and readable only by the user. `redit` lists the `redit-*.sock` sockets in both folders, pairs each with the key of the same name, and uses the first that passes the handshake. A key that other users can read is refused, as OpenSSH refuses such private keys.
+
+### Consequences
+
+- Good: each computer has its own key and socket, and `setup` on one computer never touches another's.
+- Good: a name the owner chose reads better than a hash in a listing or a message.
+- Bad: two of the owner's computers with the same host name would share a name; `setup` must notice an existing key of that name and ask before replacing it.
+- Bad: two connections from the same computer to the same server share a socket path, as they did with `%C`; the stale-socket handling in DESIGN applies unchanged.

@@ -36,3 +36,25 @@ func TestSafeName(t *testing.T) {
 		})
 	}
 }
+
+func TestSocketName(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		file, name string
+		ok         bool
+	}{
+		{"redit-pc.sock", "pc", true},
+		{"redit-dan-laptop2.sock", "dan-laptop2", true},
+		{"redit-.sock", "", false},
+		{"redit-PC.sock", "PC", false},
+		{"redit-a.b.sock", "a.b", false},
+		{"redit-pc.socket", "", false},
+		{"pc.sock", "", false},
+		{"redit--x.sock", "-x", false},
+	}
+	for _, tt := range tests {
+		if name, ok := SocketName(tt.file); ok != tt.ok || ok && name != tt.name {
+			t.Errorf("SocketName(%q) = %q, %v; want %q, %v", tt.file, name, ok, tt.name, tt.ok)
+		}
+	}
+}

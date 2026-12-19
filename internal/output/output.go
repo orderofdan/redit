@@ -9,9 +9,15 @@ package output
 import (
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"unicode"
 )
+
+// Errors is where problems go: standard error.
+func Errors() io.Writer {
+	return os.Stderr
+}
 
 // Say writes one line. Lines carry text from outside, such as file names and
 // errors, which may hold line breaks or escape sequences; each control

@@ -1,0 +1,652 @@
+package remote
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/orderofdan/redit/internal/output"
+	"github.com/orderofdan/redit/internal/proto"
+)
+
+// fakeHelper plays redit-local: it answers the handshake with its key, opens
+// the file in an editor named Fake, returns contents in turn on each fetch
+// (the last again), and reports how the session ended.
+type fakeHelper struct {
+	key      []byte
+	contents []string
+	opened   chan proto.Message
+	outcome  chan proto.Outcome
+	// fetched, when set, hears of each fetch, and each reply waits for a
+	// value on release; closeOnFetch closes the connection instead of
+	// replying; refuseOpen answers the open with an error.
+	fetched      chan struct{}
+	release      chan struct{}
+	closeOnFetch bool
+	refuseOpen   bool
+}
+
+func newFakeHelper(key []byte, contents ...string) *fakeHelper {
+	return &fakeHelper{
+		key: key, contents: contents,
+		opened: make(chan proto.Message, 1), outcome: make(chan proto.Outcome, 1),
+	}
+}
+
+// listenOnce listens on dir/redit-NAME.sock and serves one connection.
+func listenOnce(t *testing.T, dir, name string, serve func(net.Conn)) {
+	t.Helper()
+	var lc net.ListenConfig
+	l, err := lc.Listen(t.Context(), "unix", filepath.Join(dir, "redit-"+name+".sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.Close() }()
+		serve(c)
+	}()
+}
+
+// listen serves one session on dir/redit-NAME.sock.
+func (h *fakeHelper) listen(t *testing.T, dir, name string) {
+	t.Helper()
+	listenOnce(t, dir, name, h.serve)
+}
+
+func (h *fakeHelper) serve(raw net.Conn) {
+	conn, err := proto.HandshakeHelper(raw, h.key, rand.Reader)
+	if err != nil {
+		return
+	}
+	fetches := 0
+	for {
+		m, err := conn.Receive()
+		if err != nil {
+			return
+		}
+		switch m.Type {
+		case proto.TypeOpen:
+			h.opened <- m
+			if h.refuseOpen {
+				_ = conn.Send(
+					proto.Message{Type: proto.TypeError, Code: "editor-failed", Text: "no editor"},
+				)
+				continue
+			}
+			_ = conn.Send(proto.Message{Type: proto.TypeOpened, Editor: "Fake"})
+		case proto.TypeFetch:
+			if h.closeOnFetch {
+				return
+			}
+			if h.fetched != nil {
+				h.fetched <- struct{}{}
+				<-h.release
+			}
+			content := h.contents[min(fetches, len(h.contents)-1)]
+			fetches++
+			_ = conn.Send(
+				proto.Message{
+					Type:  proto.TypeContent,
+					Files: []proto.File{{Path: "x", Content: []byte(content)}},
+				},
+			)
+		case proto.TypeDone:
+			h.outcome <- m.Outcome
+			return
+		default: // redit sends nothing else after the handshake
+		}
+	}
+}
+
+// syncBuffer is a buffer the session writes problems to while the test reads.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// editTest is one session: a file, a socket folder, a key, a terminal.
+type editTest struct {
+	file          string
+	master, slave *os.File
+	ed            Editor
+	errs          *syncBuffer
+	stop          chan os.Signal
+	status        chan int
+	screen        strings.Builder
+}
+
+// newEditTest makes the file hosts holding "old\n", a computer named "pc"
+// with a key of zeros, and a terminal; the helper, if any, listens as pc.
+func newEditTest(t *testing.T, h *fakeHelper) *editTest {
+	t.Helper()
+	key := make([]byte, proto.KeySize)
+	places := Places{
+		SocketDirs: []string{t.TempDir()},
+		Keys:       t.TempDir(),
+		Copies:     filepath.Join(t.TempDir(), "copies"),
+	}
+	if err := os.WriteFile(
+		filepath.Join(places.Keys, "pc.key"),
+		[]byte(hex.EncodeToString(key)+"\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if h != nil {
+		h.listen(t, places.SocketDirs[0], "pc")
+	}
+	e := &editTest{
+		file: writeTestFile(t, "old\n"),
+		errs: &syncBuffer{},
+		stop: make(chan os.Signal, 1),
+	}
+	e.master, e.slave = openPty(t)
+	e.ed = Editor{Places: places, TTY: e.slave, Errors: e.errs, Stop: e.stop, Host: "web1"}
+	return e
+}
+
+// start runs the session in the background.
+func (e *editTest) start(args ...string) {
+	e.status = make(chan int, 1)
+	go func() { e.status <- e.ed.Edit(context.Background(), args) }()
+}
+
+// waitForScreen reads the terminal until it shows text.
+func (e *editTest) waitForScreen(t *testing.T, text string) {
+	t.Helper()
+	buf := make([]byte, 256)
+	for !strings.Contains(e.screen.String(), text) {
+		if err := e.master.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		n, err := e.master.Read(buf)
+		if err != nil {
+			t.Fatalf(
+				"the terminal never showed %q; it showed %q (%v)",
+				text,
+				e.screen.String(),
+				err,
+			)
+		}
+		e.screen.Write(buf[:n])
+	}
+}
+
+// answer waits for the prompt's raw mode, then types a key.
+func (e *editTest) answer(t *testing.T, key string) {
+	t.Helper()
+	waitForRaw(t, e.slave)
+	typeKeys(t, e.master, key)
+}
+
+// waitForProblem waits until standard error shows text.
+func (e *editTest) waitForProblem(t *testing.T, text string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(e.errs.String(), text); {
+		if time.Now().After(deadline) {
+			t.Fatalf("standard error never showed %q; it showed %q", text, e.errs.String())
+		}
+		time.Sleep(
+			time.Millisecond,
+		) // standard error is a buffer the session fills; nothing signals it
+	}
+}
+
+func (e *editTest) finish(t *testing.T) int {
+	t.Helper()
+	select {
+	case status := <-e.status:
+		return status
+	case <-time.After(10 * time.Second):
+		t.Fatal("the session did not end")
+		return -1
+	}
+}
+
+func outcomeOf(t *testing.T, h *fakeHelper) proto.Outcome {
+	t.Helper()
+	select {
+	case o := <-h.outcome:
+		return o
+	case <-time.After(5 * time.Second):
+		t.Fatal("the helper heard no outcome")
+		return ""
+	}
+}
+
+// Enter after an edit writes the file, says so, and tells the helper.
+func TestEditApplies(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize), "new\r\n")
+	e := newEditTest(t, h)
+	e.start(e.file)
+	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake"))
+	e.answer(t, "\r")
+	if status := e.finish(t); status != 0 {
+		t.Fatalf("status %d, problems %q", status, e.errs.String())
+	}
+	if got := readTestFile(t, e.file); got != "new\n" {
+		t.Errorf("file holds %q, want the edit with its line ending repaired", got)
+	}
+	e.waitForScreen(t, "Saved hosts. Changed the editor's Windows line endings back to Unix ones.")
+	if o := outcomeOf(t, h); o != proto.OutcomeSaved {
+		t.Errorf("outcome %q", o)
+	}
+	opened := <-h.opened
+	if opened.Host != "web1" || opened.Files[0].Path != e.file ||
+		string(opened.Files[0].Content) != "old\n" {
+		t.Errorf("the helper got %+v", opened)
+	}
+}
+
+// C cancels: nothing is written, the status is 1, and the helper keeps the copy.
+func TestEditCancels(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+	e := newEditTest(t, h)
+	e.start(e.file)
+	e.answer(t, "c")
+	if status := e.finish(t); status != 1 {
+		t.Errorf("status %d, want 1", status)
+	}
+	if got := readTestFile(t, e.file); got != "old\n" {
+		t.Errorf("file holds %q, want it untouched", got)
+	}
+	e.waitForScreen(t, output.Cancelled([]string{"hosts"}))
+	if o := outcomeOf(t, h); o != proto.OutcomeCancelled {
+		t.Errorf("outcome %q", o)
+	}
+}
+
+// When nothing changed, redit asks whether the user saved; a second Enter with
+// still nothing changed ends with status 0 and nothing written.
+func TestEditUnchangedTwice(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize), "old\n")
+	e := newEditTest(t, h)
+	before := statOf(t, e.file).Mtim
+	e.start(e.file)
+	e.answer(t, "\r")
+	e.waitForScreen(t, output.NothingChanged([]string{"hosts"}))
+	e.answer(t, "\r")
+	if status := e.finish(t); status != 0 {
+		t.Errorf("status %d, problems %q", status, e.errs.String())
+	}
+	e.waitForScreen(t, output.Unchanged([]string{"hosts"}))
+	if statOf(t, e.file).Mtim != before {
+		t.Error("the unchanged file was written")
+	}
+	if o := outcomeOf(t, h); o != proto.OutcomeUnchanged {
+		t.Errorf("outcome %q", o)
+	}
+}
+
+// A save after the question is written.
+func TestEditSavedAfterTheQuestion(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize), "old\n", "new\n")
+	e := newEditTest(t, h)
+	e.start(e.file)
+	e.answer(t, "\r")
+	e.waitForScreen(t, output.NothingChanged([]string{"hosts"}))
+	e.answer(t, "\r")
+	if status := e.finish(t); status != 0 || readTestFile(t, e.file) != "new\n" {
+		t.Errorf("status %d, file %q", status, readTestFile(t, e.file))
+	}
+}
+
+// An edited copy saved as UTF-16 is refused and the user is asked again.
+func TestEditRefusesWhatIsNotText(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize), "\xff\xfen\x00\n\x00")
+	e := newEditTest(t, h)
+	e.start(e.file)
+	e.answer(t, "\r")
+	e.waitForProblem(t, "it may have been saved as UTF-16")
+	e.answer(t, "c")
+	if status := e.finish(t); status != 1 || readTestFile(t, e.file) != "old\n" {
+		t.Errorf("status %d, file %q", status, readTestFile(t, e.file))
+	}
+}
+
+// A signal during the question cancels and leaves the file untouched.
+func TestEditStopped(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+	e := newEditTest(t, h)
+	e.start(e.file)
+	waitForRaw(t, e.slave)
+	e.stop <- syscall.SIGHUP
+	if status := e.finish(t); status != 1 || readTestFile(t, e.file) != "old\n" {
+		t.Errorf("status %d, file %q", status, readTestFile(t, e.file))
+	}
+	if !lineMode(t, e.slave) {
+		t.Error("the terminal was left in raw mode")
+	}
+}
+
+// Without a helper, or with the wrong key, nothing is sent and the problem
+// says what to do.
+func TestEditCannotConnect(t *testing.T) {
+	t.Parallel()
+	other := make([]byte, proto.KeySize)
+	other[0] = 1
+	tests := []struct {
+		name   string
+		helper *fakeHelper
+		want   string
+	}{
+		{"no helper", nil, output.HelperUnreachable()},
+		{"wrong key", newFakeHelper(other), output.Problem("", proto.ErrWrongKey)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEditTest(t, tt.helper)
+			e.start(e.file)
+			if status := e.finish(t); status != 1 || e.errs.String() != tt.want+"\n" {
+				t.Errorf("status %d, problems %q; want %q", status, e.errs.String(), tt.want)
+			}
+		})
+	}
+}
+
+// SIGHUP, SIGTERM and SIGINT sent to the process arrive on the stop channel
+// instead of stopping it, so each cancels a session as above. A SIGINT the
+// process started with ignored, as crontab starts its editor, stays ignored.
+func TestStopOnSignals(t *testing.T) {
+	signals := []syscall.Signal{syscall.SIGHUP, syscall.SIGTERM}
+	if !signal.Ignored(os.Interrupt) { // a background job starts with SIGINT ignored
+		signals = append(signals, syscall.SIGINT)
+	}
+	stop := stopOnSignals()
+	t.Cleanup(func() { signal.Reset(syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT) })
+	for _, sig := range signals {
+		if err := syscall.Kill(os.Getpid(), sig); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-stop:
+			if got != sig {
+				t.Errorf("got %v, want %v", got, sig)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%v did not arrive", sig)
+		}
+	}
+	signal.Reset(syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
+	signal.Ignore(os.Interrupt)
+	ignored := stopOnSignals()
+	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-ignored:
+		t.Errorf("an ignored SIGINT arrived as %v", got)
+	case <-time.After(200 * time.Millisecond): // a delivered signal arrives within microseconds
+	}
+}
+
+// A socket that leads to a helper that is not running accepts and then stays
+// silent, closes, or closes with redit's hello unread, which Linux reports as
+// a reset. Each counts as no helper.
+func TestEditSilentSockets(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		serve func(net.Conn)
+	}{
+		{"silent", func(c net.Conn) { time.Sleep(handshakeTimeout + time.Second); _ = c.Close() }},
+		{"closes", func(c net.Conn) { _ = c.Close() }},
+		{"closes unread", func(c net.Conn) {
+			time.Sleep(100 * time.Millisecond) // let the hello arrive, unread
+			_ = c.Close()
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEditTest(t, nil)
+			listenOnce(t, e.ed.Places.SocketDirs[0], "pc", tt.serve)
+			e.start(e.file)
+			if status := e.finish(
+				t,
+			); status != 1 ||
+				e.errs.String() != output.HelperUnreachable()+"\n" {
+				t.Errorf("status %d, problems %q", status, e.errs.String())
+			}
+		})
+	}
+}
+
+// waitForFetch waits until the helper has a fetch, which then waits for
+// release.
+func waitForFetch(t *testing.T, h *fakeHelper) {
+	t.Helper()
+	select {
+	case <-h.fetched:
+	case <-time.After(5 * time.Second):
+		t.Fatal("redit never fetched")
+	}
+}
+
+// A signal while the edited content is on its way cancels: nothing is
+// written, even though the content arrives, also after the question whether
+// the user saved.
+func TestEditSignalDuringFetch(t *testing.T) {
+	t.Parallel()
+	for _, second := range []bool{false, true} {
+		h := newFakeHelper(make([]byte, proto.KeySize), "old\n", "new\n")
+		if !second {
+			h.contents = []string{"new\n"}
+		}
+		h.fetched, h.release = make(chan struct{}, 1), make(chan struct{}, 1)
+		e := newEditTest(t, h)
+		e.start(e.file)
+		e.answer(t, "\r")
+		if second {
+			waitForFetch(t, h)
+			h.release <- struct{}{}
+			e.waitForScreen(t, output.NothingChanged([]string{"hosts"}))
+			e.answer(t, "\r")
+		}
+		waitForFetch(t, h)
+		e.stop <- syscall.SIGTERM
+		status := e.finish(t)
+		h.release <- struct{}{}
+		if status != 1 || readTestFile(t, e.file) != "old\n" {
+			t.Errorf("second fetch %v: status %d, file %q", second, status, readTestFile(t, e.file))
+		}
+		e.waitForScreen(t, output.Cancelled([]string{"hosts"}))
+	}
+}
+
+// A signal while redit waits for a silent socket's handshake cancels at once,
+// not after the handshake's deadline.
+func TestEditSignalWhileConnecting(t *testing.T) {
+	t.Parallel()
+	e := newEditTest(t, nil)
+	listenOnce(
+		t,
+		e.ed.Places.SocketDirs[0],
+		"pc",
+		func(net.Conn) { time.Sleep(2 * handshakeTimeout) },
+	)
+	start := time.Now()
+	e.start(e.file)
+	time.Sleep(100 * time.Millisecond) // let redit reach the handshake
+	e.stop <- syscall.SIGHUP
+	if status := e.finish(t); status != 1 || time.Since(start) > handshakeTimeout {
+		t.Errorf("status %d after %v", status, time.Since(start))
+	}
+	e.waitForScreen(t, output.Cancelled([]string{"hosts"}))
+}
+
+// A helper that refuses to open the file gives its reason, without saying an
+// edited copy is kept, as no editor opened.
+func TestEditOpenRefused(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize))
+	h.refuseOpen = true
+	e := newEditTest(t, h)
+	e.start(e.file)
+	want := output.Problem("hosts", &proto.RemoteError{Code: "editor-failed", Text: "no editor"})
+	if status := e.finish(t); status != 1 || e.errs.String() != want+"\n" {
+		t.Errorf("status %d, problems %q; want %q", status, e.errs.String(), want)
+	}
+}
+
+// Sockets are tried with their keys in order: a stale socket counts as no
+// helper even without a key; a live one without a key, or with a key others
+// can reach, gets that line; a wrong key outranks a silent socket.
+func TestEditKeysAndSockets(t *testing.T) {
+	t.Parallel()
+	t.Run("live socket, no key", func(t *testing.T) {
+		t.Parallel()
+		e := newEditTest(t, nil)
+		newFakeHelper(make([]byte, proto.KeySize)).listen(t, e.ed.Places.SocketDirs[0], "laptop")
+		e.start(e.file)
+		want := output.KeyMissing(filepath.Join(e.ed.Places.Keys, "laptop.key"))
+		if status := e.finish(t); status != 1 || e.errs.String() != want+"\n" {
+			t.Errorf("status %d, problems %q", status, e.errs.String())
+		}
+	})
+	t.Run("key others can read", func(t *testing.T) {
+		t.Parallel()
+		e := newEditTest(t, newFakeHelper(make([]byte, proto.KeySize)))
+		key := filepath.Join(e.ed.Places.Keys, "pc.key")
+		//nolint:gosec // G302: the key must be too open here.
+		if err := os.Chmod(key, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		e.start(e.file)
+		if status := e.finish(t); status != 1 || e.errs.String() != output.KeyNotPrivate(key)+"\n" {
+			t.Errorf("status %d, problems %q", status, e.errs.String())
+		}
+	})
+	t.Run("stale socket without key", func(t *testing.T) {
+		t.Parallel()
+		e := newEditTest(t, nil)
+		var lc net.ListenConfig
+		l, err := lc.Listen(
+			t.Context(),
+			"unix",
+			filepath.Join(e.ed.Places.SocketDirs[0], "redit-old.sock"),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ul, ok := l.(*net.UnixListener)
+		if !ok {
+			t.Fatal("not a Unix listener")
+		}
+		ul.SetUnlinkOnClose(false)
+		_ = l.Close() // the socket file stays, with nothing listening
+		e.start(e.file)
+		if status := e.finish(
+			t,
+		); status != 1 ||
+			e.errs.String() != output.HelperUnreachable()+"\n" {
+			t.Errorf("status %d, problems %q", status, e.errs.String())
+		}
+	})
+	t.Run("wrong key and silent socket", func(t *testing.T) {
+		t.Parallel()
+		other := make([]byte, proto.KeySize)
+		other[0] = 1
+		e := newEditTest(t, newFakeHelper(other))
+		if err := os.WriteFile(
+			filepath.Join(e.ed.Places.Keys, "a.key"),
+			[]byte(strings.Repeat("00", proto.KeySize)),
+			0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+		listenOnce(t, e.ed.Places.SocketDirs[0], "a", func(c net.Conn) { _ = c.Close() })
+		e.start(e.file)
+		want := output.Problem("", proto.ErrWrongKey)
+		if status := e.finish(t); status != 1 || e.errs.String() != want+"\n" {
+			t.Errorf("status %d, problems %q", status, e.errs.String())
+		}
+	})
+}
+
+// The helper closing in the middle of the session writes nothing and says the
+// edited copy is kept.
+func TestEditHelperCloses(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+	h.closeOnFetch = true
+	e := newEditTest(t, h)
+	e.start(e.file)
+	e.answer(t, "\r")
+	if status := e.finish(
+		t,
+	); status != 1 ||
+		e.errs.String() != output.ConnectionClosed("hosts")+"\n" {
+		t.Errorf("status %d, problems %q", status, e.errs.String())
+	}
+	if readTestFile(t, e.file) != "old\n" {
+		t.Error("the file changed")
+	}
+}
+
+// A file the user cannot write is refused before anything is sent, with the
+// sudoedit hint; one that becomes read-only during the edit gets the same
+// hint and the note that the edited copy is kept.
+func TestEditNoPermission(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root can write a read-only file")
+	}
+	e := newEditTest(t, nil)
+	if err := os.Chmod(e.file, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	e.start(e.file)
+	if status := e.finish(t); status != 1 || e.errs.String() != output.NoPermission(e.file)+"\n" {
+		t.Errorf("before: status %d, problems %q", status, e.errs.String())
+	}
+	h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+	e = newEditTest(t, h)
+	e.start(e.file)
+	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake"))
+	if err := os.Chmod(e.file, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	e.answer(t, "\r")
+	want := output.NoPermission(e.file, output.CopyStays)
+	if status := e.finish(t); status != 1 || e.errs.String() != want+"\n" {
+		t.Errorf("during: status %d, problems %q", status, e.errs.String())
+	}
+	if o := outcomeOf(t, h); o != proto.OutcomeFailed {
+		t.Errorf("outcome %q", o)
+	}
+}
