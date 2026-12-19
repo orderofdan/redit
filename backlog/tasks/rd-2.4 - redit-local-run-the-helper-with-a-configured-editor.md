@@ -4,7 +4,7 @@ title: 'redit-local run: the helper with a configured editor'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:55:15Z'
-updated_date: '2026-12-19T01:57:57Z'
+updated_date: '2026-12-19T14:29:46Z'
 labels:
   - local
 milestone: m-1
@@ -41,3 +41,9 @@ cmd/redit-local and internal/local: listen on 127.0.0.1, run the handshake, writ
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From the RD-2.1 review: internal/proto returns ErrWrongKey, *VersionError, ErrClosed, *RemoteError, *FrameSizeError and ErrBadMessage with plain lower-case reasons. The output package maps each to a line that starts with a status word, names the program at fault and says what to do next (for a wrong key: run redit-local setup for this server again, or check what listens on the helper's port). Set connection deadlines (docs/PROTOCOL.md, Timeouts). If the session messages' fields change, update docs/PROTOCOL.md in the same task.
+<!-- SECTION:NOTES:END -->

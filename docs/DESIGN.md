@@ -40,7 +40,7 @@ Decision 0004 holds the reasons; `docs/research/editor-callers.md` holds the evi
 - It never creates backup, swap or lock files next to the file, because callers such as `systemctl edit` and visudo use directories where a stray file can be loaded as configuration.
 - Cancel and every failure exit with status 1 and leave the file untouched. redit never exits with 126 or 127, because `sensible-editor` would then start nano, and avoids statuses above 127, because git re-raises SIGINT for 130.
 - A dropped SSH connection (SIGHUP), SIGTERM or SIGINT counts as cancel.
-- Files that contain a NUL byte, or are larger than 8 MB, are refused with a plain explanation, because they are not text files a text editor should change.
+- Files that contain a NUL byte, or are larger than 8 MiB, are refused with a plain explanation, because they are not text files a text editor should change.
 - When `redit` cannot write a file the user does not own, it says so and names the command to use instead, for example "Problem: no permission to write /etc/hosts. Use: sudoedit /etc/hosts".
 
 ## The prompt in the SSH terminal
@@ -68,7 +68,7 @@ From `docs/research/ssh-socket-forwarding.md`; decision 0003 holds the reasons.
 - Released versions of sshd leave the socket file behind when a connection ends, and then the next connection's forward fails, with only a warning. Where you have root on the server, `setup` offers to add `StreamLocalBindUnlink yes` for your user in the server's sshd config, which removes the problem. Elsewhere, `redit` deletes stale sockets it finds and tells you to reconnect, and a later milestone adds `redit-local ssh HOST`, which uses a fresh socket name for each connection.
 - On the server, `redit` picks the socket whose listening sshd process is one of its own ancestors, found through `SO_PEERCRED`. This needs no environment variables, so it works after `sudo -i`. Inside tmux, where that link is lost, it uses the live socket that passes the handshake, and asks if more than one does.
 - The handshake: `setup` creates a random 32-byte key on your computer and copies it to the server, readable only by you. Each side sends a random challenge, and each proves it holds the key with HMAC-SHA256 over both challenges. The helper therefore never opens a file for a stranger, and `redit` never sends a file to another program that took the helper's port.
-- The protocol is redit's own, not rmate's (decision 0006). Each message is a 4-byte length followed by JSON, with a protocol version in the first message. The helper never writes outside its sessions folder, and never runs anything except the editor you configured.
+- The protocol is redit's own, not rmate's (decision 0006). Each message is a 4-byte length followed by JSON, with a protocol version in the first message. `docs/PROTOCOL.md` describes it. The helper never writes outside its sessions folder, and never runs anything except the editor you configured.
 
 ## Choosing and launching your editor
 
