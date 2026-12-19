@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-19T01:55:17Z'
-updated_date: '2026-12-19T22:35:08Z'
+updated_date: '2026-12-19T22:41:28Z'
 labels:
   - tooling
 milestone: m-1
@@ -96,6 +96,8 @@ The real sleeps in internal/remote's session tests predate this task, so they mo
 Definition of Done: item 4 does not apply, because nothing redit or redit-local prints changed; the end-to-end test pins the lines it sees. Item 7 does not apply, because people using redit notice nothing: the change is tests, the WSL script, CI, and dist emptying GOFLAGS, which leaves a normal release as it was.
 
 For the owner: nothing to try by hand for this task. RD-2.7, your first edit on a real server, is next. After the push, check that the Linux CI job ran TestEditThroughSSHD with the runner's /usr/sbin/sshd; the job fails rather than skips if that sshd is missing.
+
+CI run 50548932571 for 994ab3c passed on Linux, Windows and macOS. The Linux job ran the end-to-end tests with the runner's /usr/sbin/sshd, since it would have failed, not skipped, without one. The research note now says so.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
