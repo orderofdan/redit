@@ -4,6 +4,7 @@ title: 'Dev program: verify and the coverage check'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:54:46Z'
+updated_date: '2026-12-19T02:03:04Z'
 labels:
   - tooling
 milestone: m-0
@@ -25,6 +26,8 @@ Write internal/dev with verify (the steps in docs/research/go-toolchain.md, in o
 - [ ] #3 A missing C compiler makes the race step fail with a message that says so, never a silent skip.
 - [ ] #4 deadcode findings fail verify even though deadcode itself exits 0.
 - [ ] #5 Every message the dev program prints is pinned by a test.
+- [ ] #6 verify runs golangci-lint config verify and checks the go and toolchain lines and the three tool pins.
+- [ ] #7 A test lints fixture packages and confirms that depguard rejects os in core and proto, forbidigo rejects printing outside output, and the helper-process pattern in a test file passes.
 <!-- AC:END -->
 
 ## Definition of Done

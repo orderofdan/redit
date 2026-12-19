@@ -1,0 +1,254 @@
+# golangci-lint v2 configuration, from docs/research/go-toolchain.md (decision 0007).
+# Limits here are the owner's rules (CLAUDE.md, .claude/rules/go.md); fix the code rather than raising them.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+  relative-path-mode: gomod
+  modules-download-mode: readonly
+
+output:
+  formats:
+    text:
+      path: stdout
+      print-linter-name: true
+      print-issued-lines: true
+      colors: false
+  sort-order:
+    - file
+    - linter
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  default: standard
+  enable:
+    # Bugs and correctness
+    - bodyclose
+    - copyloopvar
+    - errorlint
+    - exhaustive
+    - gosec
+    - nilerr
+    - nilnesserr
+    - noctx
+    - unconvert
+    - unparam
+    - wastedassign
+    - wrapcheck
+    # Size, nesting and duplication
+    - dupl
+    - funlen
+    - gocognit
+    - nestif
+    # Style and idiom
+    - errname
+    - gocritic
+    - godot
+    - intrange
+    - misspell
+    - modernize
+    - perfsprint
+    - predeclared
+    - revive
+    - usestdlibvars
+    - usetesting
+    # Architecture and hygiene
+    - depguard
+    - forbidigo
+    - gochecknoinits
+    - nolintlint
+    # Tests
+    - thelper
+    - tparallel
+
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+
+    staticcheck:
+      checks:
+        - all
+        - -ST1000
+
+    errcheck:
+      check-type-assertions: true
+      check-blank: false
+
+    dupl:
+      threshold: 50
+
+    funlen:
+      lines: 40
+      statements: 30
+      ignore-comments: true
+
+    gocognit:
+      min-complexity: 15
+
+    nestif:
+      min-complexity: 4
+
+    revive:
+      enable-default-rules: true
+      rules:
+        - name: max-control-nesting
+          arguments: [3]
+        - name: argument-limit
+          arguments: [5]
+        - name: function-result-limit
+          arguments: [3]
+        - name: bare-return
+        - name: confusing-results
+        - name: deep-exit
+        - name: defer
+        - name: early-return
+        - name: identical-branches
+        - name: modifies-value-receiver
+        - name: redundant-import-alias
+        - name: unconditional-recursion
+        - name: unnecessary-stmt
+        - name: unused-receiver
+        - name: use-any
+        - name: use-errors-new
+        - name: useless-break
+
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - style
+        - performance
+      disabled-checks:
+        - whyNoLint
+        - hugeParam
+        - unnamedResult
+
+    depguard:
+      rules:
+        # The research applied this rule to internal/core only; internal/proto is added
+        # because docs/DESIGN.md makes the protocol pure too.
+        core-is-pure:
+          list-mode: lax
+          files:
+            - "**/internal/core/**"
+            - "**/internal/proto/**"
+            - "!$test"
+          deny:
+            - pkg: os
+              desc: "core is pure: take data as arguments and return data; do I/O in an adapter package"
+            - pkg: io/fs
+              desc: "core is pure: no filesystem access"
+            - pkg: io/ioutil
+              desc: "deprecated, and core is pure"
+            - pkg: net$
+              desc: "core is pure: no network access (net/netip is allowed)"
+            - pkg: net/http
+              desc: "core is pure: no network access"
+            - pkg: syscall
+              desc: "core is pure: no system calls"
+            - pkg: golang.org/x/sys
+              desc: "core is pure: no system calls"
+            - pkg: path/filepath
+              desc: "core is pure: OS path rules belong in an adapter; use package path for slash paths"
+
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^(fmt\.Print(|f|ln)|print|println)$
+          msg: "write user-facing text through the output package"
+        - pattern: ^os\.(Stdout|Stderr)$
+          msg: "write user-facing text through the output package"
+        - pattern: ^log\.(Print|Fatal|Panic)(|f|ln)$
+          msg: "write user-facing text through the output package"
+        - pattern: ^slog\.(Debug|Info|Warn|Error)(Context)?$
+          msg: "write user-facing text through the output package"
+        - pattern: ^os\.Exit$
+          msg: "only main may exit; return an error instead"
+        - pattern: ^runtime\.GOOS$
+          msg: "put OS-specific code in a file named for the OS (.claude/rules/go.md)"
+
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+      allow-unused: false
+
+    exhaustive:
+      default-signifies-exhaustive: true
+
+    gosec:
+      excludes:
+        - G104
+
+    wrapcheck:
+      ignore-package-globs:
+        - github.com/orderofdan/redit/*
+
+    godot:
+      scope: declarations
+      capital: true
+
+    errorlint:
+      errorf: true
+      asserts: true
+      comparison: true
+
+    usetesting:
+      os-temp-dir: true
+
+  exclusions:
+    generated: strict
+    warn-unused: false
+    rules:
+      - path: _test\.go
+        linters:
+          - funlen
+          - gocognit
+          - wrapcheck
+      # The fake editor in tests is the test binary itself (the helper-process
+      # pattern, .claude/rules/tests.md), which must exit and write to stdout.
+      - path: (_test\.go|internal/testutil/)
+        text: os\.(Exit|Stdout|Stderr)
+        linters:
+          - forbidigo
+          - revive
+      # The output package is the one place that prints; it still may not exit.
+      - path: internal/output/
+        text: (fmt\.Print|os\.Std|print|log\.|slog\.)
+        linters:
+          - forbidigo
+      # The dev program is a developer tool that prints, exits and runs per GOOS.
+      - path: internal/dev/
+        linters:
+          - forbidigo
+      # Only func main may exit; revive's deep-exit already allows it there and
+      # still catches os.Exit in other functions of main.go.
+      - path: (^|/)main\.go$
+        text: os\.Exit
+        linters:
+          - forbidigo
+      - path: _(windows|darwin|linux|unix|other)(_test)?\.go$
+        text: runtime\.GOOS
+        linters:
+          - forbidigo
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+    - golines
+  settings:
+    gofumpt:
+      extra:
+        group-params: true
+        clothe-returns: true
+    goimports:
+      local-prefixes:
+        - github.com/orderofdan/redit
+    golines:
+      max-len: 100
+      reformat-tags: false
