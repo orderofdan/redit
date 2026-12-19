@@ -1,10 +1,11 @@
 ---
 id: RD-2.4
 title: 'redit-local run: the helper with a configured editor'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-19T01:55:15Z'
-updated_date: '2026-12-19T14:58:15Z'
+updated_date: '2026-12-19T16:58:59Z'
 labels:
   - local
 milestone: m-1
@@ -42,6 +43,12 @@ cmd/redit-local and internal/local: listen on 127.0.0.1, run the handshake, writ
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Split into four subtasks: settings (TOML, strict, documented in docs/SETTINGS.md, with the built-in editor rules), private session folders (one subfolder per file, an access list on Windows), launching the editor, and the helper itself with cmd/redit-local run. Each is tested with fakes; the end-to-end test is RD-2.6.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
