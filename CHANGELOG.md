@@ -9,5 +9,6 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 - `redit-local setup HOST` prepares a server for redit: it makes this computer's key, installs redit on the server, copies the key there, and adds its lines for HOST to your SSH config, listing each change and asking before it, and changing nothing when everything is already in place.
 - `redit-local run` waits for redit on 127.0.0.1, port 23348 by default, opens each file redit sends in your editor (Notepad by default on Windows; set `editor_command` on macOS and Linux), sends your saved changes back when you press Enter in the SSH terminal, and keeps your edited copy when you cancel or something fails, saying where it is.
 - `redit FILE` on a Linux server opens the file in your editor through redit-local, asks in the SSH terminal whether to apply, and writes the file in place only when you press Enter and it changed.
+- When no redit-local answers, redit says so and opens the file in a terminal editor on the server instead: the one `REDIT_FALLBACK` names, else nano, else vi.
 - redit-local reads `settings.toml` from your config folder, with the port and the editor, and says plainly what is wrong with a setting it cannot use.
 - redit is free software under the GNU General Public License, version 3 only (GPL-3.0-only).

@@ -74,7 +74,6 @@ func TestConnectProblem(t *testing.T) {
 		err  error
 		want string
 	}{
-		{"no helper", ErrNoHelper, output.HelperUnreachable()},
 		{"key missing", &KeyError{File: file, Err: fs.ErrNotExist}, output.KeyMissing(file)},
 		{
 			"key not private",

@@ -26,7 +26,10 @@ func Main(args []string) int {
 	}
 	defer tty.Close()        //nolint:errcheck // the status is decided; the terminal stays for the caller.
 	host, _ := os.Hostname() // only shown by the helper; an empty name is fine
-	ed := Editor{Places: places, TTY: tty, Errors: errs, Stop: stopOnSignals(), Host: host}
+	ed := Editor{
+		Places: places, TTY: tty, Errors: errs, Stop: stopOnSignals(), Host: host,
+		FindFallback: userFallback, Exec: execProgram,
+	}
 	return ed.Edit(context.Background(), args)
 }
 

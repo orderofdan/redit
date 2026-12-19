@@ -4,8 +4,10 @@ title: Offer to set VISUAL and EDITOR to redit in the server's shell profile
 status: To Do
 assignee: []
 created_date: '2026-12-19T20:01:18Z'
+updated_date: '2026-12-19T23:10:05Z'
 labels: []
-dependencies: []
+dependencies:
+  - RD-9
 ordinal: 34000
 ---
 
@@ -30,3 +32,9 @@ DESIGN says setup offers to set VISUAL and EDITOR to ~/.local/bin/redit in the s
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner's decision (2026-12-19): build the terminal-editor fallback first (RD-9), so that a server with EDITOR set to redit still lets git, crontab -e and sudoedit work when no redit-local answers. Then setup can set EDITOR always.
+<!-- SECTION:NOTES:END -->

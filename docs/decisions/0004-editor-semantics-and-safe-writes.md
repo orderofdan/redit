@@ -34,3 +34,7 @@ Renaming a new file over the old one was rejected: sudoedit refuses a temporary 
 ## Update 2026-12-19, setup's own files
 
 The rule to write in place, never by a new file and a rename, is about the files the user edits, whose inode, mode, owner and links callers such as sudoedit and visudo depend on. `redit-local setup` (RD-2.5.3) also writes two files on the server that are redit's own: the computer's key in `~/.redit/keys` and the `redit` program in `~/.local/bin`. Nothing outside redit holds them open or checks their inode, and a half-written program or key is worse than an old one, so setup writes each under a new name, sets its mode, and renames it into place; a failure or a signal removes the new name. Before writing anything, setup checks that each file it replaces still has the checksum it saw when it looked, and stops otherwise, so a key another computer installed in the meantime is never replaced without asking.
+
+## Update 2026-12-19, the fallback editor
+
+When no redit-local answers, redit replaces itself with a terminal editor on the server, nano by default (RD-9). From then on, the exit status and any files written beside the edited file, such as vim's swap file or nano's backup when it is set to make one, are that editor's own, exactly as if the caller had started it; redit has stopped running. The rules of this decision, the in-place write, no backup, swap or lock files, exit 1 for cancel and every failure, and never 126, 127 or above 127, cover what redit itself writes and how redit itself exits.

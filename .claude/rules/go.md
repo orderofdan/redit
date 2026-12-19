@@ -15,7 +15,7 @@ paths:
 - `internal/remote` and `internal/local` stay thin: they do the I/O and call core. Code that differs by OS lives in files named for the OS (`launch_windows.go`, `launch_darwin.go`, `launch_linux.go`), each defining the same small set of functions. Nothing outside those files checks `runtime.GOOS`.
 - Running programs (the editor, `ssh`) and anything slow or external goes behind a small interface that tests replace. The interface lives with the code that uses it, not with the implementation.
 - Only `internal/output` prints. Every message is built by a function there, and tests pin its exact wording. forbidigo rejects `fmt.Print*`, `os.Stdout` and `os.Stderr` elsewhere.
-- Only `main` calls `os.Exit`. Exit statuses follow decision 0004: 0 for applied or unchanged, 1 for cancel and every failure, never 126, 127 or above 127.
+- Only `main` calls `os.Exit`. Exit statuses follow decision 0004: 0 for applied or unchanged, 1 for cancel and every failure, never 126, 127 or above 127. After redit falls back to a terminal editor by exec, the status is that editor's (decision 0004, Update 2026-12-19).
 
 ## Duplication and size
 

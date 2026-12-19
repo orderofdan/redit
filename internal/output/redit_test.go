@@ -172,10 +172,47 @@ func TestRedit(t *testing.T) {
 				"Your edited copy stays on your computer. Use: sudoedit /etc/hosts",
 		},
 		{
-			"helper unreachable",
-			HelperUnreachable(),
-			"Problem: redit-local did not answer. Run redit-local run on your " +
-				"computer, then run redit again; if that fails, reconnect with the SSH settings redit-local setup wrote.",
+			"fallback",
+			Fallback([]string{"hosts"}, "nano"),
+			"Fallback: hosts opens in nano on this server, because redit-local did not answer.",
+		},
+		{
+			"fallback, two files",
+			Fallback([]string{"a.conf", "b.conf"}, "vi"),
+			"Fallback: a.conf and b.conf open in vi on this server, because redit-local did not answer.",
+		},
+		{
+			"fallback missing",
+			FallbackMissing("nano -R"),
+			"Problem: redit-local did not answer, and REDIT_FALLBACK names nano -R, which is not a program here. " +
+				"Set REDIT_FALLBACK to the name or path of a terminal editor that runs here, without arguments.",
+		},
+		{
+			"no fallback",
+			NoFallback(),
+			"Problem: redit-local did not answer, and neither nano nor vi is installed here. " +
+				"Install nano here, or set REDIT_FALLBACK to a terminal editor.",
+		},
+		{
+			"fallback is redit",
+			FallbackIsRedit("/usr/local/bin/editor"),
+			"Problem: redit-local did not answer, and the fallback editor /usr/local/bin/editor is redit itself. " +
+				"Set REDIT_FALLBACK to the name or path of a terminal editor that runs here, without arguments.",
+		},
+		{
+			"fallback loop",
+			FallbackLoop(),
+			"Problem: redit-local did not answer, and the fallback editor started redit again. " +
+				"Set REDIT_FALLBACK to a terminal editor itself, such as nano, not a command that starts the one EDITOR names.",
+		},
+		{
+			"fallback not started",
+			FallbackNotStarted(
+				"/usr/bin/nano",
+				&fs.PathError{Op: "exec", Path: "/usr/bin/nano", Err: fs.ErrPermission},
+			),
+			"Problem: redit-local did not answer, and the fallback editor /usr/bin/nano did not start: permission denied. " +
+				"Set REDIT_FALLBACK to the name or path of a terminal editor that runs here, without arguments.",
 		},
 		{
 			"edited as UTF-16",
@@ -318,6 +355,7 @@ func checkSpoken(t *testing.T, line string) {
 		"Change: ",
 		"Make this change? ",
 		"Done: ",
+		"Fallback: ",
 		"Problem: ",
 	}
 	if !hasAnyPrefix(line, words) {

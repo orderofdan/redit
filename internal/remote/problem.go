@@ -88,8 +88,6 @@ func connectionLost(err error) bool {
 func ConnectProblem(err error) string {
 	var key *KeyError
 	switch {
-	case errors.Is(err, ErrNoHelper):
-		return output.HelperUnreachable()
 	case errors.As(err, &key) && errors.Is(err, fs.ErrNotExist):
 		return output.KeyMissing(key.File)
 	case errors.As(err, &key) && errors.Is(err, errKeyNotPrivate):

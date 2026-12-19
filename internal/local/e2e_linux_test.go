@@ -22,7 +22,8 @@ import (
 // RemoteCommand; redit-local run serves with the fake editor; and redit, run
 // through ssh with a terminal and the forwarded socket, applies an edit,
 // cancels one and finds one unchanged. The edits go through setup's master
-// connection, which asked for no forwarding of its own.
+// connection, which asked for no forwarding of its own. Before redit-local
+// runs, redit falls back to a terminal editor.
 func TestEditThroughSSHD(t *testing.T) {
 	srv := startSSHD(t)    // first, so a machine without sshd skips at once
 	redit := buildRedit(t) // before placesIn, which moves Go's caches
@@ -43,6 +44,7 @@ func TestEditThroughSSHD(t *testing.T) {
 	}
 	wantAllDone(t, testHost, runSetup(t, setup, strings.Repeat("y\n", 4), redit))
 	master := masterPID(t)
+	fallBack(t, srv)
 	editorRan := filepath.Join(t.TempDir(), "args")
 	t.Setenv(fakeEditorOut, editorRan)
 	serve(t, setup.Port)
@@ -98,6 +100,60 @@ func TestEditThroughSSHD(t *testing.T) {
 	if now := masterPID(t); now != master {
 		t.Errorf("the master connection was %s after setup and %s after the edits", master, now)
 	}
+}
+
+// fallBack runs redit before redit-local runs: the socket leads nowhere, so
+// redit says so and replaces itself with the fallback editor REDIT_FALLBACK
+// names, here a script that writes the file and exits with 3, which reaches
+// the caller through ssh, as the editor's own status would.
+// A fallback that starts redit again, as sensible-editor would while EDITOR
+// is redit, gets the loop problem from the second redit instead of another
+// fallback.
+func fallBack(t *testing.T, srv sshServer) {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "fallback.txt")
+	writeFiles(t, map[string]string{file: editMe})
+	status, shown := runFallback(t, srv, "printf 'fallback\\n' > \"$1\"\nexit 3", file)
+	if status != 3 ||
+		!strings.Contains(
+			shown,
+			output.Fallback([]string{"fallback.txt"}, "fallback-editor")+"\n",
+		) {
+		t.Fatalf("status %d; the terminal showed %q", status, shown)
+	}
+	if text, err := readTestFile(file); err != nil || string(text) != "fallback\n" {
+		t.Errorf("the file holds %q, %v; the fallback editor did not run", text, err)
+	}
+	status, shown = runFallback(t, srv, "exec ~/.local/bin/redit \"$@\"", file)
+	if status != exitFailed || !strings.HasSuffix(shown, "\n"+output.FallbackLoop()+"\n") ||
+		strings.Count(shown, "Fallback: ") != 1 {
+		t.Errorf("a fallback that starts redit: status %d; the terminal showed %q", status, shown)
+	}
+}
+
+// runFallback runs redit on the file through ssh with REDIT_FALLBACK naming a
+// script with the body, and gives the exit status and what the terminal
+// showed.
+func runFallback(t *testing.T, srv sshServer, body, file string) (int, string) {
+	t.Helper()
+	editor := filepath.Join(srv.home, "fallback-editor")
+	writeFiles(t, map[string]string{editor: "#!/bin/sh\n" + body + "\n"})
+	//nolint:gosec // G302: the fallback editor is a program the test runs.
+	if err := os.Chmod(editor, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	said, err := sshCommand(ctx, "-q", "-tt", "-o", "RemoteCommand=none", testHost,
+		"REDIT_FALLBACK='"+editor+"' ~/.local/bin/redit '"+file+"'").CombinedOutput()
+	shown := strings.ReplaceAll(string(said), "\r", "")
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		return exitErr.ExitCode(), shown
+	}
+	if err != nil {
+		t.Fatalf("ssh: %v; the terminal showed %q", err, shown)
+	}
+	return exitOK, shown
 }
 
 // buildRedit builds redit for this system with the e2e tag (lookup_e2e.go)
