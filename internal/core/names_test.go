@@ -1,6 +1,9 @@
 package core
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSafeName(t *testing.T) {
 	t.Parallel()
@@ -26,6 +29,33 @@ func TestSafeName(t *testing.T) {
 		{"non-ASCII kept", "café.conf", "café.conf"},
 		{"bytes that are not UTF-8", "caf\xe9.conf", "caf_.conf"},
 		{"reserved with a space before the dot", "CON .txt", "CON _.txt"},
+		{
+			"too long, extension kept",
+			strings.Repeat("a", 300) + ".conf",
+			strings.Repeat("a", 145) + ".conf",
+		},
+		{
+			"a cut ending in a space",
+			strings.Repeat("a", 149) + " " + strings.Repeat("b", 10),
+			strings.Repeat("a", 149) + "_",
+		},
+		{
+			"a cut ending in a dot",
+			strings.Repeat("a", 149) + "." + strings.Repeat("e", 20),
+			strings.Repeat("a", 149) + "_",
+		},
+		{
+			"a very long name",
+			strings.Repeat("x", 1<<20) + ".conf",
+			strings.Repeat("x", 145) + ".conf",
+		},
+		{"too long, no extension", strings.Repeat("b", 200), strings.Repeat("b", 150)},
+		{"too long in UTF-16", strings.Repeat("😀", 100), strings.Repeat("😀", 75)},
+		{
+			"a long extension is cut too",
+			"a." + strings.Repeat("e", 200),
+			"a." + strings.Repeat("e", 148),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
