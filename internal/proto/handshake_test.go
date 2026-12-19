@@ -3,6 +3,7 @@ package proto
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -318,5 +319,42 @@ func TestProofsDifferByRole(t *testing.T) {
 		) {
 			t.Errorf("proof %d repeats", i)
 		}
+	}
+}
+
+func TestParseKey(t *testing.T) {
+	t.Parallel()
+	key := strings.Repeat("ab", KeySize)
+	tests := []struct {
+		name, text string
+		ok         bool
+	}{
+		{"as setup writes it", key + "\n", true},
+		{"with spaces", "  " + key + "\r\n", true},
+		{"too short", key[2:], false},
+		{"too long", key + "00", false},
+		{"not hexadecimal", strings.Repeat("zz", KeySize), false},
+		{"empty", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := ParseKey([]byte(tt.text))
+			if tt.ok && (err != nil || len(got) != KeySize || got[0] != 0xab) {
+				t.Errorf("got %x, %v", got, err)
+			}
+			if !tt.ok && !errors.Is(err, ErrKeyFormat) {
+				t.Errorf("error %v, want ErrKeyFormat", err)
+			}
+		})
+	}
+}
+
+func TestReported(t *testing.T) {
+	t.Parallel()
+	err := fmt.Errorf("fetch: %w", &RemoteError{Code: CodeNotRead})
+	if !Reported(err, CodeNotRead) || Reported(err, CodeNotOpened) ||
+		Reported(errors.New("other"), CodeNotRead) {
+		t.Error("Reported does not tell the codes apart")
 	}
 }

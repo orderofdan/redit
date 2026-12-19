@@ -25,3 +25,7 @@ Chosen: each computer has a name, which `redit-local setup` makes from the compu
 - Good: a name the owner chose reads better than a hash in a listing or a message.
 - Bad: two of the owner's computers with the same host name would share a name; `setup` must notice an existing key of that name and ask before replacing it.
 - Bad: two connections from the same computer to the same server share a socket path, as they did with `%C`; the stale-socket handling in DESIGN applies unchanged.
+
+## Update 2026-12-19: where the computer keeps its key
+
+The decision named where the key lives on the server, not on the owner's computer. `redit-local run` (RD-2.4.4) reads it from `key` in redit-local's own data folder, beside the `sessions` folder: `%LOCALAPPDATA%\redit\key` on Windows, `~/Library/Application Support/redit/key` on macOS, and `$XDG_STATE_HOME/redit/key` or `~/.local/state/redit/key` on Linux. It is the same 64 hexadecimal digits as on the server, read through the same parser. On Windows the local data folder does not roam with the profile, so the key never leaves the computer through roaming, and the settings folder under `%APPDATA%`, which may roam, holds no secret. `redit-local setup` (RD-2.5) creates the key there, readable only by the user, on Windows through an access list like the session folders'.

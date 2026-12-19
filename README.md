@@ -6,7 +6,7 @@ Inside an SSH session, `redit /etc/nginx/nginx.conf` opens the file in your edit
 
 redit is made for screen reader users, who find terminal editors such as nano hard to use. Everything it says is short, starts with a status word, and is worded the same way each time.
 
-Status: the design is approved and the foundation is being built. Nothing works yet. The design is `docs/DESIGN.md`; the reasons are in `docs/decisions/` and the facts in `docs/research/`.
+Status: the first milestone, the first edit, is being built. `redit` on a server and `redit-local run` on your computer exist, each tested against a stand-in for the other, but cannot be used yet: `redit-local setup`, which makes the key and prepares a server's SSH settings, comes next, and the first test of both together through SSH follows it. The design is `docs/DESIGN.md`; the reasons are in `docs/decisions/` and the facts in `docs/research/`.
 
 ## Working on redit
 

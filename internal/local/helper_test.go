@@ -1,0 +1,433 @@
+package local
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/orderofdan/redit/internal/core"
+	"github.com/orderofdan/redit/internal/output"
+	"github.com/orderofdan/redit/internal/proto"
+)
+
+// aHelper is a helper serving on 127.0.0.1 with the test binary as its editor,
+// a new key and its own sessions folder, until the test ends or stop.
+type aHelper struct {
+	*Helper
+	out, errs lines
+	addr      string
+	argsFile  string     // where the fake editor writes its arguments
+	exited    chan error // hears each time an editor exits
+	stop      func() error
+}
+
+func startHelper(t *testing.T, command ...string) aHelper {
+	t.Helper()
+	h := aHelper{
+		out: make(lines, 10), errs: make(lines, 10), argsFile: filepath.Join(t.TempDir(), "args"),
+		exited: make(chan error, 10),
+	}
+	t.Setenv(fakeEditorOut, h.argsFile)
+	if len(command) == 0 {
+		command = []string{os.Args[0]}
+	}
+	key := make([]byte, proto.KeySize)
+	_, _ = rand.Read(key)
+	h.Helper = &Helper{
+		Settings: Settings{EditorCommand: command}, SettingsFile: "s.toml", Sessions: t.TempDir(),
+		Key: key, Out: h.out, Errors: h.errs, editorExited: func(err error) { h.exited <- err },
+	}
+	ln, err := Listen(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.addr = ln.Addr().String()
+	ctx, cancel := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- h.Serve(ctx, ln) }()
+	h.stop = sync.OnceValue(func() error {
+		cancel()
+		return <-served
+	})
+	t.Cleanup(func() {
+		if err := h.stop(); err != nil {
+			t.Errorf("Serve: %v", err)
+		}
+	})
+	return h
+}
+
+// connect connects as redit with the key and passes the handshake.
+func (h aHelper) connect(t *testing.T, key []byte) (*proto.Conn, net.Conn, error) {
+	t.Helper()
+	raw, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", h.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = raw.Close() })
+	conn, err := proto.HandshakeRedit(raw, key, rand.Reader)
+	return conn, raw, err
+}
+
+// open connects and opens /etc/hosts from web1, and gives the session's copy.
+func (h aHelper) open(t *testing.T) (*proto.Conn, net.Conn, string) {
+	t.Helper()
+	conn, raw, err := h.connect(t, h.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := proto.Message{
+		Type:  proto.TypeOpen,
+		Host:  "web1",
+		Files: []proto.File{{Path: "/etc/hosts", Content: []byte("a\n")}},
+	}
+	opened := exchange(t, conn, open)
+	if opened.Type != proto.TypeOpened || opened.Editor != programName(os.Args[0]) {
+		t.Fatalf("opened %+v", opened)
+	}
+	if line, want := h.out.next(
+		t,
+	), output.HelperOpened(
+		[]string{"hosts"},
+		"web1",
+		opened.Editor,
+	); line != want {
+		t.Errorf("said %q, want %q", line, want)
+	}
+	copies, _ := filepath.Glob(filepath.Join(h.Sessions, "*", "1", "hosts"))
+	if len(copies) != 1 {
+		t.Fatalf("copies %q", copies)
+	}
+	select {
+	case exitErr := <-h.exited:
+		if exitErr != nil {
+			t.Fatalf("the fake editor failed: %v", exitErr)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the fake editor did not run")
+	}
+	args, err := os.ReadFile(h.argsFile)
+	if err != nil || string(args) != copies[0] {
+		t.Fatalf("the editor was started with %q, want the copy %s", args, copies[0])
+	}
+	return conn, raw, copies[0]
+}
+
+func exchange(t *testing.T, conn *proto.Conn, m proto.Message) proto.Message {
+	t.Helper()
+	if err := conn.Send(m); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := conn.Receive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reply
+}
+
+// A session opens the file in the editor, sends the edited copy when asked,
+// and deletes the copy after saved or unchanged; after a cancel, a failure or
+// a lost connection it keeps it and says where.
+func TestHelperSession(t *testing.T) {
+	tests := []struct {
+		name    string
+		outcome proto.Outcome // empty: the connection ends without done
+		kept    bool
+		why     output.KeptBecause
+	}{
+		{name: "saved", outcome: proto.OutcomeSaved},
+		{name: "unchanged", outcome: proto.OutcomeUnchanged},
+		{"cancelled", proto.OutcomeCancelled, true, output.KeptCancelled},
+		{"failed", proto.OutcomeFailed, true, output.KeptFailed},
+		{"connection lost", "", true, output.KeptConnectionEnded},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := startHelper(t)
+			conn, raw, copyFile := h.open(t)
+			got, _ := os.ReadFile(copyFile) //nolint:gosec // G304: the session's copy.
+			if string(got) != "a\n" {
+				t.Errorf("the copy holds %q", got)
+			}
+			if err := os.WriteFile(copyFile, []byte("b\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			content := exchange(t, conn, proto.Message{Type: proto.TypeFetch})
+			if content.Type != proto.TypeContent || len(content.Files) != 1 ||
+				string(content.Files[0].Content) != "b\n" ||
+				content.Files[0].Path != "hosts" {
+				t.Errorf("content %+v", content)
+			}
+			if tt.outcome == "" {
+				_ = raw.Close()
+			} else if err := conn.Send(proto.Message{Type: proto.TypeDone, Outcome: tt.outcome}); err != nil {
+				t.Fatal(err)
+			}
+			want := output.HelperFinished(
+				[]string{"hosts"},
+				"web1",
+				tt.outcome == proto.OutcomeSaved,
+			)
+			if tt.kept {
+				want = output.HelperKept([]string{"hosts"}, []string{copyFile}, tt.why)
+			}
+			if line := h.out.next(t); line != want {
+				t.Errorf("said %q, want %q", line, want)
+			}
+			if _, err := os.Stat(copyFile); (err == nil) != tt.kept {
+				t.Errorf("the copy is there: %v, want %v", err == nil, tt.kept)
+			}
+		})
+	}
+}
+
+// An editor that does not start is reported on both sides, and leaves no copy.
+func TestHelperEditorFails(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "editor.exe")
+	h := startHelper(t, missing)
+	conn, _, err := h.connect(t, h.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = conn.Send(
+		proto.Message{Type: proto.TypeOpen, Files: []proto.File{{Path: "/etc/hosts"}}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	_, err = conn.Receive()
+	if !proto.Reported(err, proto.CodeNotOpened) {
+		t.Errorf("redit got %v, want the code %s", err, proto.CodeNotOpened)
+	}
+	want := output.EditorNotFound(programName(missing), missing, "s.toml")
+	if line := h.errs.next(t); line != want {
+		t.Errorf("said %q, want %q", line, want)
+	}
+	if entries, _ := os.ReadDir(h.Sessions); len(entries) != 0 {
+		t.Errorf("a session folder was left: %v", entries)
+	}
+}
+
+// A copy that cannot be read is reported on both sides, and the session goes
+// on to its end.
+func TestHelperCopyNotRead(t *testing.T) {
+	h := startHelper(t)
+	conn, _, copyFile := h.open(t)
+	if err := os.WriteFile(
+		copyFile,
+		bytes.Repeat([]byte("x"), proto.MaxFileSize+1),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Send(proto.Message{Type: proto.TypeFetch}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := conn.Receive()
+	if !proto.Reported(err, proto.CodeNotRead) {
+		t.Errorf("redit got %v, want the code %s", err, proto.CodeNotRead)
+	}
+	if line, want := h.errs.next(
+		t,
+	), output.HelperNotRead(
+		"hosts",
+		copyFile,
+		core.ErrTooLarge,
+	); line != want {
+		t.Errorf("said %q, want %q", line, want)
+	}
+	if err := conn.Send(
+		proto.Message{Type: proto.TypeDone, Outcome: proto.OutcomeFailed},
+	); err != nil {
+		t.Fatal(err)
+	}
+	want := output.HelperKept([]string{"hosts"}, []string{copyFile}, output.KeptFailed)
+	if line := h.out.next(t); line != want {
+		t.Errorf("said %q, want %q", line, want)
+	}
+}
+
+// A program without the key is refused and told so, and one that sends files
+// before the handshake gets nothing; neither makes a session.
+func TestHelperStranger(t *testing.T) {
+	h := startHelper(t)
+	if _, _, err := h.connect(t, make([]byte, proto.KeySize)); !errors.Is(err, proto.ErrWrongKey) {
+		t.Errorf("a stranger's handshake: %v, want ErrWrongKey", err)
+	}
+	if line, want := h.errs.next(t), output.HelperWrongKey(); line != want {
+		t.Errorf("said %q, want %q", line, want)
+	}
+	raw, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", h.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close() //nolint:errcheck // read to the end below.
+	if _, err := raw.Write([]byte("\x00\x00\x00\x0f{\"type\":\"open\"}")); err != nil {
+		t.Fatal(err)
+	}
+	if reply, err := io.ReadAll(raw); err != nil || len(reply) != 0 {
+		t.Errorf("a stranger got %q, %v", reply, err)
+	}
+	if entries, _ := os.ReadDir(h.Sessions); len(entries) != 0 {
+		t.Errorf("a stranger made a session: %v", entries)
+	}
+}
+
+// Stopping the helper in the middle of a session keeps the edited copy and
+// says why.
+func TestHelperStopped(t *testing.T) {
+	h := startHelper(t)
+	_, _, copyFile := h.open(t)
+	if err := h.stop(); err != nil {
+		t.Errorf("Serve: %v", err)
+	}
+	want := output.HelperKept([]string{"hosts"}, []string{copyFile}, output.KeptStopped)
+	if line := h.out.next(t); line != want {
+		t.Errorf("said %q, want %q", line, want)
+	}
+	if _, err := os.Stat(copyFile); err != nil {
+		t.Errorf("the copy is gone: %v", err)
+	}
+}
+
+// letGo checks that serve lets a connection go after the deadline, not before.
+func letGo(t *testing.T, done <-chan struct{}, deadline time.Duration) {
+	t.Helper()
+	time.Sleep(deadline - time.Second) // in a synctest bubble: no real wait
+	synctest.Wait()
+	select {
+	case <-done:
+		t.Fatalf("let go before %v", deadline)
+	default:
+	}
+	time.Sleep(2 * time.Second)
+	synctest.Wait()
+	select {
+	case <-done:
+	default:
+		t.Fatalf("still held after %v", deadline)
+	}
+}
+
+// A stranger who connects and says nothing is let go after 10 seconds, and a
+// redit that passes the handshake but sends no files after 30 more; neither
+// leaves a session.
+func TestHelperDeadlines(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		key := make([]byte, proto.KeySize)
+		h := &Helper{Key: key, Sessions: t.TempDir(), Out: io.Discard, Errors: io.Discard}
+		serve := func() (net.Conn, <-chan struct{}) {
+			client, server := net.Pipe()
+			done := make(chan struct{})
+			go func() {
+				h.serve(t.Context(), server)
+				close(done)
+			}()
+			t.Cleanup(func() { _ = client.Close() })
+			return client, done
+		}
+		_, done := serve()
+		letGo(t, done, handshakeTimeout)
+		client, done := serve()
+		if _, err := proto.HandshakeRedit(client, key, rand.Reader); err != nil {
+			t.Fatal(err)
+		}
+		letGo(t, done, openTimeout)
+		if entries, _ := os.ReadDir(h.Sessions); len(entries) != 0 {
+			t.Errorf("a session was made: %v", entries)
+		}
+	})
+}
+
+// fakeListener gives what accept gives, and records that it was closed.
+type fakeListener struct {
+	accept func() (net.Conn, error)
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (l *fakeListener) Accept() (net.Conn, error) { return l.accept() }
+
+func (l *fakeListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (*fakeListener) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
+
+// A listener that fails stops the helper at once: it is closed, the problem
+// is said, and Serve returns the error.
+func TestServeAcceptFails(t *testing.T) {
+	t.Parallel()
+	errs := make(lines, 1)
+	h := &Helper{Out: io.Discard, Errors: errs}
+	failure := errors.New("too many open files")
+	ln := &fakeListener{
+		accept: func() (net.Conn, error) { return nil, failure },
+		closed: make(chan struct{}),
+	}
+	if err := h.Serve(t.Context(), ln); !errors.Is(err, failure) {
+		t.Errorf("Serve: %v, want the accept error", err)
+	}
+	if line := errs.next(t); line != output.AcceptFailed(failure) {
+		t.Errorf("said %q", line)
+	}
+	select {
+	case <-ln.closed:
+	default:
+		t.Error("the listener was left open")
+	}
+}
+
+// A connection accepted as the helper stops gets nothing and is closed.
+func TestServeAcceptedAtStop(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	client, server := net.Pipe()
+	defer client.Close() //nolint:errcheck // read to the end below.
+	ln := &fakeListener{closed: make(chan struct{}), accept: func() (net.Conn, error) {
+		cancel()
+		return server, nil
+	}}
+	h := &Helper{Out: io.Discard, Errors: io.Discard}
+	if err := h.Serve(ctx, ln); err != nil {
+		t.Errorf("Serve: %v", err)
+	}
+	if got, err := io.ReadAll(client); err != nil || len(got) != 0 {
+		t.Errorf("the connection got %q, %v; want nothing and its end", got, err)
+	}
+}
+
+// A reply redit does not take within 30 seconds ends the session.
+func TestSendDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		key := make([]byte, proto.KeySize)
+		client, server := net.Pipe()
+		defer client.Close() //nolint:errcheck // a test pipe.
+		helperSide := make(chan *proto.Conn, 1)
+		go func() {
+			conn, _ := proto.HandshakeHelper(server, key, rand.Reader)
+			helperSide <- conn
+		}()
+		if _, err := proto.HandshakeRedit(client, key, rand.Reader); err != nil {
+			t.Fatal(err)
+		}
+		conn := <-helperSide
+		done := make(chan struct{})
+		go func() {
+			if send(server, conn, proto.Message{Type: proto.TypeOpened, Editor: "Fake"}) == nil {
+				t.Error("a reply nobody took was sent")
+			}
+			close(done)
+		}()
+		letGo(t, done, sendTimeout)
+	})
+}

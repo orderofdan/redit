@@ -1,0 +1,176 @@
+package local
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/orderofdan/redit/internal/output"
+	"github.com/orderofdan/redit/internal/proto"
+)
+
+// The helper listens on 127.0.0.1 only, and a port in use is said with what
+// to do.
+func TestListen(t *testing.T) {
+	t.Parallel()
+	ln, err := Listen(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close() //nolint:errcheck // a test listener.
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok || !addr.IP.Equal(net.IPv4(127, 0, 0, 1)) {
+		t.Errorf("listening on %v, want 127.0.0.1", ln.Addr())
+	}
+	_, err = Listen(t.Context(), addr.Port)
+	listenErr, ok := errors.AsType[*ListenError](err)
+	if !ok || !portInUse(err) {
+		t.Fatalf("a second listener: %v, want the port in use", err)
+	}
+	if got, want := listenErr.Problem(
+		"s.toml",
+	), output.PortInUse(
+		addr.Port,
+		"s.toml",
+	); got != want {
+		t.Errorf("problem %q, want %q", got, want)
+	}
+	other := &ListenError{Port: 1, Err: errors.New("no route")}
+	if got, want := other.Problem("s.toml"), output.ListenFailed(1, other.Err); got != want {
+		t.Errorf("problem %q, want %q", got, want)
+	}
+}
+
+// The key is read as setup writes it, and a missing or broken one is said
+// with what to do.
+func TestReadKey(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	good, bad, missing := filepath.Join(
+		dir,
+		"good",
+	), filepath.Join(
+		dir,
+		"bad",
+	), filepath.Join(
+		dir,
+		"missing",
+	)
+	key := strings.Repeat("ab", proto.KeySize)
+	if os.WriteFile(good, []byte(key+"\n"), 0o600) != nil ||
+		os.WriteFile(bad, []byte("xyz"), 0o600) != nil {
+		t.Fatal("cannot write the keys")
+	}
+	if got, err := ReadKey(good); err != nil || hex.EncodeToString(got) != key {
+		t.Errorf("good key: %x, %v", got, err)
+	}
+	tests := []struct{ file, want string }{
+		{missing, output.LocalKeyMissing(missing)},
+		{bad, output.LocalKeyNotValid(bad, proto.ErrKeyFormat)},
+	}
+	for _, tt := range tests {
+		_, err := ReadKey(tt.file)
+		keyErr, ok := errors.AsType[*KeyError](err)
+		if !ok {
+			t.Fatalf("%s: error %v, want a KeyError", tt.file, err)
+		}
+		if got := keyErr.Problem(); got != tt.want {
+			t.Errorf("problem %q, want %q", got, tt.want)
+		}
+	}
+}
+
+// redit-local run starts with its settings and key, removes old session
+// folders, says it is ready, and stops when asked; without an editor or a key
+// it says so and fails.
+func TestRun(t *testing.T) {
+	placesIn(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	out, errs := make(lines, 10), make(lines, 10)
+	if Run(ctx, out, errs) != exitFailed {
+		t.Error("ran without settings for an editor or a key")
+	}
+	settingsFile, _ := SettingsFile()
+	keyFile, _ := KeyFile()
+	if line := errs.next(
+		t,
+	); line != output.LocalKeyMissing(keyFile) &&
+		line != output.SettingsNoEditor(settingsFile) {
+		t.Errorf("said %q", line)
+	}
+	port := freePort(t)
+	writeSetup(t, port)
+	root, _ := SessionsRoot()
+	old := filepath.Join(root, "20200101-000000-aaaaaaaa")
+	writeFiles(t, map[string]string{filepath.Join(old, "1", "hosts"): "edited\n"})
+	status := make(chan int, 1)
+	go func() { status <- Run(ctx, out, errs) }()
+	if line := out.next(t); line != output.HelperReady(port) {
+		t.Errorf("said %q", line)
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Error("the old session folder was kept")
+	}
+	cancel()
+	if got := <-status; got != exitOK {
+		t.Errorf("status %d after a stop, want %d", got, exitOK)
+	}
+}
+
+func TestMainUsage(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{nil, {"setup"}, {"run", "extra"}} {
+		errs := make(lines, 1)
+		if got := Main(args, io.Discard, errs); got != exitFailed {
+			t.Errorf("Main(%q) = %d, want %d", args, got, exitFailed)
+		}
+		if line := errs.next(t); line != output.LocalUsage(args) {
+			t.Errorf("Main(%q) said %q", args, line)
+		}
+	}
+}
+
+// A second redit-local run finds the port taken before it touches the
+// sessions folder, so it cannot remove the folders of the one that runs.
+func TestRunSecond(t *testing.T) {
+	placesIn(t)
+	held, err := Listen(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close() //nolint:errcheck // a test listener.
+	addr, ok := held.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("listening on %v", held.Addr())
+	}
+	writeSetup(t, addr.Port)
+	root, _ := SessionsRoot()
+	old := filepath.Join(root, "20200101-000000-aaaaaaaa")
+	writeFiles(t, map[string]string{filepath.Join(old, "1", "hosts"): "edited\n"})
+	errs := make(lines, 10)
+	if Run(t.Context(), io.Discard, errs) != exitFailed {
+		t.Error("a second helper ran")
+	}
+	settingsFile, _ := SettingsFile()
+	if line := errs.next(t); line != output.PortInUse(addr.Port, settingsFile) {
+		t.Errorf("said %q", line)
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Errorf("the running helper's old folder was removed: %v", err)
+	}
+}
+
+func TestKeyFile(t *testing.T) {
+	placesIn(t)
+	root, _ := SessionsRoot()
+	if file, err := KeyFile(); err != nil || file != filepath.Join(filepath.Dir(root), "key") {
+		t.Errorf("key file %s, %v", file, err)
+	}
+}

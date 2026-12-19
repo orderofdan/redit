@@ -29,11 +29,13 @@ type fakeHelper struct {
 	outcome  chan proto.Outcome
 	// fetched, when set, hears of each fetch, and each reply waits for a
 	// value on release; closeOnFetch closes the connection instead of
-	// replying; refuseOpen answers the open with an error.
+	// replying; refuseOpen answers the open with an error; notReadOnce
+	// answers the first fetch with not-read.
 	fetched      chan struct{}
 	release      chan struct{}
 	closeOnFetch bool
 	refuseOpen   bool
+	notReadOnce  bool
 }
 
 func newFakeHelper(key []byte, contents ...string) *fakeHelper {
@@ -83,15 +85,18 @@ func (h *fakeHelper) serve(raw net.Conn) {
 		case proto.TypeOpen:
 			h.opened <- m
 			if h.refuseOpen {
-				_ = conn.Send(
-					proto.Message{Type: proto.TypeError, Code: "editor-failed", Text: "no editor"},
-				)
+				_ = conn.Send(proto.Message{Type: proto.TypeError, Code: proto.CodeNotOpened})
 				continue
 			}
 			_ = conn.Send(proto.Message{Type: proto.TypeOpened, Editor: "Fake"})
 		case proto.TypeFetch:
 			if h.closeOnFetch {
 				return
+			}
+			if h.notReadOnce {
+				h.notReadOnce = false
+				_ = conn.Send(proto.Message{Type: proto.TypeError, Code: proto.CodeNotRead})
+				continue
 			}
 			if h.fetched != nil {
 				h.fetched <- struct{}{}
@@ -336,6 +341,21 @@ func TestEditRefusesWhatIsNotText(t *testing.T) {
 	}
 }
 
+// A copy the helper cannot read is said, and the user can press Enter again.
+func TestEditCopyNotRead(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+	h.notReadOnce = true
+	e := newEditTest(t, h)
+	e.start(e.file)
+	e.answer(t, "\r")
+	e.waitForProblem(t, output.CopyNotRead("hosts"))
+	e.answer(t, "\r")
+	if status := e.finish(t); status != 0 || readTestFile(t, e.file) != "new\n" {
+		t.Errorf("status %d, file %q", status, readTestFile(t, e.file))
+	}
+}
+
 // A signal during the question cancels and leaves the file untouched.
 func TestEditStopped(t *testing.T) {
 	t.Parallel()
@@ -517,7 +537,7 @@ func TestEditOpenRefused(t *testing.T) {
 	h.refuseOpen = true
 	e := newEditTest(t, h)
 	e.start(e.file)
-	want := output.Problem("hosts", &proto.RemoteError{Code: "editor-failed", Text: "no editor"})
+	want := output.NotOpened("hosts")
 	if status := e.finish(t); status != 1 || e.errs.String() != want+"\n" {
 		t.Errorf("status %d, problems %q; want %q", status, e.errs.String(), want)
 	}

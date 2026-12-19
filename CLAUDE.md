@@ -1,6 +1,6 @@
 # redit
 
-Edit files on Linux servers in a text editor on your own computer. Inside an SSH session, `redit FILE` (or any program that runs redit as `EDITOR`, such as git, crontab or sudoedit) opens the file in the owner's local editor; pressing Enter in the SSH terminal writes the changes back, and cancelling leaves the file untouched. The owner is blind and uses NVDA on Windows, VoiceOver on macOS and LINDA on Linux (the owner's port of NVDA to the Linux desktop); redit exists because nano is hard with a screen reader. Two Go programs: `redit` on the server, `redit-local` on the owner's computer (decision 0001). Design: `docs/DESIGN.md`. Status: the design was approved on 2026-12-18; M0 (foundation) is in progress.
+Edit files on Linux servers in a text editor on your own computer. Inside an SSH session, `redit FILE` (or any program that runs redit as `EDITOR`, such as git, crontab or sudoedit) opens the file in the owner's local editor; pressing Enter in the SSH terminal writes the changes back, and cancelling leaves the file untouched. The owner is blind and uses NVDA on Windows, VoiceOver on macOS and LINDA on Linux (the owner's port of NVDA to the Linux desktop); redit exists because nano is hard with a screen reader. Two Go programs: `redit` on the server, `redit-local` on the owner's computer (decision 0001). Design: `docs/DESIGN.md`. Status: the design was approved on 2026-12-18; M0 (foundation) is done, and M1 (first edit) is in progress: redit and redit-local run exist, setup and the end-to-end tests are next.
 
 ## Commands
 

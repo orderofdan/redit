@@ -169,6 +169,10 @@ func (s *session) apply() (int, bool) {
 	if err == nil && len(content.Files) != 1 {
 		err = proto.ErrBadMessage
 	}
+	if proto.Reported(err, proto.CodeNotRead) {
+		s.ed.problem(output.CopyNotRead(s.name())) // the copy may be fixed, as when it is not text
+		return 0, false
+	}
 	if err != nil {
 		return s.fail(err), true
 	}
