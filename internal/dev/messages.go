@@ -14,7 +14,34 @@ import (
 // so they start in lower case, as Go errors do.
 
 const msgUsage = "Problem: unknown command or option. " +
-	"Use go run ./internal/dev verify, or verify --fast."
+	"Use go run ./internal/dev verify, verify --fast, or setup."
+
+const msgUnknownHook = "Problem: unknown hook. The guard runs pre-tool, post-edit, " +
+	"session-start, stop, pre-commit and pre-push."
+
+const msgHooksDenied = "Blocked: this command skips git hooks or changes core.hooksPath. " +
+	"Fix what the hook reports instead."
+
+const msgBacklogDenied = "Blocked: change files in backlog/ only with scripts/backlog. " +
+	"backlog/config.yml is the one file there that may be edited directly."
+
+const msgToolsMissing = "Problem: the pinned tools are not built, so this edit was not " +
+	"formatted or linted. Run go run ./internal/dev setup."
+
+const msgTaskNotUpdated = "Problem: code changed in this session, but no Backlog.md task did. " +
+	"Update the task you are working on with scripts/backlog (notes, criteria or status), " +
+	"or create one, then stop."
+
+const msgHooksEnabled = "OK: git hooks enabled; core.hooksPath is .githooks."
+
+const msgSessionWork = "Work in Backlog.md, changed only with scripts/backlog and --plain."
+
+const (
+	msgInProgress  = "In progress:"
+	msgReady       = "Ready to start:"
+	msgUncommitted = "Uncommitted changes:"
+	msgNone        = "  none."
+)
 
 const msgBuildingTools = "Building: the pinned tools, which takes a minute or two the first time."
 
@@ -87,6 +114,41 @@ func msgToolsInRoot(tools []string) string {
 func msgWrongTools(modFile string, got, want []string) string {
 	return fmt.Sprintf("%s should pin %s, but it pins %s.",
 		modFile, speakList(want), speakList(got))
+}
+
+func msgHookFailed(hook string, err error) string {
+	return "Problem: the guard's " + hook + " hook failed: " + err.Error()
+}
+
+func msgProblem(err error) string {
+	return "Problem: " + err.Error()
+}
+
+func msgNoBaseline(err error) string {
+	return "Problem: the session's starting point was not saved, so the stop hook " +
+		"counts every uncommitted change: " + err.Error()
+}
+
+func msgFormatFailed(file string) string {
+	return "Problem: " + file + " could not be formatted."
+}
+
+func msgLintFound(pkg string) string {
+	return "Problem: lint found issues in " + pkg + " after this edit. Fix them before going on."
+}
+
+func msgMoreLines(n int) string {
+	return "And " + plural(n, "more line") + "."
+}
+
+func msgSecretsStaged(files []string) string {
+	return "Problem: the commit stages files that may hold secrets: " + speakList(files) +
+		". Unstage them with git restore --staged, and add them to .gitignore."
+}
+
+func msgVerifyingCommit(commit string) string {
+	return "Checking: commit " + commit + " with verify in a temporary worktree, " +
+		"which takes a few minutes."
 }
 
 func errReading(name string, err error) error {

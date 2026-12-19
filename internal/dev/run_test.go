@@ -9,7 +9,15 @@ import (
 
 func TestRunRefusesUnknownCommands(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{nil, {"check"}, {"verify", "--slow"}, {"verify", "extra"}} {
+	for _, args := range [][]string{
+		nil,
+		{"check"},
+		{"verify", "--slow"},
+		{"verify", "extra"},
+		{"setup", "extra"},
+		{"guard"},
+		{"guard", "stop", "extra"},
+	} {
 		r := &fakeRunner{}
 		e, buf := testEnv(r)
 		if status := run(t.Context(), args, e); status != 1 {
@@ -21,6 +29,17 @@ func TestRunRefusesUnknownCommands(t *testing.T) {
 		if len(r.calls) > 0 {
 			t.Errorf("run(%q) ran %q", args, r.lines())
 		}
+	}
+}
+
+func TestGuardRefusesUnknownHooks(t *testing.T) {
+	t.Parallel()
+	e, buf := testEnv(&fakeRunner{})
+	if status := run(t.Context(), []string{"guard", "post-commit"}, e); status != 1 {
+		t.Errorf("status %d, want 1", status)
+	}
+	if got := buf.String(); got != msgUnknownHook+"\n" {
+		t.Errorf("printed %q", got)
 	}
 }
 
@@ -174,7 +193,12 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errBoom }
 
 func TestRunFailsWhenOutputCannotBeWritten(t *testing.T) {
 	newWorkspace(t)
-	e := newEnv(failingWriter{}, &fakeRunner{respond: goodRepo})
+	e := newEnv(
+		strings.NewReader(""),
+		failingWriter{},
+		failingWriter{},
+		&fakeRunner{respond: goodRepo},
+	)
 	if status := run(t.Context(), []string{"verify", "--fast"}, e); status != 1 {
 		t.Errorf("status %d, want 1", status)
 	}

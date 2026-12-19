@@ -1,0 +1,36 @@
+#!/bin/sh
+# Runs the dev program's guard for Claude Code's hooks (.claude/settings.json):
+#   sh .claude/hooks/guard HOOK
+# The hooks run a built copy of the dev program in .tools/bin, so a tool call
+# costs no compiling. The copy is rebuilt when a file of the dev program is
+# newer than it. While the dev program is half edited and does not build, the
+# last copy keeps guarding instead of blocking every tool call, and the stop
+# hook's go build check reports the failure. Without any copy, the hook fails:
+# with exit status 2 for pre-tool, which blocks the tool call, and 1 for the
+# other hooks, so that a Stop is not blocked by a guard that cannot run.
+# Hooks of tool calls made at the same time may rebuild the copy together, or
+# run it while another rewrites it; that can fail one hook, which is accepted.
+status=1
+[ "$1" = pre-tool ] && status=2
+cd "$(dirname "$0")/../.." || exit "$status"
+
+find_copy() {
+	copy=.tools/bin/dev.exe
+	[ -f "$copy" ] || copy=.tools/bin/dev
+}
+
+find_copy
+stale=no
+[ -f "$copy" ] || stale=yes
+for file in internal/dev/*.go; do
+	[ "$file" -nt "$copy" ] && stale=yes
+done
+if [ "$stale" = yes ]; then
+	go build -o .tools/bin/ ./internal/dev 2>/dev/null
+	find_copy
+fi
+if [ ! -f "$copy" ]; then
+	echo "Problem: the dev program does not build, so the guard cannot run. Run go build ./internal/dev to see why." >&2
+	exit "$status"
+fi
+exec "$copy" guard "$@"

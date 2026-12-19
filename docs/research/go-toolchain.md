@@ -26,7 +26,7 @@ The `go` line is the minimum Go version anyone needs to build redit, and it also
 
 ## Answer: verify steps, in order
 
-Update 2026-12-18: the dev program built in RD-1.2 differs from this list in four ways, recorded in decision 0007. Steps 5 and 6 are one `go test -race -coverprofile` run, and the coverage minimum is 90 percent, checked inside the dev program rather than by a separate `cover` command. It also runs `golangci-lint config verify` and checks that the three modules name the same go and toolchain versions and pin the right tools. deadcode reports a function only when every system that compiles its file reports it, because a function in a file such as `x_linux.go` is only seen on Linux. Short fuzzing (step 9) is left to the pre-push hook in RD-1.3.
+Update 2026-12-18: the dev program built in RD-1.2 differs from this list in four ways, recorded in decision 0007. Steps 5 and 6 are one `go test -race -coverprofile` run, and the coverage minimum is 90 percent, checked inside the dev program rather than by a separate `cover` command. It also runs `golangci-lint config verify` and checks that the three modules name the same go and toolchain versions and pin the right tools. deadcode reports a function only when every system that compiles its file reports it, because a function in a file such as `x_linux.go` is only seen on Linux. Short fuzzing (step 9) is left to the pre-push hook. Update 2026-12-18, RD-1.3: the pre-push hook runs verify on the pushed commit; there are no fuzz targets yet, so fuzzing is added with the first one.
 
 The dev program runs these and stops at the first failure. Commands are shown as the program runs them; `LINT` is `.tools/bin/golangci-lint`.
 
@@ -44,7 +44,7 @@ Steps 1 to 3 and the host-OS part of step 5 are fast enough for a pre-commit hoo
 
 ## Answer: git hooks
 
-Use plain hooks, not lefthook: `git config core.hooksPath .githooks`, with `.githooks/pre-commit` and `.githooks/pre-push` as two-line sh scripts that `exec go run ./internal/dev guard --pre-commit` (or `--pre-push`). Git for Windows ran these hooks from both Git Bash and PowerShell, and a failing hook blocked the commit. Add `.gitattributes` with `* text=auto eol=lf` so the scripts keep LF endings, and commit them executable with `git update-index --chmod=+x .githooks/pre-commit .githooks/pre-push`, because Windows commits them as mode 100644 and Linux or macOS clones would then skip them. The dev program's `setup` command runs the `git config` line, since a clone does not carry it.
+Use plain hooks, not lefthook: `git config core.hooksPath .githooks`, with `.githooks/pre-commit` and `.githooks/pre-push` as two-line sh scripts that `exec go run ./internal/dev guard --pre-commit` (or `--pre-push`). Git for Windows ran these hooks from both Git Bash and PowerShell, and a failing hook blocked the commit. Add `.gitattributes` with `* text=auto eol=lf` so the scripts keep LF endings, and commit them executable with `git update-index --chmod=+x .githooks/pre-commit .githooks/pre-push`, because Windows commits them as mode 100644 and Linux or macOS clones would then skip them. The dev program's `setup` command runs the `git config` line, since a clone does not carry it. Update 2026-12-18: the hooks run `go run ./internal/dev guard pre-commit` and `guard pre-push`, as subcommands (decision 0007).
 
 ## Answer: Backlog.md
 
