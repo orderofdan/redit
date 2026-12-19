@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-19T01:54:46Z'
-updated_date: '2026-12-19T03:34:34Z'
+updated_date: '2026-12-19T03:34:55Z'
 labels:
   - tooling
 milestone: m-0
@@ -80,6 +80,8 @@ Review by the code-reviewer agent: 1 blocker, 3 bugs, 9 should-fix, 9 nice-to-ha
 AC7, runs in this session: pre-tool ran live on every Bash, PowerShell, Edit and Write call, denied git commit --dry-run --no-verify from the PowerShell tool, and blocked every call once when the copy was stale (see above). post-edit ran live after edits and reported lint findings. stop ran live at the end of a turn and by hand through the wrapper. session-start ran by hand through the wrapper. pre-commit ran by hand on the staged change (passed, 5 s) and runs again on the commit. pre-push ran by hand with git's input for commit 57697f9: verify passed in a temporary worktree in 55 s and the worktree was removed; nothing was pushed.
 
 Definition of Done item 5 does not apply: this task changes only the developer tooling, which writes no file of a redit user. Definition of Done item 7 does not apply: nothing a redit user sees changed, so CHANGELOG.md is unchanged. Item 4 applies to the dev program's messages, which start with a status word and are pinned in messages_test.go. The parent RD-1 stays open because RD-1.4 is still to do.
+
+Correction: the commit a0d92cf was made before core.hooksPath was set in this clone, so git did not run pre-commit on it; the by-hand run before it was the check. go run ./internal/dev setup then enabled the hooks, and git hook run pre-commit passed through git.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
