@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
 )
@@ -49,7 +50,7 @@ func newFakeHelper(key []byte, contents ...string) *fakeHelper {
 func listenOnce(t *testing.T, dir, name string, serve func(net.Conn)) {
 	t.Helper()
 	var lc net.ListenConfig
-	l, err := lc.Listen(t.Context(), "unix", filepath.Join(dir, "redit-"+name+".sock"))
+	l, err := lc.Listen(t.Context(), "unix", filepath.Join(dir, core.SocketFile(name)))
 	if err != nil {
 		t.Fatal(err)
 	}

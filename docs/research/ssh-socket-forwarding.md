@@ -20,6 +20,22 @@ Recommended design for redit's channel:
 5. A mutual handshake with a shared secret comes before any file content is sent. This matters in both directions. Another process on the local machine could have taken the helper's TCP port. Root, or the user's own processes on the server, can connect to the socket.
 6. An optional local launcher, `redit ssh HOST`, is the fallback for servers where the owner cannot change sshd. It passes a random per-connection socket name with `-R` and the same name in `LC_REDIT`. Two connections then never collide, and stale files never block anything.
 
+## Update 2026-12-19: what an SSH config line may hold
+
+Tested on the same PC for RD-2.5.2 with `ssh -G -F FILE HOST`, which prints the resolved settings without connecting, against throwaway configs in the scratch folder, on all three clients: Git for Windows' OpenSSH_10.3p1, Windows' OpenSSH_for_Windows_9.5p2 and WSL's OpenSSH_9.6p1. Nothing connected and no real SSH config was read or changed.
+
+- One bad `RemoteForward` line breaks the whole config, for every host, even inside a `Host` block for another host: a single quote in the path gives "invalid quotes", and a colon gives "Bad forwarding specification"; ssh then stops with "terminating, 1 bad configuration options". So a server's home folder must never reach the config unchecked. setup refuses a socket path holding a quote, a backslash, a colon, a `#`, a `$`, a control character or bytes that are not UTF-8.
+- A raw `%` in the path fails at connection time ("unknown key %o"); `%%` is read as one `%`. setup writes `%` as `%%`.
+- A path with a space works when the whole path is in double quotes, on all three clients.
+- A byte order mark at the start of the config makes the Git for Windows and WSL clients refuse it ("Bad configuration option: \357\273\277host"); the Windows client accepts it. setup refuses to add to such a config, and to one holding NUL bytes, as UTF-16 does.
+- `Host` patterns match the name exactly as typed, case included: `Host Web1` matches `ssh Web1` but not `ssh web1`, and `Host web1` does not match `ssh WEB1`. setup writes the host as the user typed it.
+
+- A `$` in the path is expanded as `${VAR}` from the client's environment: one that is not set gives "env var ... has no value" and "Bad forwarding specification" on all three clients, breaking every connection; `${HOME}` became the client's home on Git for Windows and was refused by Windows' client. setup refuses a `$`.
+- The clients themselves refuse a socket path as long as their own system's limit: 108 bytes is "Bad forwarding specification" on all three, and 103 and 104 bytes are accepted. macOS's limit is 104 bytes (sun_path), which could not be tested here. A Linux server only logs a warning for a path over 107 bytes and the forward is missing. setup therefore writes at most 103 bytes, counting each `%%` as written.
+- `ssh ssh://web1` is read as an address and matched against `Host web1`, so a `Host ssh://web1` line never matches; setup refuses a `/` in the host.
+
+Not tested: a macOS client's limit, and the server's warning for a long path, which needs a server.
+
 ## How this was researched
 
 Tested here:

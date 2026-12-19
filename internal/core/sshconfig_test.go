@@ -1,0 +1,270 @@
+package core
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+func TestComputerName(t *testing.T) {
+	t.Parallel()
+	checkStrings(t, "ComputerName", ComputerName, []stringCase{
+		{"DESKTOP-AB12", "DESKTOP-AB12", "desktop-ab12"},
+		{"Bobs-MacBook.local", "Bobs-MacBook.local", "bobs-macbook"},
+		{"bob_pc", "bob_pc", "bob-pc"},
+		{"--a  b--", "--a  b--", "a-b"},
+		{"Grüße-PC", "Grüße-PC", "gr-e-pc"},
+		{"10.0.0.5", "10.0.0.5", "10-0-0-5"},
+		{"Компьютер", "Компьютер", "computer"},
+		{"empty", "", "computer"},
+		{"...", "...", "computer"},
+		{"___", "___", "computer"},
+		{"too long", strings.Repeat("a", 40), strings.Repeat("a", 32)},
+		{"cut before a hyphen", strings.Repeat("a", 31) + "-b", strings.Repeat("a", 31)},
+	})
+}
+
+// Every computer name, from any host name, is one SocketName accepts, short
+// and never empty.
+func FuzzComputerName(f *testing.F) {
+	for _, seed := range []string{"DESKTOP-AB12", "Bobs-MacBook.local", "10.0.0.5", "Grüße", "", "---", "\xff\xfe"} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, host string) {
+		name := ComputerName(host)
+		if got, ok := SocketName(
+			SocketFile(name),
+		); !ok || got != name || name == "" ||
+			len(name) > maxComputerName {
+			t.Errorf("ComputerName(%q) = %q", host, name)
+		}
+	})
+}
+
+func TestCheckHost(t *testing.T) {
+	t.Parallel()
+	for _, host := range []string{"web1", "Web1", "web1.example.com", "10.0.0.5", "web-1_a"} {
+		t.Run("accepts "+host, func(t *testing.T) {
+			t.Parallel()
+			if err := CheckHost(host); err != nil {
+				t.Errorf("CheckHost(%q) = %v", host, err)
+			}
+		})
+	}
+	for _, host := range []string{
+		"", "-oProxyCommand=x", "web 1", "web*", "!web", "a,b", "web\x00", `"web"`, "w#1", "bob@web1", "[::1]",
+		`web\1`, "web\n1", "\xff", "ssh://web1", "web1/x",
+	} {
+		t.Run("refuses "+host, func(t *testing.T) {
+			t.Parallel()
+			if err := CheckHost(host); !errors.Is(err, ErrBadHost) {
+				t.Errorf("CheckHost(%q) = %v, want ErrBadHost", host, err)
+			}
+		})
+	}
+}
+
+func TestForwardLine(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, dir, want string
+		err             error
+	}{
+		{
+			"runtime folder",
+			"/run/user/1000",
+			"RemoteForward /run/user/1000/redit-pc.sock 127.0.0.1:23348",
+			nil,
+		},
+		{
+			"space quoted",
+			"/home/a b/.redit",
+			`RemoteForward "/home/a b/.redit/redit-pc.sock" 127.0.0.1:23348`,
+			nil,
+		},
+		{
+			"percent doubled",
+			"/home/50%off/.redit",
+			"RemoteForward /home/50%%off/.redit/redit-pc.sock 127.0.0.1:23348",
+			nil,
+		},
+		{"longest", "/" + strings.Repeat("d", 103-len("/redit-pc.sock")-1), "", nil},
+		{
+			"too long once % is doubled",
+			"/%" + strings.Repeat("d", 103-len("/redit-pc.sock")-2),
+			"",
+			ErrLongSocketPath,
+		},
+		{"dollar", "/home/a${HOME}b", "", ErrBadSocketPath},
+		{
+			"one byte too long",
+			"/" + strings.Repeat("d", 103-len("/redit-pc.sock")),
+			"",
+			ErrLongSocketPath,
+		},
+		{"single quote", "/home/o'neil/.redit", "", ErrBadSocketPath},
+		{"double quote", `/home/a"b`, "", ErrBadSocketPath},
+		{"backslash", `/home/a\b`, "", ErrBadSocketPath},
+		{"colon", "/home/a:b", "", ErrBadSocketPath},
+		{"hash", "/home/a#b", "", ErrBadSocketPath},
+		{"tab", "/home/a\tb", "", ErrBadSocketPath},
+		{"line break", "/home/a\nb", "", ErrBadSocketPath},
+		{"not UTF-8", "/home/\xff", "", ErrBadSocketPath},
+		{"relative", "home/bob", "", ErrBadSocketPath},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := ForwardLine(tt.dir, "pc", 23348)
+			if !errors.Is(err, tt.err) || tt.want != "" && got != tt.want ||
+				err == nil && got == "" {
+				t.Errorf("got %q, %v; want %q, %v", got, err, tt.want, tt.err)
+			}
+		})
+	}
+}
+
+func TestSetHostBlock(t *testing.T) {
+	t.Parallel()
+	lines := []string{"RemoteForward /run/user/1000/redit-pc.sock 127.0.0.1:23348"}
+	block := "# redit-local setup: begin web1\n# Lines between these markers are replaced when redit-local setup runs again.\nHost web1\n    " + lines[0] +
+		"\n# redit-local setup: end web1\n"
+	user := "Host web1\n    User bob\n\nHost *\n    ServerAliveInterval 30\n"
+	other := "# redit-local setup: begin web10\nHost web10\n    RemoteForward /x 127.0.0.1:1\n# redit-local setup: end web10\n"
+	tests := []struct {
+		name, config, want string
+		changed            bool
+	}{
+		{"empty", "", block, true},
+		{"after the user's lines", user, user + "\n" + block, true},
+		{"no final line ending", "Host a", "Host a\n\n" + block, true},
+		{"already there", user + "\n" + block, user + "\n" + block, false},
+		{
+			"replaced in place",
+			"x\n" + strings.Replace(block, "23348", "1", 1) + "y\n",
+			"x\n" + block + "y\n",
+			true,
+		},
+		{"a longer host's block kept", other, other + "\n" + block, true},
+		{
+			"CRLF kept",
+			"Host a\r\n",
+			"Host a\r\n\r\n" + strings.ReplaceAll(block, "\n", "\r\n"),
+			true,
+		},
+		{
+			"end marker at the end without a line ending",
+			strings.TrimSuffix(block, "\n"),
+			block,
+			true,
+		},
+		{
+			"indented markers found",
+			"  # redit-local setup: begin web1 \nHost web1\n# redit-local setup: end web1\t\n",
+			block,
+			true,
+		},
+		{
+			"a user's line inside the block replaced",
+			strings.Replace(block, "Host web1\n", "Host web1\n    User bob\n", 1),
+			block,
+			true,
+		},
+		{
+			"mixed line endings settle",
+			"a\r\nb\n",
+			"a\r\nb\n\r\n" + strings.ReplaceAll(block, "\n", "\r\n"),
+			true,
+		},
+		{"bytes that are not UTF-8 kept", "# caf\xe9\n", "# caf\xe9\n\n" + block, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, changed, err := SetHostBlock(tt.config, "web1", lines)
+			if err != nil || got != tt.want || changed != tt.changed {
+				t.Errorf("got %q, %v, %v\nwant %q, %v", got, changed, err, tt.want, tt.changed)
+			}
+			if again, changedAgain, _ := SetHostBlock(
+				got,
+				"web1",
+				lines,
+			); again != got ||
+				changedAgain {
+				t.Error("a second run changed the config")
+			}
+		})
+	}
+}
+
+// A config setup cannot safely change is left as it was, with the reason.
+func TestSetHostBlockRefuses(t *testing.T) {
+	t.Parallel()
+	lines := []string{"RemoteForward /x 127.0.0.1:1"}
+	block := "# redit-local setup: begin web1\nHost web1\n# redit-local setup: end web1\n"
+	tests := []struct {
+		name, config, host string
+		want               error
+	}{
+		{
+			"begin without end",
+			"# redit-local setup: begin web1\nHost web1\n",
+			"web1",
+			ErrBrokenBlock,
+		},
+		{"end without begin", "# redit-local setup: end web1\n", "web1", ErrBrokenBlock},
+		{"two blocks", block + block, "web1", ErrBrokenBlock},
+		{"two ends", block + "# redit-local setup: end web1\n", "web1", ErrBrokenBlock},
+		{"UTF-16", "H\x00o\x00s\x00t\x00", "web1", ErrConfigEncoding},
+		{"byte order mark", "\uFEFFHost a\n", "web1", ErrConfigEncoding},
+		{"lone carriage return", "Host a\rUser b\r", "web1", ErrConfigEncoding},
+		{"bad host", "", "bob@web1", ErrBadHost},
+		{"host with a line break", "", "web1\nHost *", ErrBadHost},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got, _, err := SetHostBlock(
+				tt.config,
+				tt.host,
+				lines,
+			); !errors.Is(err, tt.want) ||
+				got != tt.config {
+				t.Errorf("error %v, want %v; config %q", err, tt.want, got)
+			}
+		})
+	}
+}
+
+// For any config setup can change, a second run changes nothing, a config
+// without redit's block keeps every byte before the block, and a refusal
+// leaves the config as it was.
+func FuzzSetHostBlock(f *testing.F) {
+	lines := []string{"RemoteForward /run/user/1000/redit-pc.sock 127.0.0.1:23348"}
+	for _, seed := range []string{
+		"", "Host a\n", "Host a\r\nUser b\r\n", "x\r", "# redit-local setup: end web1\n",
+		"# redit-local setup: begin web1\nHost web1\n# redit-local setup: end web1",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, config string) {
+		got, _, err := SetHostBlock(config, "web1", lines)
+		if err != nil {
+			if got != config {
+				t.Errorf("a refusal changed the config: %v", err)
+			}
+			return
+		}
+		if again, changed, err := SetHostBlock(
+			got,
+			"web1",
+			lines,
+		); err != nil || changed ||
+			again != got {
+			t.Errorf("a second run on %q changed it: %v", got, err)
+		}
+		if !strings.Contains(config, blockBegin) && !strings.HasPrefix(got, config) {
+			t.Errorf("%q lost its own text: %q", config, got)
+		}
+	})
+}

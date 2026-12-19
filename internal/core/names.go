@@ -66,15 +66,26 @@ func SafeName(name string) string {
 // letters, digits and hyphens (decision 0008).
 var computerNames = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
+// The parts of a forwarded socket's file name around the computer's name.
+const (
+	socketPrefix = "redit-"
+	socketSuffix = ".sock"
+)
+
+// SocketFile is the file name of a computer's forwarded socket, redit-NAME.sock.
+func SocketFile(name string) string {
+	return socketPrefix + name + socketSuffix
+}
+
 // SocketName reads a computer's name from a forwarded socket's file name,
 // redit-NAME.sock, and says whether the name is one setup could have given.
 // The name also names the computer's key, so nothing else may pass.
 func SocketName(file string) (string, bool) {
-	name, ok := strings.CutPrefix(file, "redit-")
+	name, ok := strings.CutPrefix(file, socketPrefix)
 	if !ok {
 		return "", false
 	}
-	name, ok = strings.CutSuffix(name, ".sock")
+	name, ok = strings.CutSuffix(name, socketSuffix)
 	return name, ok && computerNames.MatchString(name)
 }
 

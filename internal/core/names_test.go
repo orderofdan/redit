@@ -7,7 +7,7 @@ import (
 
 func TestSafeName(t *testing.T) {
 	t.Parallel()
-	tests := []struct{ name, in, want string }{
+	tests := []stringCase{
 		{"plain", "nginx.conf", "nginx.conf"},
 		{"dot file", ".bashrc", ".bashrc"},
 		{"no extension", "hosts", "hosts"},
@@ -57,14 +57,7 @@ func TestSafeName(t *testing.T) {
 			"a." + strings.Repeat("e", 148),
 		},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := SafeName(tt.in); got != tt.want {
-				t.Errorf("SafeName(%q) = %q, want %q", tt.in, got, tt.want)
-			}
-		})
-	}
+	checkStrings(t, "SafeName", SafeName, tests)
 }
 
 func TestSocketName(t *testing.T) {
