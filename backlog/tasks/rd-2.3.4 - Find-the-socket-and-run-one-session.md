@@ -4,6 +4,7 @@ title: Find the socket and run one session
 status: To Do
 assignee: []
 created_date: '2026-12-19T15:19:30Z'
+updated_date: '2026-12-19T15:48:02Z'
 labels:
   - remote
 milestone: m-1
@@ -35,3 +36,11 @@ redit finds the forwarded socket and its key, runs the handshake with a deadline
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From the RD-2.3.2 review: catch SIGHUP, SIGTERM and SIGINT before WriteInPlace starts, so a dropped connection cannot kill redit between truncating and writing; once the write has begun, let it finish, then exit. remote.WriteProblem already maps WriteInPlace's errors to lines. The copies folder is ~/.redit/copies of the real user (SUDO_UID under sudo); WriteInPlace checks it is a real folder owned by the running user.
+
+Correction to the note above, from the second RD-2.3.2 review: the copies folder is ~/.redit/copies of the user redit runs as, root's under sudo visudo or sudo systemctl edit, not the SUDO_UID user's. Otherwise root would create ~/.redit owned by root in the user's home, after which the user's own runs, and sshd's socket in ~/.redit on servers without systemd, would be refused. The socket and key may still come from the SUDO_UID user. MkdirAll follows links in parent folders and only the last one is checked with Lstat; acceptable because only the owner, who already has sudo, could plant one.
+<!-- SECTION:NOTES:END -->

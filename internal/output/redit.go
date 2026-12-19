@@ -105,6 +105,30 @@ func WriteFailed(file, kept string, err error) string {
 		". Your edited copy stays on your computer."
 }
 
+// WriteUndone says a write failed and the original was put back, so the file
+// is as it was.
+func WriteUndone(file string, err error) string {
+	return "Problem: writing " + file + " failed (" + reason(
+		err,
+	) + "), so redit put the original back, and " +
+		file + " is unchanged. Your edited copy stays on your computer; try again once the cause is fixed."
+}
+
+// NotRegular says a name leads to a device, a pipe or another special file.
+func NotRegular(file string) string {
+	return "Problem: " + file + " is a device, a pipe or another special file. redit edits regular files only."
+}
+
+// CopyFailed says redit could not keep a copy of the original, so it left the
+// file as it was.
+func CopyFailed(file, folder string, err error) string {
+	return "Problem: redit could not keep a copy of " + file + " in " + folder + " (" + reason(
+		err,
+	) +
+		"), so it did not change " + file + ". Your edited copy stays on your computer; make room there, " +
+		"or fix that folder, then run redit again."
+}
+
 // HelperUnreachable says no forwarded socket led to a helper that answered.
 func HelperUnreachable() string {
 	return "Problem: redit-local did not answer. Run redit-local run on your computer, then run redit again; " +
