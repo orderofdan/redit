@@ -30,3 +30,7 @@ lefthook was rejected because, run through `go tool`, it let a failing commit th
 ## Update 2026-12-18
 
 The purity rule in `.golangci.yml` also covers `internal/proto`, because the design makes the protocol pure too. The lint configuration also rejects `log` and `slog` output outside `internal/output`, and `runtime.GOOS` outside files named for an OS, and lets test files and `internal/testutil` exit and write to stdout for the fake editor (RD-1.1, after review).
+
+## Update 2026-12-18, the dev program
+
+`go run ./internal/dev verify` (RD-1.2) runs the race detector and coverage in one `go test` run instead of two, which saves a full test run. It checks the pins by comparing the three modules' go and toolchain lines with each other, and each tool module's tools with one table in the dev program, so no version number is written twice. deadcode findings count only when every system that compiles the function's file reports them. On macOS the race detector needs no C compiler, so the compiler check runs on Windows and Linux only. Programs' stderr is kept out of output that is parsed, and shown when a program fails.

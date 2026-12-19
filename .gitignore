@@ -16,6 +16,7 @@ CLAUDE.local.md
 # Claude Code hook state (session baselines, review diffs).
 .claude/state/
 
-# Locally installed development tools (Backlog.md).
+# The dev program's built tools, stamp and coverage profile, and npm's cache for Backlog.md.
 /.tools/
+# Backlog.md's own install.
 tools/backlog/node_modules/

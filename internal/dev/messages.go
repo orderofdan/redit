@@ -1,0 +1,133 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Every line the dev program prints is built here, so the wording stays the same
+// everywhere and tests can pin it. Lines start with a status word and are written
+// to be heard with a screen reader. Errors are printed after a "Problem:" line,
+// so they start in lower case, as Go errors do.
+
+const msgUsage = "Problem: unknown command or option. " +
+	"Use go run ./internal/dev verify, or verify --fast."
+
+const msgBuildingTools = "Building: the pinned tools, which takes a minute or two the first time."
+
+func msgPassed(check string) string {
+	return "OK: " + check + "."
+}
+
+func msgFailed(check string) string {
+	return "Problem: " + check + " failed."
+}
+
+func msgSkipped(what string) string {
+	return "Skipped: " + what + "."
+}
+
+func msgVerifyPassed(checks int, took time.Duration, fast bool) string {
+	line := fmt.Sprintf("OK: verify passed, %d checks in %s", checks, speakDuration(took))
+	if fast {
+		line += ", without the race detector, dead code and vulnerability checks"
+	}
+	return line + "."
+}
+
+func msgVerifyStopped(check string) string {
+	return "Problem: verify stopped at " + check + "."
+}
+
+func msgVerifyCancelled(check string) string {
+	return "Cancelled: verify stopped at " + check + "."
+}
+
+func msgNoCompiler(cc string) string {
+	return "the race detector needs a C compiler, and " + cc + " was not found. " +
+		"Install one, or run verify --fast."
+}
+
+func msgCoverageLow(pkg string, percent, minimum float64) string {
+	return fmt.Sprintf("%s covers %s of its statements; the minimum is %s.",
+		pkg, speakPercent(percent), speakPercent(minimum))
+}
+
+func msgNoCodeYet(pkg string) string {
+	return "the coverage minimum for " + pkg + ", which has no code yet"
+}
+
+func msgBadProfileLine(line string) string {
+	return "the coverage profile has a line verify cannot read: " + line
+}
+
+func msgDeadFunc(file string, line int, name string) string {
+	return fmt.Sprintf("%s:%d: %s is never used.", file, line, name)
+}
+
+func msgVersionMismatch(modFile, field, got, want string) string {
+	return fmt.Sprintf("%s %s, but go.mod %s.",
+		modFile, sayVersion(field, got), sayVersion(field, want))
+}
+
+func sayVersion(field, value string) string {
+	if value == "" {
+		return "has no " + field + " line"
+	}
+	return "says " + field + " " + value
+}
+
+func msgToolsInRoot(tools []string) string {
+	return "go.mod must not have tool dependencies, but it has " + strings.Join(tools, ", ") + "."
+}
+
+func msgWrongTools(modFile string, got, want []string) string {
+	return fmt.Sprintf("%s should pin %s, but it pins %s.",
+		modFile, speakList(want), speakList(got))
+}
+
+func errReading(name string, err error) error {
+	return fmt.Errorf("cannot read %s: %w", name, err)
+}
+
+func errWriting(name string, err error) error {
+	return fmt.Errorf("cannot write %s: %w", name, err)
+}
+
+// speakDuration says a duration the way it reads best aloud: "45 seconds",
+// "2 minutes 5 seconds".
+func speakDuration(d time.Duration) string {
+	secs := int(d.Round(time.Second) / time.Second)
+	if secs < 60 {
+		return plural(secs, "second")
+	}
+	minutes := plural(secs/60, "minute")
+	if secs%60 == 0 {
+		return minutes
+	}
+	return minutes + " " + plural(secs%60, "second")
+}
+
+func plural(n int, unit string) string {
+	if n == 1 {
+		return "1 " + unit
+	}
+	return strconv.Itoa(n) + " " + unit + "s"
+}
+
+// speakPercent writes 87.5 as "87.5 percent" and 90 as "90 percent". It rounds
+// down, so a coverage of 89.96 never reads as the minimum of 90.
+func speakPercent(p float64) string {
+	floored := math.Floor(p*10) / 10
+	return strings.TrimSuffix(strconv.FormatFloat(floored, 'f', 1, 64), ".0") + " percent"
+}
+
+func speakList(items []string) string {
+	if len(items) == 0 {
+		return "nothing"
+	}
+	return strings.Join(items, ", ")
+}

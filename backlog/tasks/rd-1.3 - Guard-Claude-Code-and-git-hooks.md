@@ -4,6 +4,7 @@ title: 'Guard: Claude Code and git hooks'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:54:46Z'
+updated_date: '2026-12-19T02:57:58Z'
 labels:
   - tooling
 milestone: m-0
@@ -39,3 +40,9 @@ Add the guard to internal/dev and wire it into .claude/settings.json and .githoo
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From the RD-1.2 review: verify keeps its tools in .tools relative to the working folder, so a pre-push verify in a separate worktree would rebuild every tool there. Consider a tools folder found through git rev-parse --git-common-dir. Short fuzzing (go test -fuzz with -fuzztime 10s per target) belongs in the pre-push hook, once fuzz targets exist.
+<!-- SECTION:NOTES:END -->
