@@ -1,11 +1,13 @@
 ---
 id: RD-7
 title: Offer to set VISUAL and EDITOR to redit in the server's shell profile
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-19T20:01:18Z'
-updated_date: '2026-12-19T23:10:05Z'
+updated_date: '2026-12-19T23:55:48Z'
 labels: []
+milestone: m-1
 dependencies:
   - RD-9
 ordinal: 34000
@@ -33,8 +35,16 @@ DESIGN says setup offers to set VISUAL and EDITOR to ~/.local/bin/redit in the s
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Research in docs/research/shell-startup-files.md. Subtasks: RD-7.1 the profile choice and block in core; RD-7.2 the probe reports the login shell and the startup files, and the install script writes the chosen one in place; RD-7.3 setup asks, writes, and changes nothing on a second run, with the end-to-end test checking a login gets EDITOR.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Owner's decision (2026-12-19): build the terminal-editor fallback first (RD-9), so that a server with EDITOR set to redit still lets git, crontab -e and sudoedit work when no redit-local answers. Then setup can set EDITOR always.
+
+Research (2026-12-19): docs/research/shell-startup-files.md. bash gets its login file (the first of .bash_profile, .bash_login and .profile, else .profile), zsh gets .zshenv, sh-like shells get .profile, fish gets conf.d/redit.fish, and other shells are not offered. The path is written bare and must be plain, with no spaces. With bash, ssh HOST cmd does not get the variables, because Debian's .bashrc returns early.
 <!-- SECTION:NOTES:END -->
