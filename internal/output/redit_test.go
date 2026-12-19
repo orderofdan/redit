@@ -1,0 +1,271 @@
+package output
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"strings"
+	"syscall"
+	"testing"
+	"unicode"
+
+	"github.com/orderofdan/redit/internal/core"
+	"github.com/orderofdan/redit/internal/proto"
+)
+
+func TestRedit(t *testing.T) {
+	t.Parallel()
+	one, two := []string{"nginx.conf"}, []string{"a.conf", "b.conf"}
+	diskFull := &fs.PathError{Op: "write", Path: "/etc/hosts", Err: syscall.ENOSPC}
+	tests := []struct{ name, got, want string }{
+		{
+			"opened",
+			Opened(one, "Notepad++"),
+			"Opened nginx.conf in Notepad++. Press Enter to apply, or C to cancel.",
+		},
+		{
+			"opened several", Opened([]string{"a", "b", "c"}, "Notepad"),
+			"Opened a, b and c in Notepad. Press Enter to apply, or C to cancel.",
+		},
+		{
+			"nothing changed",
+			NothingChanged(one),
+			"Unchanged: nginx.conf. If you have not saved yet, " +
+				"save in your editor and press Enter again; press C to leave it as it is.",
+		},
+		{
+			"nothing changed in several",
+			NothingChanged(two),
+			"Unchanged: a.conf and b.conf. If you have not saved yet, " +
+				"save in your editor and press Enter again; press C to leave them as they are.",
+		},
+		{"saved", Saved("nginx.conf", core.Repairs{}), "Saved nginx.conf."},
+		{
+			"saved with line endings", Saved("nginx.conf", core.Repairs{LineEndings: true}),
+			"Saved nginx.conf. Changed the editor's Windows line endings back to Unix ones.",
+		},
+		{
+			"saved with a byte-order mark", Saved("x", core.Repairs{ByteOrderMark: true}),
+			"Saved x. Removed the byte-order mark the editor added.",
+		},
+		{
+			"saved with both",
+			Saved("x", core.Repairs{LineEndings: true, ByteOrderMark: true}),
+			"Saved x. Changed the editor's Windows line endings back to Unix ones, and removed the byte-order mark it added.",
+		},
+		{"unchanged", Unchanged(one), "Unchanged: nginx.conf. Nothing was written."},
+		{"cancelled", Cancelled(one), "Cancelled: nginx.conf is untouched."},
+		{"cancelled several", Cancelled(two), "Cancelled: a.conf and b.conf are untouched."},
+		{
+			"not Linux",
+			NotLinux(),
+			"Problem: redit runs on Linux servers only. On your own computer, use redit-local.",
+		},
+		{
+			"no terminal",
+			NoTerminal(),
+			"Problem: redit needs a terminal to ask whether to apply, and has none. " +
+				"Run it from an SSH session.",
+		},
+		{
+			"missing",
+			Missing("/etc/x.conf"),
+			"Problem: /etc/x.conf does not exist, and redit edits existing files only. " +
+				"Create it first, for example with: touch /etc/x.conf",
+		},
+		{
+			"missing with a space",
+			Missing("/tmp/my notes"),
+			"Problem: /tmp/my notes does not exist, " +
+				"and redit edits existing files only. Create it first, for example with: touch '/tmp/my notes'",
+		},
+		{
+			"folder",
+			Folder("/etc/nginx"),
+			"Problem: /etc/nginx is a folder. Run redit with a file in it.",
+		},
+		{
+			"no permission",
+			NoPermission("/etc/hosts"),
+			"Problem: no permission to change /etc/hosts. Use: sudoedit /etc/hosts",
+		},
+		{
+			"no permission, quoted", NoPermission("/etc/it's"),
+			`Problem: no permission to change /etc/it's. Use: sudoedit '/etc/it'\''s'`,
+		},
+		{
+			"write failed",
+			WriteFailed("/etc/hosts", "/home/u/.redit/copies/hosts.1", diskFull),
+			"Problem: writing /etc/hosts failed partway (no space left on device), so it may be incomplete. " +
+				"The original is kept; put it back with: cp /home/u/.redit/copies/hosts.1 /etc/hosts. " +
+				"Your edited copy stays on your computer.",
+		},
+		{
+			"helper unreachable",
+			HelperUnreachable(),
+			"Problem: redit-local did not answer. Run redit-local run on your " +
+				"computer, then run redit again; if that fails, reconnect with the SSH settings redit-local setup wrote.",
+		},
+		{
+			"edited as UTF-16",
+			EditedNotText("hosts", core.ErrBinary),
+			"Problem: your edited copy of hosts has a NUL byte, " +
+				"so it is not a text file; it may have been saved as UTF-16. Save it as UTF-8 in your editor and press " +
+				"Enter again, or press C to cancel.",
+		},
+		{
+			"edited too large",
+			EditedNotText("hosts", core.ErrTooLarge),
+			"Problem: your edited copy of hosts is larger " +
+				"than 8 MiB. Make it smaller in your editor and press Enter again, or press C to cancel.",
+		},
+		{
+			"edited, other",
+			EditedNotText("hosts", proto.ErrClosed),
+			"Problem: redit-local closed the connection. " +
+				"Look at redit-local on your computer for why, then run redit again.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if tt.got != tt.want {
+				t.Errorf("got  %q\nwant %q", tt.got, tt.want)
+			}
+			checkSpoken(t, tt.got)
+		})
+	}
+}
+
+func TestProblem(t *testing.T) {
+	t.Parallel()
+	_, optionErr := core.ParseArgs([]string{"--wait", "a"})
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{
+			"no files",
+			core.ErrNoFiles,
+			"Problem: no file was named. Run redit with the file to edit, for example: redit /etc/hosts",
+		},
+		{
+			"an option",
+			optionErr,
+			"Problem: redit takes only file names, and --wait is an option. Put redit's options " +
+				"in its config file, or put two dashes before a file name that starts with a dash.",
+		},
+		{
+			"not text",
+			core.ErrBinary,
+			"Problem: hosts has a NUL byte, so it is not a text file. redit edits text files only.",
+		},
+		{
+			"too large",
+			fmt.Errorf("read: %w", core.ErrTooLarge),
+			"Problem: hosts is larger than 8 MiB. redit edits smaller files only.",
+		},
+		{"wrong key", proto.ErrWrongKey, "Problem: redit and redit-local hold different keys. " +
+			"Run redit-local setup for this server again on your computer."},
+		{
+			"older helper",
+			&proto.VersionError{Ours: 2, Theirs: 1},
+			"Problem: redit speaks protocol version 2 " +
+				"and redit-local version 1. Update redit-local on your computer.",
+		},
+		{
+			"older redit",
+			&proto.VersionError{Ours: 1, Theirs: 2},
+			"Problem: redit speaks protocol version 1 " +
+				"and redit-local version 2. Update redit on this server.",
+		},
+		{"closed", proto.ErrClosed, "Problem: redit-local closed the connection. " +
+			"Look at redit-local on your computer for why, then run redit again."},
+		{
+			"bad message",
+			fmt.Errorf("%w: the open message has no files", proto.ErrBadMessage),
+			"Problem: redit could not read what redit-local sent. Another program may be using redit-local's port, " +
+				"or the two are different versions: check that redit-local run is running, and update both.",
+		},
+		{
+			"too large a message",
+			&proto.FrameSizeError{Size: 9999, Limit: 4096},
+			"Problem: redit could not read what redit-local sent. Another program may be using redit-local's port, " +
+				"or the two are different versions: check that redit-local run is running, and update both.",
+		},
+		{
+			"helper's error",
+			&proto.RemoteError{Code: "editor-failed", Text: "notepad++.exe was not found"},
+			"Problem: redit-local reported editor failed: notepad++.exe was not found. " +
+				"Look at redit-local on your computer for why, then run redit again.",
+		},
+		{
+			"helper's code only",
+			&proto.RemoteError{Code: "busy"},
+			"Problem: redit-local reported busy. " +
+				"Look at redit-local on your computer for why, then run redit again.",
+		},
+		{
+			"file system",
+			&fs.PathError{Op: "read", Path: "/etc/x", Err: syscall.EIO},
+			"Problem: " + syscall.EIO.Error() + ". Run redit again, and if it fails the same way, report it.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := Problem("hosts", tt.err)
+			if got != tt.want {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+			checkSpoken(t, got)
+		})
+	}
+}
+
+// checkSpoken checks a line for what reads badly with a screen reader: no
+// status word first, control characters, or symbols drawn as tables.
+func checkSpoken(t *testing.T, line string) {
+	t.Helper()
+	words := []string{"Opened ", "Saved ", "Unchanged: ", "Cancelled: ", "Problem: "}
+	if !hasAnyPrefix(line, words) {
+		t.Errorf("%q does not start with a status word", line)
+	}
+	if strings.ContainsFunc(line, unicode.IsControl) || strings.ContainsAny(line, "|─│┌*#") {
+		t.Errorf("%q has characters that read badly", line)
+	}
+}
+
+func hasAnyPrefix(s string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestSay(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	if err := Say(&buf, "Saved x."); err != nil || buf.String() != "Saved x.\n" {
+		t.Errorf("Say wrote %q, error %v", buf.String(), err)
+	}
+	buf.Reset()
+	if err := Say(
+		&buf,
+		Saved("a\nb\x1b[2J\r", core.Repairs{}),
+	); err != nil ||
+		buf.String() != "Saved a_b_[2J_.\n" {
+		t.Errorf("Say wrote %q, error %v; want control characters replaced", buf.String(), err)
+	}
+	if err := Say(failingWriter{}, "x"); err == nil {
+		t.Error("Say did not report a failed write")
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("closed") }

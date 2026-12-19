@@ -1,10 +1,11 @@
 ---
 id: RD-2.3
 title: 'redit: one file with the terminal prompt'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-19T01:55:14Z'
-updated_date: '2026-12-19T14:58:16Z'
+updated_date: '2026-12-19T15:19:27Z'
 labels:
   - remote
 milestone: m-1
@@ -40,6 +41,12 @@ cmd/redit and internal/remote: find the socket, run the handshake, send one file
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Split into four subtasks: the messages redit prints (internal/output), writing a file in place with a private copy, the terminal prompt in raw mode with signals, and finding the socket plus the session flow and cmd/redit. Linux-only code is tested in WSL with go run ./internal/dev wsl and in CI.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 

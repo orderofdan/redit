@@ -2,7 +2,6 @@ package core
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,16 @@ import (
 type Args struct {
 	Files []string
 	Line  int // 0 when no line was asked for
+}
+
+// OptionError is an argument that looks like an option before --. There are
+// none: redit's options live in its config file.
+type OptionError struct {
+	Arg string
+}
+
+func (e *OptionError) Error() string {
+	return e.Arg + " is an option, and redit takes only file names"
 }
 
 // ErrNoFiles is a command line without a file.
@@ -39,8 +48,7 @@ func ParseArgs(args []string) (Args, error) {
 				a.Line = line
 			}
 		case strings.HasPrefix(arg, "-") && arg != "-":
-			return Args{}, fmt.Errorf("redit takes only file names, and %s is an option; "+
-				"put redit's options in its config file, or put -- before a file name that starts with -", arg)
+			return Args{}, &OptionError{Arg: arg}
 		case arg != "":
 			a.Files = append(a.Files, arg)
 		}
