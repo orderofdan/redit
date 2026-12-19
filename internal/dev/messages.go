@@ -14,7 +14,13 @@ import (
 // so they start in lower case, as Go errors do.
 
 const msgUsage = "Problem: unknown command or option. " +
-	"Use go run ./internal/dev verify, verify --fast, or setup."
+	"Use go run ./internal/dev verify, verify --fast, setup, or wsl."
+
+const msgNoWSL = "Problem: the wsl command runs the tests in WSL, which only Windows has. " +
+	"On Linux, run go test -race ./... directly."
+
+const msgWSLMissing = "Problem: WSL is not installed. Install it with wsl --install, " +
+	"then run go run ./internal/dev wsl again."
 
 const msgUnknownHook = "Problem: unknown hook. The guard runs pre-tool, post-edit, " +
 	"session-start, stop, pre-commit and pre-push."
@@ -164,6 +170,18 @@ func msgFuzzInputElsewhere(file string) string {
 
 func msgFuzzInputSaved(file string) string {
 	return "Saved: the failing input as " + file + ". Commit it with the fix, so every test run tries it."
+}
+
+func msgBadToolchain(toolchain string) string {
+	if toolchain == "" {
+		return "go.mod has no toolchain line, so the wsl command does not know which Go to fetch; " +
+			"add one with go get toolchain@go1.27.5"
+	}
+	return "go.mod's toolchain line names " + toolchain + ", which is not a Go release the wsl command can fetch"
+}
+
+func msgTestingInWSL(version string) string {
+	return "Checking: the tests in WSL with " + version + ", which takes a few minutes the first time."
 }
 
 func errReading(name string, err error) error {

@@ -124,6 +124,7 @@ func writeFile(t *testing.T, name, content string) {
 	if err := os.MkdirAll(filepath.Dir(name), 0o750); err != nil {
 		t.Fatal(err)
 	}
+	//nolint:gosec // G703: tests write only under their temporary folders.
 	if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}

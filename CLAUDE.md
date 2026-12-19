@@ -7,6 +7,7 @@ Edit files on Linux servers in a text editor on your own computer. Inside an SSH
 - `scripts/backlog task list --plain` and `scripts/backlog task <id> --plain`: the work. The script runs the Backlog.md version pinned in `tools/backlog` and installs it there on first use; never install Backlog.md globally.
 - `go run ./internal/dev verify`: modules, format, lint for every OS, builds for every target, tests with coverage, race detector, dead code, vulnerabilities; the last line is the verdict. Must pass before a task is done. `--fast` skips the race detector, dead code and vulnerabilities. Run it from the repo's root. It builds the pinned tools into `.tools/bin` when they are missing or the tool modules changed.
 - `go run ./internal/dev setup`: enables the git hooks (`core.hooksPath`) and builds the pinned tools into `.tools/bin`. Run once per clone.
+- `go run ./internal/dev wsl`: runs every package's tests with the race detector in WSL, on Windows only, with the Go that go.mod names, fetched once into `.tools/wsl` (its build caches live in WSL's home, as Go's caches do). It always passes `-race -count=1`, then the arguments given, or `./...` when there are none, for example `go run ./internal/dev wsl -run TestX ./internal/remote`. Use it for Linux-only code before pushing.
 - `go test ./internal/<pkg>/ -run <TestName>`: one test. `go test -fuzz <FuzzName> ./internal/proto/`: fuzz one target.
 - Commits are checked fast (format and lint of what is staged); a push runs the full verify on the pushed commit, then fuzzes each fuzz target for 10 seconds, and takes a few minutes, so give it a long timeout. A fuzz failure saves the failing input under the package's `testdata/fuzz`; commit it with the fix.
 - CI: GitHub Actions runs verify on Linux, Windows and macOS for pushes to main and pull requests (`.github/workflows/verify.yml`), except when a push or pull request only changes Markdown, `docs/` or `backlog/`. `gh run list` and `gh run watch` show the result. The repo is public at github.com/orderofdan/redit.
@@ -58,7 +59,7 @@ If unsure about OpenSSH, sudo, a program that calls an editor, an editor's comma
 ## Machines
 
 - Windows 11 PC: development. Go 1.27 (the toolchain line fetches go1.27.5), Git Bash with OpenSSH 10.3p1, Windows OpenSSH 9.5p2, a per-user gcc for the race detector, the GitHub CLI 2.100.0, Notepad++ 8.9 and classic Notepad.
-- WSL Ubuntu 24.04 on the same PC: Linux tests, sudo and sudoedit behaviour, the end-to-end sshd tests.
+- WSL Ubuntu 24.04 on the same PC: Linux tests (`go run ./internal/dev wsl`), sudo and sudoedit behaviour, the end-to-end sshd tests. It has git, gcc, curl and the ssh client, but no Go of its own (the wsl command fetches one into `.tools`) and no sshd (RD-2.6 brings one into `.tools` without installing it).
 - The owner's Macs and Linux servers: manual tests by the owner only.
 
 ## Where things are

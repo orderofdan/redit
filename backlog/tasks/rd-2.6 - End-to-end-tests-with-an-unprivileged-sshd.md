@@ -4,6 +4,7 @@ title: End-to-end tests with an unprivileged sshd
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:55:17Z'
+updated_date: '2026-12-19T15:15:36Z'
 labels:
   - tooling
 milestone: m-1
@@ -35,3 +36,9 @@ A test harness that starts OpenSSH's sshd as the current user on 127.0.0.1 with 
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+WSL has no sshd (checked 2026-12-19) and nothing may be installed outside the repo, Go's caches and .tools. Plan: apt-get download openssh-server (no root needed) and dpkg -x it into .tools/wsl/openssh, then run that sshd unprivileged with its own config and host key. The wsl dev command (RD-1.6) already runs Linux tests in WSL.
+<!-- SECTION:NOTES:END -->

@@ -204,7 +204,9 @@ func TestPrePushRefusesWhenVerifyFails(t *testing.T) {
 // The hook scripts keep LF endings and are executable in git's index, so they
 // run on Linux and macOS clones (docs/research/go-toolchain.md, Git hooks).
 func TestHookScriptsAreExecutableWithLF(t *testing.T) {
-	scripts := []string{".claude/hooks/guard", ".githooks/pre-commit", ".githooks/pre-push"}
+	scripts := []string{
+		".claude/hooks/guard", ".githooks/pre-commit", ".githooks/pre-push", "scripts/wsl-test",
+	}
 	for _, name := range scripts {
 		data, err := os.ReadFile(repoFile(t, name))
 		if err != nil {
