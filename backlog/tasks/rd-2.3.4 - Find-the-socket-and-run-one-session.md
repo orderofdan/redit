@@ -1,11 +1,11 @@
 ---
 id: RD-2.3.4
 title: Find the socket and run one session
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-19T15:19:30Z'
-updated_date: '2026-12-19T16:58:36Z'
+updated_date: '2026-12-19T18:28:32Z'
 labels:
   - remote
 milestone: m-1
@@ -30,13 +30,13 @@ redit finds the forwarded socket and its key, runs the handshake with a deadline
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 Every acceptance criterion has an automated test, or the notes say why it cannot have one and record the manual check.
-- [ ] #2 go run ./internal/dev verify passes: modules, format, lint for every OS, builds for every target, tests with coverage, race detector, dead code and vulnerabilities.
-- [ ] #3 Every doc the change affects is updated in the same task: README, CLAUDE.md, .claude/rules, docs/DESIGN.md, decision records, command help and messages. The notes name what was updated, or say that nothing was affected.
-- [ ] #4 Everything redit prints is plain text a screen reader reads cleanly: a status word first, no tables, box drawing, emoji or redrawn lines, and the exact wording is pinned by tests.
-- [ ] #5 No file is written unless the user applied and the content differs. A cancelled or failed session leaves the file untouched and keeps the user's edited copy.
-- [ ] #6 Findings from the code reviewer are resolved.
-- [ ] #7 CHANGELOG.md is updated if the change is visible to users.
+- [x] #1 Every acceptance criterion has an automated test, or the notes say why it cannot have one and record the manual check.
+- [x] #2 go run ./internal/dev verify passes: modules, format, lint for every OS, builds for every target, tests with coverage, race detector, dead code and vulnerabilities.
+- [x] #3 Every doc the change affects is updated in the same task: README, CLAUDE.md, .claude/rules, docs/DESIGN.md, decision records, command help and messages. The notes name what was updated, or say that nothing was affected.
+- [x] #4 Everything redit prints is plain text a screen reader reads cleanly: a status word first, no tables, box drawing, emoji or redrawn lines, and the exact wording is pinned by tests.
+- [x] #5 No file is written unless the user applied and the content differs. A cancelled or failed session leaves the file untouched and keeps the user's edited copy.
+- [x] #6 Findings from the code reviewer are resolved.
+- [x] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -68,4 +68,12 @@ Review fixes done, as planned above. (1) Edit turns the first signal into a canc
 Review 2 (1 blocker, 4 bugs, 7 should-fix, 5 nice-to-have), plan: (A) tests through Edit for the order in Connect: a live socket without a key gives KeyMissing, a live socket with a 0644 key gives KeyNotPrivate, a socket file with nothing listening gives HelperUnreachable, a wrong-key helper next to a silent socket gives the wrong-key line; a Unix readKey case for 0644. (B) when the user database has no entry, fall back to HOME only if it is a folder the running user owns, else a pinned line. (C) check for a signal right after a fetch, before deciding, so a signal always cancels with exit 1. (D) a failed or timed-out open gets lines without the edited-copy sentence. (E) no more cutting at the first full stop: problem lines are built from what happened and the next step, and after the edit the copy sentence goes between them. (F) a signal during the handshake ends it at once, and Edit prints Cancelled when the context ended during Connect. (G) exchange waits for its AfterFunc to finish before finish sets its deadline. (H) a read-only file system gets its own line, and FileProblem's fallback names the file. (I) one connectionLost check for isSilent and SessionProblem. (J) one listenOnce test helper. (K) one wording for a closed connection and one constant for looking at redit-local. (L) a key owned by someone else gets its own line ending in setup again. Nice: a timeout on waiting for the fetch in a test, the newEditTest comment, proto.Printable for the path and the host, and permission helpers in perm_unix.go and perm_other.go.
 
 Review 2 fixes done, as planned above. (A) tests through Edit: a live socket without a key gives KeyMissing, a key others can read gives KeyNotPrivate, a stale socket file without a key gives HelperUnreachable, a wrong-key helper next to a closing socket gives the wrong-key line; readKey refuses a 0644 key. (B) homeOf falls back to HOME only when the user database has no entry and HOME is a real folder the user owns, else NoHome, a pinned line; tested with a fake lookup. (C) the session checks for a signal right after each fetch, before deciding; tested on the first fetch and on the second, after the question. (D) OpenProblem gives a failed or timed-out open its line without the edited-copy sentence (OpenTimedOut, or the helper's reason); tested with a helper that refuses the open. (E) every problem line is built from what happened, extra sentences and the next step (problem()), and after the edit CopyStays goes before the next step; CopyKept is gone. (F) a signal ends a handshake at once (context.AfterFunc in dial), and Edit prints Cancelled when the context ended during Connect; tested with a silent socket and SIGHUP, which ends well within the handshake's deadline. (G) exchange waits for its AfterFunc to run before returning. (H) EROFS gets ReadOnly, and Problem's fallback names the file. (I) connectionLost is shared by isSilent and SessionProblem. (J) listenOnce is the one test listener. (K) one wording, 'redit-local closed the connection', and lookAtHelper as the shared next step. (L) a key owned by another user gets KeyNotYours, ending in setup again. Nice: waitForFetch has a timeout; the newEditTest comment is right; proto.Printable cleans the display path and the host; permission helpers moved to perm_unix.go and perm_other.go; Problem was split into explain and explainProto to stay within 40 lines. All Linux tests pass three times in WSL; verify --fast passes; the full verify fails only at dead code for SafeName and HandshakeHelper, which RD-2.4 uses. Committed locally; pushed and closed with RD-2.4.
+
+Pushed with RD-2.4: the full verify passes now that the helper uses SafeName and HandshakeHelper. RD-2.4.4 added redit's own lines for not-opened and not-read, and redit asks again after not-read. Item 7: the changelog entry for redit came with RD-2.4.4.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+redit finds the helper's socket with its key, runs the handshake, sends the file, asks in the SSH terminal, fetches the edited copy and writes it in place when applied and changed; every other end leaves the file untouched and exits 1.
+<!-- SECTION:FINAL_SUMMARY:END -->

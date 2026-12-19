@@ -25,6 +25,18 @@ func TestRedit(t *testing.T) {
 			"Opened nginx.conf in Notepad++. Press Enter to apply, or C to cancel.",
 		},
 		{
+			"not opened",
+			NotOpened("nginx.conf"),
+			"Problem: redit-local could not open nginx.conf in your editor. Look at redit-local on your computer " +
+				"for why, then run redit again.",
+		},
+		{
+			"copy not read",
+			CopyNotRead("nginx.conf"),
+			"Problem: redit-local could not read your edited copy of nginx.conf. Look at redit-local on your " +
+				"computer for why, then press Enter to apply again, or C to cancel.",
+		},
+		{
 			"opened several", Opened([]string{"a", "b", "c"}, "Notepad"),
 			"Opened a, b and c in Notepad. Press Enter to apply, or C to cancel.",
 		},
@@ -296,7 +308,15 @@ func checkLines(t *testing.T, tests []lineTest) {
 // status word first, control characters, or symbols drawn as tables.
 func checkSpoken(t *testing.T, line string) {
 	t.Helper()
-	words := []string{"Opened ", "Saved ", "Unchanged: ", "Cancelled: ", "Problem: "}
+	words := []string{
+		"Ready: ",
+		"Opened ",
+		"Saved ",
+		"Unchanged: ",
+		"Cancelled: ",
+		"Kept: ",
+		"Problem: ",
+	}
 	if !hasAnyPrefix(line, words) {
 		t.Errorf("%q does not start with a status word", line)
 	}

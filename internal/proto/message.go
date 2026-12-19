@@ -52,10 +52,14 @@ const (
 // letters and hyphens, so it is safe to print even before the handshake.
 type Code string
 
-// The error codes the handshake uses. Other codes may come with later messages.
+// The error codes. The handshake uses wrong-key and version; during a
+// session the helper reports not-opened when it could not make its copies or
+// start the editor, and not-read when it could not read an edited copy.
 const (
-	CodeWrongKey Code = "wrong-key"
-	CodeVersion  Code = "version"
+	CodeWrongKey  Code = "wrong-key"
+	CodeVersion   Code = "version"
+	CodeNotOpened Code = "not-opened"
+	CodeNotRead   Code = "not-read"
 )
 
 // ChallengeSize is the size of each side's random challenge, and proofSize the

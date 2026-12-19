@@ -1,14 +1,11 @@
 package remote
 
 import (
-	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"os/user"
 	"path/filepath"
 	"strconv"
-	"strings"
 
 	"github.com/orderofdan/redit/internal/proto"
 )
@@ -101,12 +98,9 @@ func readKey(file string) ([]byte, error) {
 	if err != nil {
 		return nil, &KeyError{File: file, Err: err}
 	}
-	key, err := hex.DecodeString(strings.TrimSpace(string(text)))
-	if err != nil || len(key) != proto.KeySize {
-		return nil, &KeyError{
-			File: file,
-			Err:  fmt.Errorf("it does not hold %d hexadecimal digits", 2*proto.KeySize),
-		}
+	key, err := proto.ParseKey(text)
+	if err != nil {
+		return nil, &KeyError{File: file, Err: err}
 	}
 	return key, nil
 }

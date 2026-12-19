@@ -58,6 +58,9 @@ func OpenProblem(name string, err error) string {
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return output.OpenTimedOut(name)
 	}
+	if proto.Reported(err, proto.CodeNotOpened) {
+		return output.NotOpened(name)
+	}
 	return output.Problem(name, err)
 }
 

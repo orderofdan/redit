@@ -3,15 +3,30 @@ package proto
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 )
 
 // KeySize is the size of the key redit-local setup creates and copies to the
 // server.
 const KeySize = 32
+
+// ErrKeyFormat is a key file that does not hold a key as setup writes it.
+var ErrKeyFormat = fmt.Errorf("it does not hold %d hexadecimal digits", 2*KeySize)
+
+// ParseKey reads a key as redit-local setup writes it on both sides: 64
+// hexadecimal digits, with any spaces or line break around them.
+func ParseKey(text []byte) ([]byte, error) {
+	key, err := hex.DecodeString(strings.TrimSpace(string(text)))
+	if err != nil || len(key) != KeySize {
+		return nil, ErrKeyFormat
+	}
+	return key, nil
+}
 
 // ErrWrongKey is a handshake where the other side did not prove it holds this
 // side's key: redit and redit-local hold different keys, or another program
@@ -41,6 +56,12 @@ func (e *RemoteError) Error() string {
 		return fmt.Sprintf("the other side reported %s", e.Code)
 	}
 	return fmt.Sprintf("the other side reported %s: %s", e.Code, e.Text)
+}
+
+// Reported says whether err is the other side reporting the code.
+func Reported(err error, code Code) bool {
+	remote, ok := errors.AsType[*RemoteError](err)
+	return ok && remote.Code == code
 }
 
 // The labels that keep the two proofs apart, so neither side's proof can be

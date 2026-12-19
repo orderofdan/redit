@@ -75,7 +75,10 @@ func problem(what, next string, extra ...string) string {
 }
 
 // lookAtHelper is the next step when redit-local failed or went away.
-const lookAtHelper = "Look at redit-local on your computer for why, then run redit again."
+const lookAtHelper = lookWhy + ", then run redit again."
+
+// lookWhy sends the user to the helper's window, which says why.
+const lookWhy = "Look at redit-local on your computer for why"
 
 // setupAgain is the next step when the keys on the two sides do not match.
 const setupAgain = "Run redit-local setup for this server again on your computer."
@@ -233,6 +236,21 @@ func HelperUnreachable() string {
 	)
 }
 
+// NotOpened says the helper could not open the file in the editor; it says
+// why on its own side.
+func NotOpened(name string) string {
+	return problem("redit-local could not open "+name+" in your editor", lookAtHelper)
+}
+
+// CopyNotRead says the helper could not read the edited copy, and how to go
+// on: it says why on its own side.
+func CopyNotRead(name string) string {
+	return problem(
+		"redit-local could not read your edited copy of "+name,
+		lookWhy+", then press Enter to apply again, or C to cancel.",
+	)
+}
+
 // EditedNotText says the edited copy came back as something redit will not
 // write, and how to go on.
 func EditedNotText(name string, err error) string {
@@ -313,10 +331,16 @@ func versionText(e *proto.VersionError) string {
 }
 
 func older(e *proto.VersionError) string {
-	if e.Theirs > e.Ours {
-		return "redit on this server"
+	return olderOf(e.Ours, e.Theirs, "redit on this server", "redit-local on your computer")
+}
+
+// olderOf names the side with the older protocol version: this side, ours,
+// or the other.
+func olderOf(ours, theirs int, this, other string) string {
+	if theirs > ours {
+		return this
 	}
-	return "redit-local on your computer"
+	return other
 }
 
 func remoteText(e *proto.RemoteError) string {

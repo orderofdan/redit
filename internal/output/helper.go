@@ -1,0 +1,229 @@
+package output
+
+import (
+	"errors"
+
+	"github.com/orderofdan/redit/internal/core"
+	"github.com/orderofdan/redit/internal/proto"
+)
+
+// The lines redit-local run prints while it serves redit's sessions.
+
+// The next steps several of the helper's problems share.
+const (
+	startAgain    = "Start redit-local run again, and if it fails the same way, report it."
+	setupEachTime = "run redit-local setup again for each server."
+)
+
+// HelperReady says the helper is listening, and how to stop it.
+func HelperReady(port int) string {
+	return "Ready: redit-local is waiting for redit on port " + itoa(port) +
+		". Leave it running while you edit, and press Ctrl+C to stop it."
+}
+
+// HelperOpened says which files from which server opened in which editor.
+func HelperOpened(names []string, host, editor string) string {
+	return "Opened " + list(names) + server("from", host) + " in " + editor + "."
+}
+
+// HelperFinished says a session ended with the files saved or unchanged, and
+// its copies are removed.
+func HelperFinished(names []string, host string, saved bool) string {
+	if saved {
+		return "Saved " + list(names) + server("on", host) + "."
+	}
+	return "Unchanged: " + list(names) + server("on", host) + "."
+}
+
+// KeptBecause is why a session's edited copies are kept.
+type KeptBecause int
+
+// The reasons a session's copies are kept.
+const (
+	KeptConnectionEnded KeptBecause = iota
+	KeptCancelled
+	KeptFailed
+	KeptStopped
+)
+
+func (why KeptBecause) text() string {
+	switch why {
+	case KeptCancelled:
+		return "the edit was cancelled"
+	case KeptFailed:
+		return "the edit failed"
+	case KeptStopped:
+		return "redit-local was stopped"
+	default:
+		return "the connection to redit ended"
+	}
+}
+
+// HelperKept says where each edited copy stays, by its full path, and why.
+func HelperKept(names, files []string, why KeptBecause) string {
+	places := make([]string, len(names))
+	for i, name := range names {
+		places[i] = name + " at " + files[i]
+	}
+	pronoun := "It is"
+	if len(names) > 1 {
+		pronoun = "They are"
+	}
+	return "Kept: " + list(
+		places,
+	) + ", because " + why.text() + ". " + pronoun + " removed after 14 days."
+}
+
+// HelperNotRemoved says the copies of a finished session could not be removed.
+func HelperNotRemoved(names []string, dir string, err error) string {
+	return problem(
+		"redit-local could not remove the copy of "+list(names)+" in "+dir+": "+reason(err),
+		"Close it in your editor; redit-local removes it after 14 days.",
+	)
+}
+
+// HelperNotOpened says the helper could not make its copies of the files.
+func HelperNotOpened(names []string, root string, err error) string {
+	return problem(
+		"redit-local could not make its copy of "+list(names)+" in "+root+": "+reason(err),
+		"Check that you can write to that folder, then run redit again.",
+	)
+}
+
+// HelperNotRead says the helper could not read an edited copy to send it,
+// and how to go on: redit asks again.
+func HelperNotRead(name, file string, err error) string {
+	if errors.Is(err, core.ErrTooLarge) {
+		return "Problem: your edited copy of " + name + " at " + file + " " + core.ErrTooLarge.Error() +
+			". Make it smaller in your editor, then press Enter in the SSH terminal again."
+	}
+	return problem(
+		"redit-local could not read your edited copy of "+name+" at "+file+": "+reason(err),
+		"Check that your editor saved it, then press Enter in the SSH terminal again.",
+	)
+}
+
+// HelperWrongKey says a connection did not prove it holds this computer's key.
+func HelperWrongKey() string {
+	return problem(
+		"a program connected to redit-local without this computer's key, and was refused",
+		"If it was redit on one of your servers, run redit-local setup for that server again.",
+	)
+}
+
+// HelperVersion says redit and redit-local speak different protocol versions,
+// from the helper's side.
+func HelperVersion(e *proto.VersionError) string {
+	return problem(
+		"redit on a server speaks protocol version "+itoa(
+			e.Theirs,
+		)+" and redit-local version "+itoa(
+			e.Ours,
+		),
+		"Update "+olderOf(
+			e.Ours,
+			e.Theirs,
+			"redit-local on this computer",
+			"redit on that server",
+		)+".",
+	)
+}
+
+// PortInUse says another program holds the helper's port.
+func PortInUse(port int, settingsFile string) string {
+	return problem(
+		"another program is using port "+itoa(port)+", perhaps another redit-local run",
+		"Stop that program, or set port in "+settingsFile+" to another port and "+setupEachTime,
+	)
+}
+
+// PortReserved says Windows keeps the helper's port for Hyper-V or WSL.
+func PortReserved(port int, settingsFile string) string {
+	return problem(
+		"Windows reserves port "+itoa(
+			port,
+		)+", usually for Hyper-V or WSL, so redit-local cannot use it",
+		"Run netsh interface ipv4 show excludedportrange protocol=tcp to see the reserved ranges, then set port "+
+			"in "+settingsFile+" to a port outside them and "+setupEachTime,
+	)
+}
+
+// PortPrivileged says the system keeps ports below 1024 for administrators.
+func PortPrivileged(port int, settingsFile string) string {
+	return problem(
+		"port "+itoa(
+			port,
+		)+" needs administrator rights on this computer, so redit-local cannot use it",
+		"Set port in "+settingsFile+" to a port from 1024 up, then "+setupEachTime,
+	)
+}
+
+// AcceptFailed says the helper stopped taking connections.
+func AcceptFailed(err error) string {
+	return problem(
+		"redit-local stopped taking connections: "+reason(err),
+		startAgain,
+	)
+}
+
+// ListenFailed says the helper could not listen on its port for another reason.
+func ListenFailed(port int, err error) string {
+	return problem(
+		"redit-local could not listen on port "+itoa(port)+": "+reason(err),
+		startAgain,
+	)
+}
+
+// LocalKeyMissing says this computer has no key yet.
+func LocalKeyMissing(file string) string {
+	return problem(
+		"redit-local has no key at "+file,
+		"Run redit-local setup for a server first; it makes the key.",
+	)
+}
+
+// LocalKeyNotValid says this computer's key file cannot be used.
+func LocalKeyNotValid(file string, err error) string {
+	return problem(
+		"redit-local cannot use its key at "+file+": "+reason(err),
+		"Run redit-local setup for your servers again; it makes a new key.",
+	)
+}
+
+// OldNotRemoved says old session folders could not all be removed. The helper
+// goes on.
+func OldNotRemoved(root string, err error) string {
+	return problem(
+		"redit-local could not remove some old copies in "+root+": "+reason(err),
+		"Close them in your editor; redit-local tries again when it next starts.",
+	)
+}
+
+// NoPlace says the helper cannot find the folders it keeps its files in.
+func NoPlace(err error) string {
+	return problem(
+		"redit-local cannot find the folders for its settings and copies: "+reason(err),
+		"Check that your user has a home folder, then start redit-local run again.",
+	)
+}
+
+// LocalUsage says what redit-local was given that it does not know.
+func LocalUsage(args []string) string {
+	what := "redit-local needs a command"
+	if len(args) > 0 {
+		what = "redit-local does not know the command " + quoteName(args[0])
+	}
+	return problem(
+		what,
+		"Run redit-local run, which waits for redit and opens files in your editor.",
+	)
+}
+
+// server names the server a session's files are from or on, when it gave its
+// name.
+func server(preposition, host string) string {
+	if host == "" {
+		return ""
+	}
+	return " " + preposition + " " + host
+}
