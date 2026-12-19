@@ -1,0 +1,115 @@
+package remote
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"syscall"
+	"time"
+
+	"golang.org/x/term"
+
+	"github.com/orderofdan/redit/internal/core"
+)
+
+// Ask waits on the terminal for the user's answer (core.AnswerOf): Enter
+// applies, and C, Escape or Ctrl+C cancel. First it discards keys typed before
+// it asked, so a second Enter typed after the command does not answer. The
+// terminal is in raw mode while it waits, so Ctrl+C arrives as a key rather
+// than as a signal that would also stop git, visudo or sudoedit. A value on
+// stop, a signal such as SIGHUP when the SSH connection drops, and the end of
+// the terminal's input cancel.
+//
+// Keys are read in chunks rather than one byte at a time, because only a chunk
+// tells Escape from an arrow, which starts with the same byte. The reading
+// stops at the answer, and Ask always stops its reader before it restores the
+// terminal's mode and returns, so no later key, meant for git, crontab or a
+// second question, is taken.
+func Ask(tty *os.File, stop <-chan os.Signal) (core.Answer, error) {
+	var state *term.State
+	err := withFD(tty, func(fd int) error {
+		discardInput(fd)
+		var err error
+		state, err = term.MakeRaw(fd)
+		return err //nolint:wrapcheck // wrapped below, with what was being done.
+	})
+	if err != nil {
+		return core.Cancel, fmt.Errorf("put the terminal in raw mode: %w", err)
+	}
+	answer, err := wait(tty, stop)
+	restoreErr := withFD(tty, func(fd int) error { return term.Restore(fd, state) })
+	// A terminal that is gone has no mode left to restore.
+	if restoreErr != nil && !inputEnded(restoreErr) {
+		err = errors.Join(err, fmt.Errorf("restore the terminal: %w", restoreErr))
+	}
+	return answer, err
+}
+
+// withFD runs f with the terminal's file descriptor. It does not use Fd,
+// which would put the file in blocking mode, where read deadlines no longer
+// stop a read.
+func withFD(tty *os.File, f func(fd int) error) error {
+	conn, err := tty.SyscallConn()
+	if err != nil {
+		return fmt.Errorf("reach the terminal: %w", err)
+	}
+	var ferr error
+	if err := conn.Control(
+		func(fd uintptr) { ferr = f(int(fd)) },
+	); err != nil {
+		return fmt.Errorf("reach the terminal: %w", err)
+	}
+	return ferr
+}
+
+// asked is what the reader found: an answer, or the end of input.
+type asked struct {
+	answer core.Answer
+	err    error
+}
+
+// wait reads until an answer, the end of input, or a value on stop. On stop,
+// it ends the read with a deadline and waits for the reader to finish.
+func wait(tty *os.File, stop <-chan os.Signal) (core.Answer, error) {
+	done := make(chan asked, 1)
+	go read(tty, done)
+	select {
+	case r := <-done:
+		return r.answer, r.err
+	case <-stop:
+		if tty.SetReadDeadline(time.Now()) == nil {
+			<-done
+			_ = tty.SetReadDeadline(time.Time{}) // the reader has stopped; this only clears it
+		}
+		return core.Cancel, nil
+	}
+}
+
+// read reads chunks until one answers or the input ends, and reports it once.
+func read(tty *os.File, done chan<- asked) {
+	buf := make([]byte, 64)
+	for {
+		n, err := tty.Read(buf)
+		if answer := core.AnswerOf(buf[:n]); answer != core.NoAnswer {
+			done <- asked{answer: answer}
+			return
+		}
+		if err != nil {
+			if inputEnded(err) || errors.Is(err, os.ErrDeadlineExceeded) {
+				err = nil
+			} else {
+				err = fmt.Errorf("read the terminal: %w", err)
+			}
+			done <- asked{answer: core.Cancel, err: err}
+			return
+		}
+	}
+}
+
+// inputEnded says whether a read error means the terminal's input ended: the
+// end of the file, a closed file, or EIO, which a terminal whose connection
+// dropped returns.
+func inputEnded(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, os.ErrClosed) || errors.Is(err, syscall.EIO)
+}

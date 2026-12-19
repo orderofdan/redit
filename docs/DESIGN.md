@@ -47,7 +47,7 @@ Decision 0004 holds the reasons; `docs/research/editor-callers.md` holds the evi
 
 ## The prompt in the SSH terminal
 
-The prompt is read from `/dev/tty` in raw mode, so Ctrl+C arrives as a key instead of a signal that would also kill git, visudo or sudoedit. Enter applies; C, Escape or Ctrl+C cancels. Output goes to `/dev/tty` and errors to stderr, never to stdout. The terminal's mode is restored before redit exits, because crontab and visudo ask their own questions right after.
+The prompt is read from `/dev/tty` in raw mode, so Ctrl+C arrives as a key instead of a signal that would also kill git, visudo or sudoedit. Enter, also on the number pad, applies; C, Escape or Ctrl+C cancels; other keys, such as arrows, are ignored. Keys are read in chunks, as the terminal delivers them, because only a chunk tells Escape from an arrow, which starts with the same byte; a chunk of several keys is a paste or keys typed ahead, and decides nothing, so a pasted line cannot apply or cancel by chance. Keys typed before the question are discarded, so a second Enter typed after the command does not answer it, and reading stops at the answer, so the next key goes to the program that reads the terminal next. A signal such as SIGHUP, or the end of the terminal's input when the connection drops, cancels too. Output goes to `/dev/tty` and errors to stderr, never to stdout. The terminal's mode is restored before redit exits, because crontab and visudo ask their own questions right after.
 
 When a program such as sudoedit passes a temporary file, redit tells you the real file where it can work it out, for example "Opened sshd_config (sudoedit of /etc/ssh/sshd_config)".
 

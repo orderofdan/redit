@@ -274,3 +274,7 @@ Effect of "file untouched, exit 1" on each caller: git aborts the commit or reba
 ## Update 2026-12-19, systemctl and several files
 
 systemd 255 passes `+LINE` only when it edits a single file: `run_editor` in `src/shared/edit-util.c` adds it under `if (context->n_files == 1 && context->files[0].line > 1)`, with the comment "If editing a single file only, use the +LINE syntax to put cursor on the right line" ([edit-util.c at v255](https://github.com/systemd/systemd/blob/v255/src/shared/edit-util.c)). `systemctl edit a b` therefore passes the two temporary files and no line. Read in the source, not run.
+
+## Update 2026-12-19, reading the prompt's keys
+
+The advice above to read one byte at a time, so that redit does not swallow the answer a user types to a caller's next question, is met another way (RD-2.3.3). redit reads the keys in chunks, as the terminal delivers them, because only a chunk tells Escape from an arrow key. It stops reading at the answer, discards keys typed before it asked, and drops anything after the answer in the same chunk, which a person typing does not produce; a test shows that a line typed after the answer reaches the next reader of the terminal.
