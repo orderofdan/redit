@@ -26,3 +26,7 @@ Renaming a new file over the old one was rejected: sudoedit refuses a temporary 
 - Good: works with every caller studied, and needs no privileges of its own.
 - Good: no file is touched unless the user applied a real change.
 - Bad: an in-place write is not atomic; the private copy of the original covers an interrupted write.
+
+## Update 2026-12-19, a write that fails partway
+
+"Cancel and failures leave the file untouched" now covers a write that fails after the file was truncated (RD-2.3.2). redit then writes the original content back through the same open file and restores the file's modification time, so callers that compare size and time, such as sudoedit, visudo and BusyBox crontab, see the file as unchanged and install nothing broken. Keeping the private copy and printing a command to restore it, the first plan, did not protect those callers: they install the temporary file as soon as redit exits, whatever its exit status, and sudoedit deletes that file, so the command would name a file that is gone. The copy is still kept, and is named only when the content cannot be put back. redit also reads the content it keeps through the same open file, rather than using what it read when the session began, and refuses files that are not regular.

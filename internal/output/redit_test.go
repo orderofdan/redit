@@ -102,6 +102,26 @@ func TestRedit(t *testing.T) {
 				"Your edited copy stays on your computer.",
 		},
 		{
+			"write undone",
+			WriteUndone("/etc/hosts", diskFull),
+			"Problem: writing /etc/hosts failed (no space left on device), " +
+				"so redit put the original back, and /etc/hosts is unchanged. Your edited copy stays on your computer; " +
+				"try again once the cause is fixed.",
+		},
+		{
+			"not regular",
+			NotRegular("/dev/sda"),
+			"Problem: /dev/sda is a device, a pipe or another special file. " +
+				"redit edits regular files only.",
+		},
+		{
+			"copy failed",
+			CopyFailed("/etc/hosts", "/root/.redit/copies", diskFull),
+			"Problem: redit could not keep a copy " +
+				"of /etc/hosts in /root/.redit/copies (no space left on device), so it did not change /etc/hosts. Your edited " +
+				"copy stays on your computer; make room there, or fix that folder, then run redit again.",
+		},
+		{
 			"helper unreachable",
 			HelperUnreachable(),
 			"Problem: redit-local did not answer. Run redit-local run on your " +
