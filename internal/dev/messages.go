@@ -14,7 +14,9 @@ import (
 // so they start in lower case, as Go errors do.
 
 const msgUsage = "Problem: unknown command or option. " +
-	"Use go run ./internal/dev verify, verify --fast, setup, or wsl."
+	"Use go run ./internal/dev verify, verify --fast, setup, dist, or wsl."
+
+const msgDistDone = "OK: the dist folder holds redit-local, with redit for Linux on x86_64 and aarch64 inside it."
 
 const msgNoWSL = "Problem: the wsl command runs the tests in WSL, which only Windows has. " +
 	"On Linux, run go test -race ./... directly."

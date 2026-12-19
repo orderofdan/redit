@@ -116,3 +116,27 @@ func utf16Len(s string) int {
 	}
 	return n
 }
+
+// LinuxArchitectures are the Linux processors redit is built for, by Go's
+// names (decision 0009).
+var LinuxArchitectures = []string{"amd64", "arm64"}
+
+// ReditProgram is the name of redit built for a Linux processor, by Go's name,
+// as dist writes it and redit-local embeds it.
+func ReditProgram(arch string) string {
+	return "redit-linux-" + arch
+}
+
+// LinuxArch gives Go's name for a Linux processor as uname -m names it, for
+// the processors redit is built for, and whether it is one of them. Only
+// Linux's names count: a BSD's amd64 or macOS's arm64 is not Linux.
+func LinuxArch(machine string) (string, bool) {
+	switch machine {
+	case "x86_64":
+		return "amd64", true
+	case "aarch64":
+		return "arm64", true
+	default:
+		return "", false
+	}
+}
