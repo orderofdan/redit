@@ -76,3 +76,4 @@ If unsure about OpenSSH, sudo, a program that calls an editor, an editor's comma
 - An untracked file that is not git-ignored marks builds `+dirty` and changes the stamped version; keep build output in git-ignored folders.
 - Hook and script files must keep LF endings (`.gitattributes`) and be committed executable: `git update-index --chmod=+x FILE`.
 - Released sshd versions leave forwarded socket files behind; a test that reconnects with the same socket path fails unless its sshd config sets `StreamLocalBindUnlink yes`.
+- Git on this PC has `core.autocrlf` set to true, and Python's text writes on Windows produce CRLF. `.gitattributes` keeps commits LF either way; when a script writes files, write LF (in Python, `newline=""` or `write_bytes`) so `git status` does not show files as changed after a commit.
