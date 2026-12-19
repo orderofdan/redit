@@ -41,7 +41,9 @@ Decision 0004 holds the reasons; `docs/research/editor-callers.md` holds the evi
 - Cancel and every failure exit with status 1 and leave the file untouched. redit never exits with 126 or 127, because `sensible-editor` would then start nano, and avoids statuses above 127, because git re-raises SIGINT for 130.
 - A dropped SSH connection (SIGHUP), SIGTERM or SIGINT counts as cancel.
 - Files that contain a NUL byte, or are larger than 8 MiB, are refused with a plain explanation, because they are not text files a text editor should change.
-- When `redit` cannot write a file the user does not own, it says so and names the command to use instead, for example "Problem: no permission to write /etc/hosts. Use: sudoedit /etc/hosts".
+- A file that does not exist is refused, with the command that creates it, because creating a file means choosing its mode and owner. Creating files is a later step.
+- When `redit` cannot change a file the user does not own, it says so and names the command to use instead, for example "Problem: no permission to change /etc/hosts. Use: sudoedit /etc/hosts". A path that needs quoting in a command is quoted.
+- When a write fails after the file was truncated, redit says the file may be incomplete, keeps the original, and gives the command that puts it back.
 
 ## The prompt in the SSH terminal
 

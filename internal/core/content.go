@@ -16,11 +16,11 @@ import (
 var bom = []byte{0xEF, 0xBB, 0xBF}
 
 // ErrBinary is a file with a NUL byte, which is not text a text editor should
-// change.
-var ErrBinary = errors.New("it has a NUL byte, so it is not a text file")
+// change. Its text, like ErrTooLarge's, is said after the file's name.
+var ErrBinary = errors.New("has a NUL byte, so it is not a text file")
 
 // ErrTooLarge is a file larger than redit edits.
-var ErrTooLarge = errors.New("it is larger than " + proto.SizeText(proto.MaxFileSize))
+var ErrTooLarge = errors.New("is larger than " + proto.SizeText(proto.MaxFileSize))
 
 // Editable says whether a file's content is something redit edits, and why
 // not. Decide applies it to the edited copy as well, because an editor can save

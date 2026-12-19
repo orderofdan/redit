@@ -96,16 +96,16 @@ func TestEditable(t *testing.T) {
 			"largest",
 			make([]byte, proto.MaxFileSize),
 			ErrBinary,
-			"it has a NUL byte, so it is not a text file",
+			"has a NUL byte, so it is not a text file",
 		},
 		{"largest text", bytes.Repeat([]byte("a"), proto.MaxFileSize), nil, ""},
 		{
 			"too large",
 			bytes.Repeat([]byte("a"), proto.MaxFileSize+1),
 			ErrTooLarge,
-			"it is larger than 8 MiB",
+			"is larger than 8 MiB",
 		},
-		{"NUL byte", []byte("a\x00b"), ErrBinary, "it has a NUL byte, so it is not a text file"},
+		{"NUL byte", []byte("a\x00b"), ErrBinary, "has a NUL byte, so it is not a text file"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

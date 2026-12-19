@@ -1,0 +1,30 @@
+// Package output builds every line redit and redit-local print, and is the
+// only package that prints. Each line starts with a status word (Opened, Saved,
+// Unchanged, Cancelled, Problem), names the file first, says the same thing the
+// same way each time, and is written to be heard with a screen reader: no
+// tables, symbols or redrawn lines. A problem says what happened and what to
+// do next. Tests pin every line.
+package output
+
+import (
+	"fmt"
+	"io"
+	"strings"
+	"unicode"
+)
+
+// Say writes one line. Lines carry text from outside, such as file names and
+// errors, which may hold line breaks or escape sequences; each control
+// character becomes _, so a line stays one line and never redraws the screen.
+func Say(w io.Writer, line string) error {
+	line = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return '_'
+		}
+		return r
+	}, line)
+	if _, err := io.WriteString(w, line+"\n"); err != nil {
+		return fmt.Errorf("write to the terminal: %w", err)
+	}
+	return nil
+}

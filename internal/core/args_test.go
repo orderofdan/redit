@@ -92,8 +92,7 @@ func TestParseArgsRefuses(t *testing.T) {
 		{
 			"an option",
 			[]string{"--wait", "a"},
-			"redit takes only file names, and --wait is an option; " +
-				"put redit's options in its config file, or put -- before a file name that starts with -",
+			"--wait is an option, and redit takes only file names",
 		},
 		{"only empty arguments", []string{"", ""}, "no file was named"},
 	}
@@ -105,6 +104,10 @@ func TestParseArgsRefuses(t *testing.T) {
 				t.Errorf("ParseArgs(%q) error %v, want %q", tt.args, err, tt.want)
 			}
 		})
+	}
+	var option *OptionError
+	if _, err := ParseArgs([]string{"-x"}); !errors.As(err, &option) || option.Arg != "-x" {
+		t.Errorf("error %v, want an OptionError for -x", err)
 	}
 	if _, err := ParseArgs(nil); !errors.Is(err, ErrNoFiles) {
 		t.Errorf("error %v, want ErrNoFiles", err)
