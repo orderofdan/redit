@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // validMessages has one valid message of each type; the fuzz targets use them
@@ -40,6 +41,74 @@ func TestValidMessagesRoundTrip(t *testing.T) {
 		if again := mustEncode(t, got); !bytes.Equal(again, body) {
 			t.Errorf("%s changed in a round trip:\n%s\n%s", m.Type, body, again)
 		}
+	}
+}
+
+// A path as long as Linux's PATH_MAX passes; one byte more is refused in
+// TestBadMessagesAreRefused.
+func TestLongestPath(t *testing.T) {
+	t.Parallel()
+	path := "/" + strings.Repeat("a", MaxPathSize-1)
+	m := Message{Type: TypeOpen, Host: "web1", Files: []File{{Path: path}}}
+	if _, err := decode(mustEncode(t, m)); err != nil {
+		t.Errorf("a %d-byte path was refused: %v", len(path), err)
+	}
+}
+
+// Printable keeps what prints and replaces control characters with _; bytes
+// that are not UTF-8 become U+FFFD, which prints.
+func TestPrintable(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"/etc/hosts":      "/etc/hosts",
+		"a\nb\x1b[2J":     "a_b_[2J",
+		"caf\xe9":         "caf\ufffd",
+		"\u202eevil":      "_evil",
+		"/srv/ünïcode/日本": "/srv/ünïcode/日本",
+	} {
+		if got := Printable(in); got != want {
+			t.Errorf("Printable(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// DisplayPath keeps a path that fits, and of a longer one, such as a deep
+// working folder or one whose invalid bytes grew to three each, keeps the
+// last MaxPathSize bytes, starting at a character, so the name survives and
+// the message passes its checks.
+func TestDisplayPath(t *testing.T) {
+	t.Parallel()
+	deep := strings.Repeat("/folder", 1000) + "/nginx.conf"
+	tests := []struct {
+		name, path string
+	}{
+		{"short", "/etc/hosts"},
+		{"exactly the limit", "/" + strings.Repeat("a", MaxPathSize-1)},
+		{"a deep folder", deep},
+		{"invalid bytes", "/" + strings.Repeat("\xff", 1400) + "/nginx.conf"},
+		{"a cut inside a character", "/" + strings.Repeat("日", 2000) + "/nginx.conf"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := DisplayPath(tt.path)
+			printable := Printable(tt.path)
+			if len(got) > MaxPathSize || !utf8.ValidString(got) ||
+				!strings.HasSuffix(printable, got) {
+				t.Fatalf("DisplayPath gave %d bytes, valid UTF-8 %v, an end of the path %v",
+					len(got), utf8.ValidString(got), strings.HasSuffix(printable, got))
+			}
+			if len(printable) <= MaxPathSize && got != printable {
+				t.Errorf("a path that fits was changed to %q", got)
+			}
+			if len(printable) > MaxPathSize && len(got) < MaxPathSize-utf8.UTFMax {
+				t.Errorf("kept only %d bytes of a long path", len(got))
+			}
+			m := Message{Type: TypeOpen, Host: "web1", Files: []File{{Path: got}}}
+			if _, err := decode(mustEncode(t, m)); err != nil {
+				t.Errorf("the message was refused: %v", err)
+			}
+		})
 	}
 }
 
@@ -78,6 +147,14 @@ func TestBadMessagesAreRefused(t *testing.T) {
 			"file without path",
 			`{"type":"content","files":[{"path":"","content":""}]}`,
 			"a file without a path",
+		},
+		{
+			"path too long",
+			`{"type":"open","files":[{"path":"/` + strings.Repeat(
+				"a",
+				MaxPathSize,
+			) + `","content":""}]}`,
+			"the open message has a 4097-byte path; a path is at most 4096 bytes",
 		},
 		{
 			"file too large",

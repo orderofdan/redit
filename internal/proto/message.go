@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Version is the protocol version this build speaks. Both sides must speak the
@@ -72,6 +73,11 @@ const (
 // MaxTotalSize is the most file content one message holds: five files of the
 // largest size, which base64 keeps within MaxFrame.
 const MaxTotalSize = 5 * MaxFileSize
+
+// MaxPathSize is the longest path a file in a message may have: Linux's
+// PATH_MAX, the longest path one system call takes. A path can still be
+// longer, through a deep working folder, so redit sends DisplayPath.
+const MaxPathSize = 4096
 
 // A Message is one message of any type; each type uses only some fields.
 type Message struct {
@@ -253,6 +259,21 @@ func Printable(text string) string {
 	}, text)
 }
 
+// DisplayPath is a path as a message may carry it, for the other side to
+// show: printable, and at most MaxPathSize bytes. A longer path keeps its
+// end, where the file's name is, cut at the start of a character.
+func DisplayPath(path string) string {
+	path = Printable(path)
+	if len(path) <= MaxPathSize {
+		return path
+	}
+	cut := len(path) - MaxPathSize
+	for !utf8.RuneStart(path[cut]) {
+		cut++
+	}
+	return path[cut:]
+}
+
 func checkHandshake(m Message, proof bool) error {
 	if m.Version < 1 {
 		return fmt.Errorf("the %s message has no version", m.Type)
@@ -285,6 +306,12 @@ func checkFiles(m Message) error {
 	for _, f := range m.Files {
 		if f.Path == "" {
 			return fmt.Errorf("the %s message has a file without a path", m.Type)
+		}
+		// The size, not the path: a path this long is no name to read out.
+		// In bytes, not SizeText's KiB, as PATH_MAX is given.
+		if len(f.Path) > MaxPathSize {
+			return fmt.Errorf("the %s message has %s; a path is at most %d bytes",
+				m.Type, sized(len(f.Path), "path"), MaxPathSize)
 		}
 		if len(f.Content) > MaxFileSize {
 			return fmt.Errorf("%s is larger than %s", f.Path, SizeText(MaxFileSize))
