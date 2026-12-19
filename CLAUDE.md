@@ -10,7 +10,7 @@ Edit files on Linux servers in a text editor on your own computer. Inside an SSH
 - `go test ./internal/<pkg>/ -run <TestName>`: one test. `go test -fuzz <FuzzName> ./internal/proto/`: fuzz one target.
 - Commits are checked fast (format and lint of what is staged); a push runs the full verify on the pushed commit and takes a few minutes, so give it a long timeout.
 - CI: GitHub Actions runs verify on Linux, Windows and macOS for pushes to main and pull requests (`.github/workflows/verify.yml`), except when a push or pull request only changes Markdown, `docs/` or `backlog/`. `gh run list` and `gh run watch` show the result. The repo is public at github.com/orderofdan/redit.
-- Pushing needs the owner's go-ahead until they agree to pushes for this repo.
+- Pushes to main are allowed without asking (owner, 2026-12-19). The pre-push hook runs the full verify on what is pushed, and CI runs it again on GitHub.
 
 ## Workflow
 

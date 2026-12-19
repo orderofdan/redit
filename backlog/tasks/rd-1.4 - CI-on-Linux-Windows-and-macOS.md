@@ -1,11 +1,11 @@
 ---
 id: RD-1.4
 title: CI on Linux, Windows and macOS
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-19T01:54:47Z'
-updated_date: '2026-12-19T13:46:36Z'
+updated_date: '2026-12-19T13:48:24Z'
 labels:
   - ci
 milestone: m-0
@@ -23,17 +23,17 @@ A GitHub Actions workflow that runs verify on Linux, Windows and macOS, so the l
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The workflow runs go run ./internal/dev verify on ubuntu-latest, windows-latest and macos-latest.
-- [ ] #2 Commits that only touch docs or the backlog do not start it.
+- [x] #2 Commits that only touch docs or the backlog do not start it.
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 Every acceptance criterion has an automated test, or the notes say why it cannot have one and record the manual check.
-- [ ] #2 go run ./internal/dev verify passes: modules, format, lint for every OS, builds for every target, tests with coverage, race detector, dead code and vulnerabilities.
-- [ ] #3 Every doc the change affects is updated in the same task: README, CLAUDE.md, .claude/rules, docs/DESIGN.md, decision records, command help and messages. The notes name what was updated, or say that nothing was affected.
+- [x] #1 Every acceptance criterion has an automated test, or the notes say why it cannot have one and record the manual check.
+- [x] #2 go run ./internal/dev verify passes: modules, format, lint for every OS, builds for every target, tests with coverage, race detector, dead code and vulnerabilities.
+- [x] #3 Every doc the change affects is updated in the same task: README, CLAUDE.md, .claude/rules, docs/DESIGN.md, decision records, command help and messages. The notes name what was updated, or say that nothing was affected.
 - [ ] #4 Everything redit prints is plain text a screen reader reads cleanly: a status word first, no tables, box drawing, emoji or redrawn lines, and the exact wording is pinned by tests.
 - [ ] #5 No file is written unless the user applied and the content differs. A cancelled or failed session leaves the file untouched and keeps the user's edited copy.
-- [ ] #6 Findings from the code reviewer are resolved.
+- [x] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
 
@@ -58,4 +58,14 @@ The owner chose a GitHub repo for CI (orderofdan/redit). The first run on the pr
 Review by the code-reviewer agent: no blockers or bugs, 3 should-fix, 6 nice-to-have. Fixed: docs/DESIGN.md no longer lists GitHub hosting as undecided and says the repo is public while the license is still open; cancel-in-progress now applies to pull requests only, so every push to main gets a full result, with the reason corrected in the research note; the force-push observation is marked as seen once, cause unknown, unverified; the job has timeout-minutes 20; a new test checks that every action is pinned to a full commit with its version, and the workflow test is split so a failure names the property; CLAUDE.md says push or pull request, and lists the GitHub CLI 2.100.0 under Machines; the research note's Not tested section points to the update; the task description no longer waits for a repo decision. Skipped: one YAML anchor for the two paths-ignore lists, because the test already keeps both lists equal to each other and to isCode, and anchors in workflows were not researched. Drafts created: DRAFT-5 (keep the pinned actions current) and DRAFT-6 (pre-push skipping docs-only pushes, needs the owner's view). The license is a question for the owner.
 
 AC1: run 50494571509 on commit dfee1df passed on ubuntu-latest, windows-latest and macos-latest. AC2 is checked by the next commit, which changes only this task file.
+
+The owner agreed to pushes without asking (2026-12-19): .claude/settings.json moves git push from ask to allow, and CLAUDE.md and the finish-task skill say so.
+
+AC2: commit 0e87c29 changed only this task file and started no run, while the code commits e367537 and dfee1df each started one. Definition of Done item 4 does not apply: this task adds no message; the workflow prints verify's own lines. Item 5 does not apply: no user's file is involved. Item 7 does not apply: nothing a redit user sees changed.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A GitHub Actions workflow (.github/workflows/verify.yml) runs go run ./internal/dev verify on ubuntu-latest, windows-latest and macos-latest for pushes to main and pull requests, and skips commits that only change Markdown, docs/ or backlog/. Actions are pinned to commits, jobs stop after 20 minutes, and only pull request runs are cancelled by newer pushes. The repo is public at github.com/orderofdan/redit, where runs are free. To see results: gh run list and gh run watch. Still open for the owner: choosing a license now that the code is public.
+<!-- SECTION:FINAL_SUMMARY:END -->
