@@ -1,0 +1,24 @@
+# GitHub Actions for redit's CI
+
+Researched 2026-12-19 on the owner's Windows 11 PC, with gh logged in to the owner's account. Versions observed on that date: actions/checkout v7.0.1 (released 2026-07-20, commit 3d3c42e5aac5ba805825da76410c181273ba90b1), actions/setup-go v7.1.0 (released 2026-11-17, commit d8cbb8045d7f43706b9177cceb36c1f91a6644d5), runner images Ubuntu 26.04, macOS 26 arm64 and Windows Server 2025 (image 20261213). The repo is private (owner, 2026-12-19).
+
+## Answer
+
+- `ubuntu-latest` is Ubuntu 26.04 x64, `macos-latest` is macOS 26 on arm64, and `windows-latest` is Windows Server 2025 x64 with Visual Studio 2026 ([runner-images README](https://github.com/actions/runner-images)).
+- The race detector works on all three without extra steps. Ubuntu has gcc, macOS needs no C compiler (decision 0007), and the Windows image lists "gcc 15.2.0" and its install script runs `Add-MachinePathItem "C:\mingw64\bin"` ([Windows2025-VS2026 readme](https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-VS2026-Readme.md), [Install-Mingw64.ps1](https://github.com/actions/runner-images/blob/main/images/windows/scripts/build/Install-Mingw64.ps1)).
+- setup-go v7 reads `go-version-file: go.mod` and "Supports both `go` and `toolchain` directives in `go.mod`. If the `toolchain` directive is present, its version is used", so the runner gets go1.27.5 ([setup-go README at v7.1.0](https://github.com/actions/setup-go/tree/v7.1.0)). Its cache key comes from `go.mod` unless `cache-dependency-path` is set; it accepts several files and globs, so redit lists `go.mod` and `**/go.sum`: the root module has no `go.sum` until it has a dependency.
+- Line endings are not a problem on the Windows runner: `.gitattributes` sets `* text=auto eol=lf`, so the checkout has LF files and the formatting check sees what Linux sees.
+- `paths-ignore` skips a run only when every changed file matches: "When all the path names match patterns in `paths-ignore`, the workflow will not run", and "If any path names do not match patterns in `paths-ignore`, even if some path names match the patterns, the workflow will run" ([workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)). Skipped workflows leave required checks pending, which matters only if branch protection requires the check.
+- Cost. Private repos on GitHub Free get "$12 USD" of included compute a month, expressed as money rather than minutes. Per minute, 2-core Linux costs $0.006, 2-core Windows $0.010 and macOS $0.062 ([Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)). Public repos run standard runners free. With verify taking about 5 minutes on each system, one push costs about 31 cents on macOS, 5 cents on Windows and 3 cents on Linux, so the included amount covers about 30 pushes a month. This estimate is arithmetic, not measured; the first runs give real times.
+
+## Choices for the workflow
+
+- Pin each action to its full commit, with the version in a comment, so a moved tag cannot change what runs.
+- `permissions: contents: read`, since verify only reads the repo.
+- `concurrency` with `cancel-in-progress`, so a second push to the same branch stops the first run instead of paying for both.
+- `fail-fast: false`, so a failure on one system still shows the result on the others.
+
+## Not tested
+
+- The run times and the cost per push on each system, until the first runs.
+- Whether govulncheck reaches its database from every runner; it needs the network.
