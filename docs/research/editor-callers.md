@@ -270,3 +270,7 @@ Effect of "file untouched, exit 1" on each caller: git aborts the commit or reba
 - The effect of a carriage return or byte-order mark on crontab, sudoers and `fc`.
 - Whether early RHEL 9 releases with sudo 1.9.5p2 behave like current sudo for sudoedit.
 - Whether neomutt's `mutt_system` uses `sh -c` exactly as mutt does, and neomutt's default editor variables.
+
+## Update 2026-12-19, systemctl and several files
+
+systemd 255 passes `+LINE` only when it edits a single file: `run_editor` in `src/shared/edit-util.c` adds it under `if (context->n_files == 1 && context->files[0].line > 1)`, with the comment "If editing a single file only, use the +LINE syntax to put cursor on the right line" ([edit-util.c at v255](https://github.com/systemd/systemd/blob/v255/src/shared/edit-util.c)). `systemctl edit a b` therefore passes the two temporary files and no line. Read in the source, not run.

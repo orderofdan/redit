@@ -4,7 +4,7 @@ title: 'redit: one file with the terminal prompt'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:55:14Z'
-updated_date: '2026-12-19T14:29:46Z'
+updated_date: '2026-12-19T14:58:16Z'
 labels:
   - remote
 milestone: m-1
@@ -45,4 +45,6 @@ cmd/redit and internal/remote: find the socket, run the handshake, send one file
 
 <!-- SECTION:NOTES:BEGIN -->
 From the RD-2.1 review: internal/proto returns ErrWrongKey, *VersionError, ErrClosed, *RemoteError, *FrameSizeError and ErrBadMessage with plain lower-case reasons. The output package maps each to a line that starts with a status word, names the program at fault and says what to do next (for a wrong key: run redit-local setup for this server again, or check what listens on the helper's port). Set connection deadlines (docs/PROTOCOL.md, Timeouts). If the session messages' fields change, update docs/PROTOCOL.md in the same task.
+
+From the RD-2.2 review: core's reasons ('no file was named', 'it has a NUL byte, so it is not a text file', 'it is larger than 8 MiB', the option refusal) are lower-case reasons; the output package adds the status word, the file's name and the next step, for example 'Problem: nginx.conf has a NUL byte, so it is not a text file. redit edits text files only.' For an edited copy refused by core.Decide, the next step is to save it as UTF-8 and press Enter again; the helper keeps the copy.
 <!-- SECTION:NOTES:END -->

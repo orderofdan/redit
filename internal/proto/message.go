@@ -272,12 +272,12 @@ func checkFiles(m Message) error {
 			return fmt.Errorf("the %s message has a file without a path", m.Type)
 		}
 		if len(f.Content) > MaxFileSize {
-			return fmt.Errorf("%s is larger than %s", f.Path, sizeText(MaxFileSize))
+			return fmt.Errorf("%s is larger than %s", f.Path, SizeText(MaxFileSize))
 		}
 		total += len(f.Content)
 	}
 	if total > MaxTotalSize {
-		return fmt.Errorf("the files together are larger than %s", sizeText(MaxTotalSize))
+		return fmt.Errorf("the files together are larger than %s", SizeText(MaxTotalSize))
 	}
 	return nil
 }

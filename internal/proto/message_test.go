@@ -225,8 +225,8 @@ func TestFrames(t *testing.T) {
 func TestSizeText(t *testing.T) {
 	t.Parallel()
 	for n, want := range map[int64]string{MaxFrame: "64 MiB", 4096: "4 KiB", 4097: "4097 bytes", 0: "0 bytes"} {
-		if got := sizeText(n); got != want {
-			t.Errorf("sizeText(%d) = %q, want %q", n, got, want)
+		if got := SizeText(n); got != want {
+			t.Errorf("SizeText(%d) = %q, want %q", n, got, want)
 		}
 	}
 }

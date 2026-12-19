@@ -38,12 +38,13 @@ func (e *FrameSizeError) Error() string {
 	if e.Size == 0 {
 		return "a message is empty"
 	}
-	return "a message is larger than the limit of " + sizeText(e.Limit)
+	return "a message is larger than the limit of " + SizeText(e.Limit)
 }
 
-// sizeText says a size the way it reads best aloud: "64 MiB", "4 KiB" or
-// "4097 bytes".
-func sizeText[N int | int64](n N) string {
+// SizeText says a size the way it reads best aloud: "64 MiB", "4 KiB" or
+// "4097 bytes". The other packages use it too, so a size is always said the
+// same way.
+func SizeText[N int | int64](n N) string {
 	switch {
 	case n > 0 && n%(1<<20) == 0:
 		return fmt.Sprintf("%d MiB", n>>20)
