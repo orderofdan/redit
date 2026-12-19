@@ -1,0 +1,11 @@
+#!/bin/sh
+# Runs the Backlog.md version pinned in tools/backlog, installing it there on first use.
+# Everything it installs stays inside this repo (tools/backlog/node_modules and .tools/npm-cache),
+# so deleting those folders removes it.
+REPO="$(cd "$(dirname "$0")/.." && pwd)" || exit 1
+BIN="$REPO/tools/backlog/node_modules/.bin/backlog"
+if [ ! -x "$BIN" ]; then
+	echo "backlog: installing the pinned Backlog.md into tools/backlog" >&2
+	npm ci --prefix "$REPO/tools/backlog" --cache "$REPO/.tools/npm-cache" --no-audit --no-fund >&2 || exit 1
+fi
+cd "$REPO" && exec "$BIN" "$@"

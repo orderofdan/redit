@@ -1,0 +1,78 @@
+# redit
+
+Edit files on Linux servers in a text editor on your own computer. Inside an SSH session, `redit FILE` (or any program that runs redit as `EDITOR`, such as git, crontab or sudoedit) opens the file in the owner's local editor; pressing Enter in the SSH terminal writes the changes back, and cancelling leaves the file untouched. The owner is blind and uses NVDA on Windows, VoiceOver on macOS and LINDA on Linux (the owner's port of NVDA to the Linux desktop); redit exists because nano is hard with a screen reader. Two Go programs: `redit` on the server, `redit-local` on the owner's computer (decision 0001). Design: `docs/DESIGN.md`. Status: the design was approved on 2026-12-18; M0 (foundation) is in progress.
+
+## Commands
+
+- `scripts/backlog task list --plain` and `scripts/backlog task <id> --plain`: the work. The script runs the Backlog.md version pinned in `tools/backlog` and installs it there on first use; never install Backlog.md globally.
+- `go run ./internal/dev verify`: modules, format, lint for every OS, builds for every target, tests with coverage, race detector, dead code, vulnerabilities; the last line is the verdict. Must pass before a task is done. `--fast` skips the race detector, dead code and vulnerabilities. (From RD-1.2.)
+- `go run ./internal/dev setup`: enables the git hooks (`core.hooksPath`) and builds the pinned tools into `.tools/bin`. Run once per clone. (From RD-1.3.)
+- `go test ./internal/<pkg>/ -run <TestName>`: one test. `go test -fuzz <FuzzName> ./internal/proto/`: fuzz one target.
+- Commits are checked fast (format and lint of what is staged); a push runs the full verify on the pushed commit and takes a few minutes, so give it a long timeout.
+- Pushing needs the owner's go-ahead until they agree to pushes for this repo.
+
+## Workflow
+
+- Work is tracked in Backlog.md. Use the CLI with `--plain`; never change files in `backlog/` directly except `backlog/config.yml` (the guard blocks the rest from RD-1.3).
+  - Start: `scripts/backlog task edit <id> -s "In Progress" -a @claude --plan "<steps>"`.
+  - Large tasks: break them into subtasks before coding (`scripts/backlog task create "<title>" -p <id> --ac "<criterion>"`).
+  - While working: `--append-notes` with decisions, surprises and what was tested.
+  - Finish: the `/finish-task <id>` skill.
+- Update the task whenever you change code. The Stop hook blocks the turn if code changed and no task did (from RD-1.3).
+- New work found mid-task: create a task or draft; do not widen the current task.
+- One task at a time. Small commits with Conventional Commits messages that name the task ID (`feat(proto): ... (RD-2)`).
+- Ask the owner one question at a time, with the question tool. Don't build ahead of the backlog without the owner's go-ahead.
+
+## Docs never go stale
+
+Every change updates every doc it affects, in the same task and the same commit: README, this file, `.claude/rules/`, `docs/DESIGN.md`, `docs/SETTINGS.md`, decision records (a dated Update section, never a silent rewrite), command help and messages, and CHANGELOG.md for anything users notice. The task notes name what was updated, or say nothing was affected. A change is not done until its docs are.
+
+## Rules that apply everywhere
+
+- Tests are mandatory: every acceptance criterion and every package (`.claude/rules/tests.md`).
+- `internal/core` and `internal/proto` are pure: no files, network, processes or OS path rules. The linter enforces it. Everything that can be decided without the system lives there and is tested directly (`.claude/rules/go.md`).
+- No duplication. Before writing, search for an existing function or test helper. When logic, a message or test steps appear a second time, move them to the lowest package that fits. The linter catches copies of about ten lines; the reviewer catches smaller and reworded ones.
+- Do not over-engineer: no abstraction with one caller, no unused options, no dead or commented-out code. Three clear lines beat a clever helper.
+- Never write a server file the user did not apply, and never let a failure lose the user's edited copy (`.claude/rules/safety.md`).
+- No new dependency without a reason in the task notes.
+- Never skip git hooks or weaken a check to pass. Fix the cause.
+
+## Research, don't guess
+
+If unsure about OpenSSH, sudo, a program that calls an editor, an editor's command line, Go, a screen reader or a tool, use the `/research` skill. Findings go in `docs/research/<topic>.md` with dates, versions and sources. Check that folder and `docs/decisions/` first; six research documents already cover SSH forwarding, editor callers, local editors, prior art, Go tooling and this Claude Code setup.
+
+## Writing style
+
+- What redit and redit-local print: short, a status word first ("Opened", "Saved", "Cancelled", "Problem"), the file's name first in lists, the same wording every time. Problems say what happened and what to do next, in one or two sentences.
+- Docs, task notes, decision records, commit messages and the changelog: plain, complete sentences that say what changed and why. No compressed fragments.
+- Everywhere, including replies to the owner: no tables, no filler or marketing words, no praise, no hedging, no restating.
+
+## Safety while developing
+
+- Never connect to the owner's servers, change `~/.ssh/config`, or change any sshd configuration without the owner's OK each time. Tests use an unprivileged sshd on localhost with its own config in a temporary folder.
+- Never run sudo on the owner's machines. Behaviour under sudo and sudoedit is tested in WSL on scratch files, without changing WSL's configuration.
+- Tests never launch a real editor window: the owner is blind, and an unexpected window is disruptive. Tests use a fake editor program. A manual check with a real editor is listed in the task notes for the owner.
+- Nothing is installed outside the repo, Go's caches and `.tools/`.
+
+## Machines
+
+- Windows 11 PC: development. Go 1.27 (the toolchain line fetches go1.27.5), Git Bash with OpenSSH 10.3p1, Windows OpenSSH 9.5p2, a per-user gcc for the race detector, Notepad++ 8.9 and classic Notepad.
+- WSL Ubuntu 24.04 on the same PC: Linux tests, sudo and sudoedit behaviour, the end-to-end sshd tests.
+- The owner's Macs and Linux servers: manual tests by the owner only.
+
+## Where things are
+
+- Design: `docs/DESIGN.md`. Decisions: `docs/decisions/` (MADR). Research: `docs/research/`. Settings: `docs/SETTINGS.md` (from RD-2.4). User-visible changes: `CHANGELOG.md` under Unreleased.
+- Review: the `code-reviewer` agent in `.claude/agents/`, run from `/finish-task`.
+- The reference for this setup: the owner's melospeak and vmkit repos (`orderofdan` on GitHub).
+
+## Gotchas
+
+- Start Claude Code from this folder, or project agents, skills and hooks do not load.
+- Lint for another OS by setting GOOS on the built linter binary only (`GOOS=linux .tools/bin/golangci-lint run ./...`). `GOOS=linux go tool golangci-lint` builds a Linux binary of the linter itself and fails.
+- In PowerShell, quote `-modfile=...` arguments (`"-modfile=tools/go.mod"`), or PowerShell splits them at the dot.
+- `go test -race` needs cgo and a C compiler; without one, Go turns cgo off and `-race` fails.
+- deadcode exits 0 even when it finds dead code, and its result holds for one GOOS only; the dev program runs it per OS and checks the output.
+- An untracked file that is not git-ignored marks builds `+dirty` and changes the stamped version; keep build output in git-ignored folders.
+- Hook and script files must keep LF endings (`.gitattributes`) and be committed executable: `git update-index --chmod=+x FILE`.
+- Released sshd versions leave forwarded socket files behind; a test that reconnects with the same socket path fails unless its sshd config sets `StreamLocalBindUnlink yes`.

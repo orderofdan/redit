@@ -1,0 +1,125 @@
+# redit design
+
+Written 2026-12-18 and approved by the owner the same day. The reasons behind each choice are in `docs/decisions/`; the facts it rests on are in `docs/research/`.
+
+## What redit is
+
+redit lets you edit a file on a Linux server in a text editor on your own computer. Inside an SSH session you run `redit /etc/nginx/nginx.conf`. The file opens in your editor on your computer, for example Notepad++ on Windows. When you are done, you press Enter in the SSH terminal, and redit writes your changes back to the server. You can cancel instead, and the file is left untouched.
+
+redit also works as the server's `EDITOR` and `VISUAL`, so git, `crontab -e`, `systemctl edit` and `sudoedit` open their files on your computer too. redit never uses sudo itself: root-owned files are edited with `sudoedit`, which does the privileged part (decision 0004).
+
+It exists because nano is hard to use with a screen reader. Every line redit prints is written to be heard: short, a status word first, the same wording every time.
+
+## The two commands
+
+redit is two programs built from one Go module (decision 0001):
+
+- `redit` runs on the server. It is the editor: it takes file names, sends the files to your computer, asks you in the SSH terminal whether to apply, and writes the result. It is a single static binary for Linux on x86_64 and arm64.
+- `redit-local` runs on your computer, on Windows, macOS or Linux. `redit-local run` is the helper that waits for `redit` to connect, opens files in your editor and sends the results back. `redit-local setup HOST` prepares a server, and `redit-local doctor` checks everything and says how to fix each problem.
+
+Two programs keep `redit`'s arguments unambiguous: as an editor it must treat every argument as a file name, so it cannot also have subcommands like `setup`.
+
+## How a session works
+
+1. You connect with plain `ssh HOST`. The `Host` block that `redit-local setup` wrote into your SSH config forwards a Unix socket on the server to the helper's port on your computer (decision 0003).
+2. You run `redit FILE`, or a program runs it as the editor. redit finds this connection's socket, and the two sides prove to each other that they share redit's key before any file content is sent.
+3. redit sends each file's content and name. The helper writes them into a new session folder on your computer, keeping the real file name so your editor's title and your screen reader say it, and opens your editor.
+4. The SSH terminal says, for example: "Opened nginx.conf in Notepad++. Press Enter to apply, or C to cancel." This prompt is the default for every editor (decision 0005). For editors with a reliable wait option, such as Notepad++ started in its own window, closing the editor also counts as Enter.
+5. When you press Enter, redit asks the helper for the files' current content and compares it with what it sent:
+   - If nothing changed, it says so and asks whether you saved, because an editor can still hold unsaved text.
+   - If the file changed, it repairs what an editor on Windows may have added (CRLF line endings or a byte-order mark the original did not have) and tells you.
+   - It then checks that the file on the server was not changed by someone else meanwhile, writes the file and says "Saved nginx.conf."
+6. If you cancel, or anything fails, nothing on the server is written, `redit` exits with status 1, and the helper keeps your edited copy and says where it is.
+
+## Writing files safely
+
+Decision 0004 holds the reasons; `docs/research/editor-callers.md` holds the evidence.
+
+- redit writes a file only when you applied and the bytes differ. Writing identical bytes would still count as a change for sudoedit, crontab and vipw, because they compare modification times.
+- It writes in place: it truncates the existing file, writes, and syncs it to disk. It does not write a new file and rename it, because sudoedit refuses a temporary file whose mode or link count changed, visudo refuses one whose inode changed, and vipw would copy a changed mode onto `/etc/shadow`. Before truncating, redit keeps a copy of the original in its own folder, readable only by the user running it, and deletes it once the write has finished. If the write is interrupted, the next `redit` run reports the copy and offers to restore it.
+- It never creates backup, swap or lock files next to the file, because callers such as `systemctl edit` and visudo use directories where a stray file can be loaded as configuration.
+- Cancel and every failure exit with status 1 and leave the file untouched. redit never exits with 126 or 127, because `sensible-editor` would then start nano, and avoids statuses above 127, because git re-raises SIGINT for 130.
+- A dropped SSH connection (SIGHUP), SIGTERM or SIGINT counts as cancel.
+- Files that contain a NUL byte, or are larger than 8 MB, are refused with a plain explanation, because they are not text files a text editor should change.
+- When `redit` cannot write a file the user does not own, it says so and names the command to use instead, for example "Problem: no permission to write /etc/hosts. Use: sudoedit /etc/hosts".
+
+## The prompt in the SSH terminal
+
+The prompt is read from `/dev/tty` in raw mode, so Ctrl+C arrives as a key instead of a signal that would also kill git, visudo or sudoedit. Enter applies; C, Escape or Ctrl+C cancels. Output goes to `/dev/tty` and errors to stderr, never to stdout. The terminal's mode is restored before redit exits, because crontab and visudo ask their own questions right after.
+
+When a program such as sudoedit passes a temporary file, redit tells you the real file where it can work it out, for example "Opened sshd_config (sudoedit of /etc/ssh/sshd_config)".
+
+## Working as the server's editor
+
+From `docs/research/editor-callers.md`:
+
+- `redit-local setup` installs `redit` as a plain absolute path, `~/.local/bin/redit` by default, and offers to set both `VISUAL` and `EDITOR` to it in the server's shell profile. All of redit's options come from its config file or `REDIT_` variables, never from the editor command line, because callers split editor command lines in incompatible ways.
+- `redit` accepts several files at once (`sudoedit a b`, `systemctl edit a b`), takes one apply-or-cancel decision for all of them, and writes each one that changed. It ignores a lone `--` and takes `+NUMBER` as the line to start on, passing it to editors that support it.
+- Programs that run as root through sudo, such as `sudo visudo` and `sudo systemctl edit`, reach redit only if the editor variables survive sudo. redit then finds the user through `SUDO_UID` and uses that user's socket and key. Registering redit as the system-wide `editor` alternative is a later, optional step, and needs a fallback: when no helper is reachable, redit runs a terminal editor (nano by default, configurable) with the same arguments, so a console administrator can still edit.
+- Programs that start the editor again after a rejected edit (crontab, visudo, kubectl, virsh) simply start another session.
+
+## The channel and its security
+
+From `docs/research/ssh-socket-forwarding.md`; decision 0003 holds the reasons.
+
+- The helper listens on TCP port 23348 on `127.0.0.1` only, never on other addresses. The port is unassigned at IANA, below the ranges Linux, Windows and macOS use for outgoing connections, and reads as "2 EDIT" on a phone keypad (owner, 2026-12-18). It can be changed in the settings, and setup writes it into the SSH config. Windows reserves port ranges for Hyper-V and WSL that can move after a restart, so when the port is taken or reserved, the helper says so and names the fix. TCP rather than a local Unix socket, because the OpenSSH that ships with Windows cannot connect to Unix sockets.
+- The server side is a Unix socket created by sshd with mode 0600, so other users on the server cannot connect. This is the weakness of rmate's TCP port, which redit avoids.
+- `setup` writes `RemoteForward /run/user/UID/redit-%C.sock localhost:PORT` into the server's `Host` block, or a path under `~/.redit/` on servers without systemd. `%C` gives each computer and account its own name.
+- Released versions of sshd leave the socket file behind when a connection ends, and then the next connection's forward fails, with only a warning. Where you have root on the server, `setup` offers to add `StreamLocalBindUnlink yes` for your user in the server's sshd config, which removes the problem. Elsewhere, `redit` deletes stale sockets it finds and tells you to reconnect, and a later milestone adds `redit-local ssh HOST`, which uses a fresh socket name for each connection.
+- On the server, `redit` picks the socket whose listening sshd process is one of its own ancestors, found through `SO_PEERCRED`. This needs no environment variables, so it works after `sudo -i`. Inside tmux, where that link is lost, it uses the live socket that passes the handshake, and asks if more than one does.
+- The handshake: `setup` creates a random 32-byte key on your computer and copies it to the server, readable only by you. Each side sends a random challenge, and each proves it holds the key with HMAC-SHA256 over both challenges. The helper therefore never opens a file for a stranger, and `redit` never sends a file to another program that took the helper's port.
+- The protocol is redit's own, not rmate's (decision 0006). Each message is a 4-byte length followed by JSON, with a protocol version in the first message. The helper never writes outside its sessions folder, and never runs anything except the editor you configured.
+
+## Choosing and launching your editor
+
+From `docs/research/local-editors.md`:
+
+- `redit-local` launches the editor explicitly; it never opens a file "with its default app" by type, because on Windows `.conf`, `.ini` and files without an extension open a "Pick an app" dialog.
+- Built-in rules cover the common editors, each with its exact command and whether it can wait for the window to close. Examples: Notepad++ with `-multiInst -nosession -notabbar` (waits); classic Notepad (waits); Notepad from the Microsoft Store, TextEdit and GNOME Text Editor (prompt only); `code --wait --new-window`; `bbedit --wait --resume`; `gedit --wait`; `kate --block`.
+- The default is the system's own text editor: on Windows the program the shell names for `.txt` files (asked through `AssocQueryString`, which on this PC is classic Notepad); on macOS `open -t`; on Linux the desktop's default for `text/plain`. The first session says which editor was chosen and how to change it.
+- You can choose a built-in rule by name, or give an exact command line, in `redit-local`'s config file.
+- On macOS, the first use of TextEdit warns once that smart quotes and text replacement can damage config files, and says how to turn them off.
+- On Linux the owner uses LINDA, their own port of NVDA. The research covered Orca only, so which Linux editors read well with LINDA is checked by the owner before a default is set there.
+
+## Files on your computer
+
+- Settings: one TOML file per computer, in the standard config folder (`%APPDATA%\redit` on Windows, `~/Library/Application Support/redit` on macOS, `~/.config/redit` on Linux). Unknown keys are an error that names the key, as in vmkit. Every key is documented in `docs/SETTINGS.md`.
+- Sessions: one new folder per session under `%LOCALAPPDATA%\redit\sessions`, `~/Library/Application Support/redit/sessions` or `~/.local/state/redit/sessions`, readable only by you, not in the system temp folder, which cleaners empty. A session's folder is deleted when the server confirms the write or you cancel, kept after a failure, and old ones are removed after 14 days.
+- The helper starts at login once a later milestone adds that; until then, `redit-local run` runs it in a terminal window.
+
+## How the code is organised
+
+One Go module, `github.com/orderofdan/redit`, pinned to Go 1.27 with toolchain go1.27.5 (decision 0007).
+
+- `cmd/redit` and `cmd/redit-local`: the two programs. Each `main.go` only parses arguments and calls into `internal/`.
+- `internal/core`: everything that can be decided without the system: comparing content, repairing line endings and byte-order marks, parsing editor arguments (`--`, `+NUMBER`), choosing a socket from what was found, safe file names on Windows, the prompt's states and wording. It imports no `os`, `net`, `syscall` or `path/filepath`; the linter enforces this.
+- `internal/proto`: the protocol's messages, framing and handshake, working on any byte stream. Also pure, and fuzz-tested.
+- `internal/remote`: `redit`'s side: finding the socket, the terminal prompt, reading and writing files.
+- `internal/local`: `redit-local`'s side: the helper, sessions folders, editor rules and launching, setup, doctor. Code that differs per OS lives in files named for the OS (`editor_windows.go`), behind small functions with one version per OS.
+- `internal/output`: the only package that prints. Every message is built there, with tests that pin the exact wording.
+- `internal/dev`: the project's own checks and hooks (`go run ./internal/dev verify`).
+
+Dependencies stay few, each with a reason in the task notes: `golang.org/x/term` for raw terminal mode, `golang.org/x/sys` for `SO_PEERCRED` and Windows calls, and a strict TOML parser for settings. Command-line parsing uses the standard library.
+
+## Testing
+
+- `internal/core` and `internal/proto` have unit tests with at least 90 percent coverage, and the protocol parser has fuzz tests.
+- `internal/remote` and `internal/local` are tested against temporary folders, with the editor and SSH behind small interfaces that tests replace.
+- End-to-end tests start an unprivileged OpenSSH server on localhost with its own host key and config, connect with the real `ssh` client and its forwarding, and edit files with a fake editor. They run on Linux in CI and on this PC in WSL.
+- The prompt is tested through a pseudo-terminal.
+- What only the owner can check, such as how NVDA reads a message or how Notepad++ behaves, is listed in the task notes with the exact steps.
+
+## Milestones
+
+- M0, foundation: the Go module, pinned tools, the dev program (verify, hooks), Claude Code and git hooks, and CI on Linux, Windows and macOS.
+- M1, first edit: the protocol and handshake, `redit` with one file and the prompt, `redit-local run` with a configured editor, and `redit-local setup` writing the SSH config and installing the key and binary. Done when the owner edits a file they own and a root-owned file through sudoedit, from Windows with Notepad++, on one of their Linux servers.
+- M2, everyday editor: several files, `+NUMBER`, git, crontab, `systemctl edit` and visudo, root-run programs through `SUDO_UID`, the conflict check, line-ending repair, finding the right socket among several, stale sockets, the terminal-editor fallback, and `redit-local doctor`.
+- M3, comfort: wait mode for editors that support it, the default editor on each OS, the helper starting at login on each OS, the `StreamLocalBindUnlink` offer, and `redit-local ssh`.
+- M4, release: release binaries with checksums, install instructions, and the decision on publishing.
+
+## Not decided yet
+
+- The license. The owner's other open projects use GPL-3.0.
+- Whether the repo goes on GitHub now, private, as `orderofdan/redit`.
+- The name of the local program, `redit-local`, which the owner should hear with NVDA before it is settled.
+- macOS and BSD servers. The ancestor check needs a different system call there, so they come after M2 if wanted.

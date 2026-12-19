@@ -1,0 +1,28 @@
+---
+status: accepted
+date: 2026-12-18
+---
+
+# Write redit in Go, as two programs from one module
+
+## Context and Problem Statement
+
+redit has a part that runs on Linux servers and a part that runs on the owner's Windows PC, Macs and Linux machines. The server part must run on any distribution without installing a runtime first. The owner knows C# well and wants tidy, high-quality code with as little duplication as possible.
+
+## Considered Options
+
+- Go for both parts
+- C# for both parts, with Native AOT
+- C# for the local part and Go for the server part
+- One program with subcommands, or two programs
+
+## Decision Outcome
+
+Chosen: Go for both parts (owner, 2026-12-18), built as two programs from one module: `redit` on the server and `redit-local` on the owner's computer. Go builds a static Linux binary for x86_64 and arm64 from Windows with one command; .NET Native AOT cannot build for Linux from Windows. One module means the protocol code exists once. Two programs keep `redit`'s arguments unambiguous: as an editor it must take every argument as a file name, so it cannot have subcommands.
+
+### Consequences
+
+- Good: one language and one protocol implementation; release builds for six targets from any machine.
+- Good: `redit` stays a pure editor command, which every program that calls an editor expects.
+- Bad: the owner reads and reviews Go, which is less familiar than C#.
+- Bad: a C# tray or settings window, if one is ever wanted, would need its own process speaking the protocol.

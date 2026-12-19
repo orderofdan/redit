@@ -1,0 +1,7 @@
+{
+	"private": true,
+	"description": "Pins Backlog.md for this repo. Install with scripts/backlog (it runs npm ci here on first use).",
+	"devDependencies": {
+		"backlog.md": "1.57.4"
+	}
+}
