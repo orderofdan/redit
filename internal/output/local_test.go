@@ -2,8 +2,17 @@ package output
 
 import (
 	"errors"
+	"io/fs"
 	"testing"
 )
+
+// windowsError is an error worded as Windows words its own: a sentence with
+// a full stop, and %1 where the program goes.
+type windowsError string
+
+func (r windowsError) Error() string { return string(r) }
+
+const errWin32 = windowsError("%1 is not a valid Win32 application.")
 
 func TestLocal(t *testing.T) {
 	t.Parallel()
@@ -64,6 +73,46 @@ func TestLocal(t *testing.T) {
 		},
 		{"empty command", SettingsEmptyCommand(file), "Problem: the settings file " + file +
 			" sets editor_command without a program. Put the program first in the list, then its arguments."},
+		{
+			"editor not found",
+			EditorNotFound("Notepad++", `C:\Program Files\Notepad++\notepad++.exe`, file),
+			"Problem: redit-local could not start Notepad++, because it cannot find " +
+				`C:\Program Files\Notepad++\notepad++.exe. Install it there, or set editor or editor_command in ` +
+				file + " to another editor.",
+		},
+		{
+			"not on PATH",
+			EditorNotOnPath("gedit", file),
+			"Problem: redit-local cannot find gedit on PATH. Install it, or give its full path in editor_command in " +
+				file + ".",
+		},
+		{
+			"editor not started",
+			EditorNotStarted("gedit", "/usr/bin/gedit", file, &fs.PathError{
+				Op: "fork/exec", Path: "/usr/bin/gedit",
+				Err: errors.New("permission denied"),
+			}),
+			"Problem: redit-local could not start gedit from /usr/bin/gedit: permission denied. Check that program, " +
+				"or set editor or editor_command in " + file + " to another editor.",
+		},
+		{
+			"windows reason",
+			EditorNotStarted(
+				"ed",
+				`C:\Tools\ed.exe`,
+				file,
+				errWin32,
+			),
+			`Problem: redit-local could not start ed from C:\Tools\ed.exe: C:\Tools\ed.exe is not a valid Win32 ` +
+				"application. Check that program, or set editor or editor_command in " + file + " to another editor.",
+		},
+		{
+			"not a program",
+			EditorNotProgram(`C:\Tools\code.cmd`, file),
+			`Problem: redit-local will not start C:\Tools\code.cmd as the editor, because only a program ending ` +
+				"in .exe or .com can be given a file's name safely. Set editor_command in " + file +
+				" to the editor's program ending in .exe.",
+		},
 		{
 			"no editor",
 			SettingsNoEditor("/home/u/.config/redit/settings.toml"),

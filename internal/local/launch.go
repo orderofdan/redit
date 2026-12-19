@@ -1,0 +1,93 @@
+package local
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os/exec"
+	"path/filepath"
+	"slices"
+
+	"github.com/orderofdan/redit/internal/output"
+)
+
+// ChosenEditor is the editor the settings choose: the user's own command, or a
+// built-in rule. A command is named after its program, so messages say
+// "editor" for C:\Tools\editor.exe. It needs settings from LoadSettings,
+// which always name one or the other.
+func (s Settings) ChosenEditor() EditorRule {
+	if len(s.EditorCommand) > 0 {
+		return EditorRule{
+			Display: programName(s.EditorCommand[0]),
+			Program: s.EditorCommand[0],
+			Args:    s.EditorCommand[1:],
+		}
+	}
+	return *Rule(s.Editor)
+}
+
+// A LaunchError is an editor that could not be started. Program is the
+// program as found, such as code.cmd for code, or as given when NotFound says
+// it was not found: not there, not on PATH, or only in the current folder,
+// which Go refuses to run from.
+type LaunchError struct {
+	Editor   EditorRule
+	Program  string
+	NotFound bool
+	Err      error
+}
+
+func (e *LaunchError) Error() string {
+	return fmt.Sprintf("start %s (%s): %v", e.Editor.Display, e.Program, e.Err)
+}
+
+func (e *LaunchError) Unwrap() error { return e.Err }
+
+// errNotProgram is an editor Windows would not start directly.
+var errNotProgram = errors.New("the editor is not a program Windows starts directly")
+
+// Problem is the line redit-local prints for an editor it could not start,
+// naming the settings file where the editor is chosen.
+func (e *LaunchError) Problem(settingsFile string) string {
+	switch {
+	case errors.Is(e.Err, errNotProgram):
+		return output.EditorNotProgram(e.Program, settingsFile)
+	case e.NotFound && filepath.Base(e.Program) == e.Program:
+		return output.EditorNotOnPath(e.Program, settingsFile)
+	case e.NotFound:
+		return output.EditorNotFound(e.Editor.Display, e.Program, settingsFile)
+	}
+	cause := e.Err
+	if execErr, ok := errors.AsType[*exec.Error](cause); ok {
+		cause = execErr.Err // without Go's quoted copy of the path
+	}
+	return output.EditorNotStarted(e.Editor.Display, e.Program, settingsFile, cause)
+}
+
+// Start starts the editor on the files: its exact program and arguments, then
+// each file's real path, never "open with the default app", which on Windows
+// shows a "Pick an app" dialog for .conf and files without an extension. The
+// program is found first, as Windows would find it, so the check that it
+// starts directly sees what really runs. Start does not wait for the window;
+// it returns wait, which collects the editor when it ends and must be called
+// once, in the background if need be.
+func (r EditorRule) Start(files []string) (wait func() error, err error) {
+	program, err := exec.LookPath(r.Program)
+	if err != nil {
+		notFound := errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) ||
+			errors.Is(err, exec.ErrDot)
+		return nil, &LaunchError{Editor: r, Program: r.Program, NotFound: notFound, Err: err}
+	}
+	if !startsDirectly(program) {
+		return nil, &LaunchError{Editor: r, Program: program, Err: errNotProgram}
+	}
+	// No context: stopping the helper must never kill the editor, which may
+	// hold the user's unsaved text.
+	//nolint:gosec,noctx // G204: it runs the editor the user configured.
+	cmd := exec.Command(startPath(program), slices.Concat(r.Args, files)...)
+	cmd.SysProcAttr = detached()
+	if err := cmd.Start(); err != nil {
+		return nil, &LaunchError{Editor: r, Program: program, Err: err}
+	}
+	return cmd.Wait, nil
+}
