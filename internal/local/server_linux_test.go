@@ -38,11 +38,6 @@ func fakeSSH(t *testing.T) (SSH, string) {
 	return SSH{Host: "web1"}, home
 }
 
-// readTestFile reads a file of the test's, or nothing.
-func readTestFile(name string) ([]byte, error) {
-	return os.ReadFile(name) //nolint:gosec // G304: a file in the test's temporary folders.
-}
-
 // installed writes a key and redit as if setup had installed them before.
 func installed(t *testing.T, home string, key, program []byte) {
 	t.Helper()

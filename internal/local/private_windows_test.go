@@ -1,6 +1,7 @@
 package local
 
 import (
+	"path/filepath"
 	"slices"
 	"testing"
 	"unsafe"
@@ -95,5 +96,29 @@ func TestPlacesOnWindows(t *testing.T) {
 	}
 	if file, err := SettingsFile(); err != nil || file != `D:\Roaming\redit\settings.toml` {
 		t.Errorf("settings file %s, %v", file, err)
+	}
+}
+
+// The key setup makes is owned by the user and allows that user alone, and
+// an existing key is never replaced.
+func TestCreateKeyIsPrivateOnWindows(t *testing.T) {
+	t.Parallel()
+	sid, err := currentUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "redit", "key")
+	if _, err = CreateKey(file); err != nil {
+		t.Fatal(err)
+	}
+	if owner, allowed, _ := security(
+		t,
+		file,
+	); owner != sid ||
+		!slices.Equal(allowed, []string{sid}) {
+		t.Errorf("the key is owned by %s and allows %v; want %s alone", owner, allowed, sid)
+	}
+	if _, err = CreateKey(file); err == nil {
+		t.Error("an existing key was replaced")
 	}
 }

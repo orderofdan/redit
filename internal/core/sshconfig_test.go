@@ -268,3 +268,12 @@ func FuzzSetHostBlock(f *testing.F) {
 		}
 	})
 }
+
+func TestHasHostBlock(t *testing.T) {
+	t.Parallel()
+	config, _, _ := SetHostBlock("Host a\n", "web1", []string{"RemoteForward /x 127.0.0.1:1"})
+	if !HasHostBlock(config, "web1") || HasHostBlock(config, "web10") ||
+		HasHostBlock("Host a\n", "web1") {
+		t.Error("HasHostBlock does not tell the blocks apart")
+	}
+}

@@ -10,5 +10,5 @@ import (
 )
 
 func main() {
-	os.Exit(local.Main(os.Args[1:], output.Out(), output.Errors()))
+	os.Exit(local.Main(os.Args[1:], os.Stdin, output.Out(), output.Errors()))
 }

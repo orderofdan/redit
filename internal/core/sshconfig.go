@@ -162,6 +162,12 @@ func SetHostBlock(config, host string, lines []string) (result string, changed b
 	}
 }
 
+// HasHostBlock says whether the config already holds setup's block for host.
+func HasHostBlock(config, host string) bool {
+	start, _, err := findBlock(config, host)
+	return err == nil && start >= 0
+}
+
 // findBlock finds redit's block for host: from the start of its first line to
 // the end of its last, line ending included, or -1 when there is none.
 func findBlock(config, host string) (start, end int, err error) {

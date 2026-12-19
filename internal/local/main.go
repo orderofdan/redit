@@ -1,14 +1,17 @@
 package local
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
+	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
 )
 
@@ -18,16 +21,64 @@ const (
 	exitFailed = 1
 )
 
-// Main runs redit-local with its arguments and returns its exit status. In M1
-// its one command is run, the helper; setup and doctor come later.
-func Main(args []string, out, errs io.Writer) int {
-	if len(args) != 1 || args[0] != "run" {
+// Main runs redit-local with its arguments and returns its exit status: run,
+// the helper, or setup HOST; doctor comes later.
+func Main(args []string, in io.Reader, out, errs io.Writer) int {
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+		syscall.SIGHUP,
+	)
+	defer stop()
+	switch {
+	case len(args) == 1 && args[0] == "run":
+		return Run(ctx, out, errs)
+	case len(args) == 2 && args[0] == "setup":
+		return RunSetup(ctx, args[1], in, out, errs)
+	case len(args) > 0 && args[0] == "setup":
+		_ = output.Say(errs, output.SetupUsage()) // nowhere else to report it
+		return exitFailed
+	default:
 		_ = output.Say(errs, output.LocalUsage(args)) // nowhere else to report it
 		return exitFailed
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	return Run(ctx, out, errs)
+}
+
+// RunSetup is redit-local setup HOST: it prepares the server with this
+// computer's settings, key and SSH config, asking on in.
+func RunSetup(ctx context.Context, host string, in io.Reader, out, errs io.Writer) int {
+	s := &Setup{
+		Host: host, Server: SSH{Host: host, Errors: errs}, Resolve: ResolveWithSSH,
+		Answers: bufio.NewReader(in), Out: out, Errors: errs,
+	}
+	settingsFile, err := SettingsFile()
+	if err == nil {
+		var settings Settings
+		settings, err = LoadSettings(settingsFile)
+		if settingsErr, ok := errors.AsType[*SettingsError](
+			err,
+		); ok &&
+			settingsErr.Kind == SettingsNoEditor {
+			err = nil // setup needs only the port; run says what is missing
+		}
+		s.Port = settings.Port
+	}
+	if err == nil {
+		s.KeyFile, err = KeyFile()
+	}
+	var home string
+	if err == nil {
+		home, err = os.UserHomeDir()
+		s.ConfigFile = filepath.Join(home, ".ssh", "config")
+	}
+	if err != nil {
+		_ = output.Say(errs, startProblem(err, settingsFile))
+		return exitFailed
+	}
+	hostname, _ := os.Hostname() // an empty name gives the name "computer"
+	s.Name = core.ComputerName(hostname)
+	return s.Run(ctx)
 }
 
 // Run is redit-local run: it reads the settings and the key, removes old

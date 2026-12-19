@@ -203,7 +203,7 @@ func OldNotRemoved(root string, err error) string {
 func NoPlace(err error) string {
 	return problem(
 		"redit-local cannot find the folders for its settings and copies: "+reason(err),
-		"Check that your user has a home folder, then start redit-local run again.",
+		"Check that your user has a home folder, then try again.",
 	)
 }
 
@@ -215,7 +215,8 @@ func LocalUsage(args []string) string {
 	}
 	return problem(
 		what,
-		"Run redit-local run, which waits for redit and opens files in your editor.",
+		"Run redit-local setup HOST, which prepares a server for redit, or redit-local run, "+
+			"which waits for redit and opens files in your editor.",
 	)
 }
 

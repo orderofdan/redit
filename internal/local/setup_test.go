@@ -1,0 +1,554 @@
+package local
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/orderofdan/redit/internal/core"
+	"github.com/orderofdan/redit/internal/output"
+)
+
+var testProgram = []byte("redit for x86_64")
+
+const forward = "RemoteForward /run/user/1000/redit-pc.sock 127.0.0.1:23348"
+
+// aSetup is a setup with a key file and SSH config in temporary folders, a
+// resolver that reports the forward when the config holds setup's line, as
+// ssh -G would, and the answers given.
+type aSetup struct {
+	*Setup
+	server   *scripted
+	out, err *strings.Builder
+}
+
+func newSetup(t *testing.T, answers string, server *scripted) aSetup {
+	t.Helper()
+	dir := t.TempDir()
+	s := aSetup{server: server, out: &strings.Builder{}, err: &strings.Builder{}}
+	s.Setup = &Setup{
+		Host:    "web1",
+		Name:    "pc",
+		Port:    23348,
+		KeyFile: filepath.Join(dir, "redit", "key"),
+		ConfigFile: filepath.Join(
+			dir,
+			".ssh",
+			"config",
+		),
+		Server:   server,
+		Answers:  bufio.NewReader(strings.NewReader(answers)),
+		Out:      s.out,
+		Errors:   s.err,
+		reditFor: func(string) ([]byte, error) { return testProgram, nil },
+	}
+	s.Resolve = func(context.Context, string) (string, error) {
+		config, err := readTestFile(s.ConfigFile)
+		if strings.Contains(string(config), forward) {
+			return "\nuser bob\nremoteforward /run/user/1000/redit-pc.sock [127.0.0.1]:23348\n", err
+		}
+		return "\nuser bob\n", err
+	}
+	return s
+}
+
+// keyText makes the setup's key and gives it as the server would hold it.
+func (s aSetup) keyText(t *testing.T) []byte {
+	t.Helper()
+	if _, err := CreateKey(s.KeyFile); err != nil {
+		t.Fatal(err)
+	}
+	text, err := readTestFile(s.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text
+}
+
+// config writes the SSH config the setup starts from.
+func (s aSetup) config(t *testing.T, text string) {
+	t.Helper()
+	writeFiles(t, map[string]string{s.ConfigFile: text})
+}
+
+func TestSetupBadHost(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t, "", &scripted{})
+	s.Host = "bob@web1"
+	if s.Run(t.Context()) != exitFailed || s.err.String() != output.BadHost("bob@web1")+"\n" ||
+		len(s.server.scripts) != 0 {
+		t.Errorf("errors %q, %d scripts", s.err, len(s.server.scripts))
+	}
+}
+
+// Declining the key ends setup with nothing changed.
+func TestSetupNoKey(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t, "n\n", &scripted{})
+	if s.Run(t.Context()) != exitFailed {
+		t.Error("setup went on without a key")
+	}
+	want := output.ChangeCreateKey(
+		s.KeyFile,
+	) + "\n" + output.Ask() + "\n" + output.SetupNothingAgreed(
+		"web1",
+	) + "\n"
+	if s.out.String() != want || len(s.server.scripts) != 0 {
+		t.Errorf("said %q, %d scripts", s.out, len(s.server.scripts))
+	}
+	if _, err := os.Stat(s.KeyFile); err == nil {
+		t.Error("a key was made")
+	}
+}
+
+// A key that cannot be used is replaced only after asking.
+func TestSetupBrokenKey(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t, "y\n", &scripted{err: errors.New("stop after the key")})
+	writeFiles(t, map[string]string{s.KeyFile: "not a key"})
+	s.Run(t.Context())
+	if !strings.HasPrefix(s.out.String(), output.ChangeReplaceLocalKey(s.KeyFile)+"\n") {
+		t.Errorf("said %q", s.out)
+	}
+	if _, err := ReadKey(s.KeyFile); err != nil {
+		t.Errorf("the new key: %v", err)
+	}
+}
+
+// A server and config already set up need nothing, and nothing is asked.
+func TestSetupUnchanged(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t, "", &scripted{})
+	key := s.keyText(t)
+	s.server.answers = []string{probeAnswer(core.Sum(key), core.Sum(testProgram), core.DirPrivate)}
+	config, _, _ := core.SetHostBlock("", "web1", []string{forward})
+	s.config(t, config)
+	if s.Run(t.Context()) != exitOK || s.out.String() != output.SetupUnchanged("web1")+"\n" ||
+		len(s.server.scripts) != 1 {
+		t.Errorf("said %q, errors %q, %d scripts", s.out, s.err, len(s.server.scripts))
+	}
+}
+
+// Each pattern of answers makes exactly the agreed changes: the install
+// script holds only the agreed parts, the config is written only when
+// agreed, and the status and last line say whether all, some or none were
+// made. A missing ~/.redit is no question of its own; an open one is.
+func TestSetupAgreesInPart(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, dir, answers  string
+		makeDir, redit, key bool
+		config, partial     bool
+	}{
+		{"all", core.DirMissing, "y\ny\ny\n", false, true, true, true, false},
+		{"none", core.DirMissing, "n\nn\nn\n", false, false, false, false, false},
+		{"redit only", core.DirMissing, "y\nn\nn\n", false, true, false, false, true},
+		{"key only", core.DirMissing, "n\ny\nn\n", false, false, true, false, true},
+		{"config only", core.DirMissing, "n\nn\ny\n", false, false, false, true, true},
+		{"the end of the input", core.DirMissing, "y\n", false, true, false, false, true},
+		{"an open folder kept open", core.DirOpen, "n\ny\ny\ny\n", false, true, true, true, true},
+		{
+			"an open folder made private",
+			core.DirOpen,
+			"y\nn\nn\nn\n",
+			true,
+			false,
+			false,
+			false,
+			true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := newSetup(t, tt.answers, &scripted{})
+			key := s.keyText(t)
+			in := core.Install{Name: "pc", MakeDir: tt.makeDir}
+			if tt.redit {
+				in.Redit = testProgram
+			}
+			if tt.key {
+				in.Key = key
+			}
+			after := probeAnswer(core.Sum(in.Key), core.Sum(in.Redit), core.DirPrivate)
+			s.server.answers = []string{probeAnswer("", "", tt.dir), after}
+			status := s.Run(t.Context())
+			checkAgreed(t, s, tt.makeDir || tt.redit || tt.key, in, tt.config)
+			questions := 3
+			if tt.dir == core.DirOpen {
+				questions = 4
+			}
+			last, wantStatus := output.SetupDone("web1"), exitOK
+			switch {
+			case !tt.makeDir && !tt.redit && !tt.key && !tt.config:
+				last, wantStatus = output.SetupNothingAgreed("web1"), exitFailed
+			case tt.partial:
+				last = output.SetupPartly("web1")
+			}
+			if status != wantStatus || !strings.HasSuffix(s.out.String(), last+"\n") ||
+				strings.Count(s.out.String(), "Change: ") != questions {
+				t.Errorf("status %d, said %q, errors %q", status, s.out, s.err)
+			}
+		})
+	}
+}
+
+// checkAgreed checks the install script sent, if any, and the config.
+func checkAgreed(t *testing.T, s aSetup, installed bool, in core.Install, config bool) {
+	t.Helper()
+	if installed {
+		want, _ := core.InstallScript(in)
+		if len(s.server.scripts) != 2 || s.server.scripts[1] != want {
+			t.Errorf("%d scripts; the install is not the agreed one", len(s.server.scripts))
+		}
+	} else if len(s.server.scripts) != 1 {
+		t.Errorf("%d scripts, want only the probe", len(s.server.scripts))
+	}
+	written, _ := readTestFile(s.ConfigFile)
+	if strings.Contains(string(written), forward) != config {
+		t.Errorf("the config holds %q", written)
+	}
+}
+
+// A key of the same name that differs is named as another computer's, and an
+// open ~/.redit is a change of its own.
+func TestSetupOtherKeyOpenDir(t *testing.T) {
+	t.Parallel()
+	other := core.Sum([]byte("another computer's key\n"))
+	s := newSetup(
+		t,
+		"",
+		&scripted{answers: []string{probeAnswer(other, core.Sum(testProgram), core.DirOpen)}},
+	)
+	s.keyText(t)
+	s.Run(t.Context())
+	for _, change := range []string{
+		output.ChangePrivateDir("web1"), output.ChangeReplaceKey("web1", ".redit/keys/pc.key"),
+	} {
+		if !strings.Contains(s.out.String(), change+"\n") {
+			t.Errorf("did not say %q in %q", change, s.out)
+		}
+	}
+}
+
+// Ctrl+C at a question stops setup with nothing changed: at the key's
+// question no key is made, and after a change was agreed nothing is sent.
+func TestSetupStoppedAtQuestion(t *testing.T) {
+	t.Parallel()
+	for _, stopAt := range []int{1, 2} {
+		t.Run("at question "+strconv.Itoa(stopAt), func(t *testing.T) {
+			t.Parallel()
+			s := newSetup(t, "", &scripted{answers: []string{probeAnswer("", "", core.DirMissing)}})
+			answers, typed := io.Pipe()
+			t.Cleanup(func() { _ = typed.Close() })
+			s.Answers = bufio.NewReader(answers)
+			ctx, cancel := context.WithCancel(t.Context())
+			asked := 0
+			s.Out = writerFunc(func(p []byte) (int, error) {
+				if strings.Contains(string(p), output.Ask()) {
+					asked++
+					if asked == stopAt {
+						cancel()
+					} else {
+						go func() { _, _ = typed.Write([]byte("y\n")) }()
+					}
+				}
+				return s.out.Write(p)
+			})
+			if s.Run(ctx) != exitFailed ||
+				!strings.HasSuffix(s.out.String(), output.SetupStoppedAtQuestion("web1")+"\n") {
+				t.Errorf("said %q, errors %q", s.out, s.err)
+			}
+			if stopAt == 1 {
+				if _, err := os.Stat(s.KeyFile); err == nil {
+					t.Error("a key was made")
+				}
+			} else if len(s.server.scripts) != 1 {
+				t.Errorf("%d scripts, want only the probe", len(s.server.scripts))
+			}
+		})
+	}
+}
+
+// watchedReader is answers that record whether a read is going on.
+type watchedReader struct {
+	answers io.Reader
+	reading atomic.Bool
+}
+
+func (w *watchedReader) Read(p []byte) (int, error) {
+	w.reading.Store(true)
+	defer w.reading.Store(false)
+	return w.answers.Read(p)
+}
+
+// watching is a server that fails a test when the answers are being read
+// while it runs, as ssh may then be asking on the same terminal.
+type watching struct {
+	*scripted
+	t      *testing.T
+	reader *watchedReader
+}
+
+func (w watching) Run(ctx context.Context, script string) (string, error) {
+	if w.reader.reading.Load() {
+		w.t.Error("the answers were being read while ssh ran")
+	}
+	return w.scripted.Run(ctx, script)
+}
+
+// Answers are read only while a question waits, never while ssh runs.
+func TestSetupReadsOnlyWhenAsking(t *testing.T) {
+	t.Parallel()
+	answers, typed := io.Pipe()
+	t.Cleanup(func() { _ = typed.Close() })
+	watched := &watchedReader{answers: answers}
+	server := &scripted{answers: []string{probeAnswer("", "", core.DirMissing), ""}}
+	s := newSetup(t, "", server)
+	s.Server = watching{scripted: server, t: t, reader: watched}
+	s.Answers = bufio.NewReader(watched)
+	s.Out = writerFunc(func(p []byte) (int, error) {
+		if strings.Contains(string(p), output.Ask()) {
+			go func() { _, _ = typed.Write([]byte("y\n")) }()
+		}
+		return s.out.Write(p)
+	})
+	s.Run(t.Context())
+	if len(server.scripts) != 2 {
+		t.Errorf("%d scripts, said %q, errors %q", len(server.scripts), s.out, s.err)
+	}
+}
+
+// configCase sets up a server with nothing to change but the config, with
+// the user agreeing.
+func configCase(t *testing.T, config string) aSetup {
+	t.Helper()
+	s := newSetup(t, "y\n", &scripted{})
+	key := s.keyText(t)
+	s.server.answers = []string{probeAnswer(core.Sum(key), core.Sum(testProgram), core.DirPrivate)}
+	if config != "" {
+		s.config(t, config)
+	}
+	return s
+}
+
+// A config ssh cannot read, or reads without setup's lines, is put back as
+// it was, and a new one is removed with the folder setup made for it.
+func TestSetupConfigPutBack(t *testing.T) {
+	t.Parallel()
+	rejects := func(context.Context, string) (string, error) {
+		return "", &SSHError{Said: "line 5: Bad configuration option: x"}
+	}
+	ignores := func(context.Context, string) (string, error) { return "\nuser bob\n", nil }
+	tests := []struct {
+		name, config string
+		resolve      func(context.Context, string) (string, error)
+		want         func(file string) string
+	}{
+		{"rejected", "Host a\n", rejects, func(f string) string {
+			return output.ConfigRestored(f, "line 5: Bad configuration option: x")
+		}},
+		{
+			"not used",
+			"Host a\n",
+			ignores,
+			func(f string) string { return output.ConfigNotUsed(f, "web1") },
+		},
+		{"a new config rejected", "", rejects, func(f string) string {
+			return output.ConfigRestored(f, "line 5: Bad configuration option: x")
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := configCase(t, tt.config)
+			s.Resolve = tt.resolve
+			if s.Run(t.Context()) != exitFailed || s.err.String() != tt.want(s.ConfigFile)+"\n" {
+				t.Errorf("errors %q", s.err)
+			}
+			got, err := readTestFile(s.ConfigFile)
+			if tt.config == "" {
+				if _, dirErr := os.Stat(filepath.Dir(s.ConfigFile)); err == nil || dirErr == nil {
+					t.Error("the new config or its folder was left")
+				}
+			} else if string(got) != tt.config {
+				t.Errorf("the config holds %q", got)
+			}
+			if copies, _ := filepath.Glob(
+				filepath.Join(filepath.Dir(s.KeyFile), "ssh-config-*"),
+			); len(
+				copies,
+			) != 0 {
+				t.Errorf("left copies %v", copies)
+			}
+		})
+	}
+}
+
+// A config edited while setup asks about it is left alone.
+func TestSetupConfigChanged(t *testing.T) {
+	t.Parallel()
+	s := configCase(t, "Host a\n")
+	s.Out = writerFunc(func(p []byte) (int, error) {
+		if strings.HasPrefix(string(p), "Change: ") {
+			_ = os.WriteFile(s.ConfigFile, []byte("Host edited\n"), 0o600)
+		}
+		return s.out.Write(p)
+	})
+	if s.Run(t.Context()) != exitFailed ||
+		s.err.String() != output.ConfigChangedMeanwhile(s.ConfigFile)+"\n" {
+		t.Errorf("errors %q", s.err)
+	}
+	if got, _ := readTestFile(s.ConfigFile); string(got) != "Host edited\n" {
+		t.Errorf("the config holds %q", got)
+	}
+}
+
+// A config or socket path setup cannot use stops it, with its own line,
+// before anything changes.
+func TestSetupRefusesConfig(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, config, home string
+		want               func(file string) string
+	}{
+		{
+			"broken block", "# redit-local setup: begin web1\nHost web1\n", "",
+			func(f string) string { return output.ConfigBrokenBlock(f, "web1") },
+		},
+		{"not plain text", "\uFEFFHost a\n", "", output.ConfigNotPlainText},
+		{
+			"a quote in the home",
+			"",
+			"/home/o'neil",
+			func(string) string { return output.SocketPathBadCharacter("web1", "/home/o'neil/.redit") },
+		},
+		{
+			"a long home",
+			"",
+			"/" + strings.Repeat("h", 100),
+			func(string) string { return output.SocketPathTooLong("web1", "/"+strings.Repeat("h", 100)+"/.redit") },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := configCase(t, tt.config)
+			if tt.home != "" {
+				s.server.answers[0] = withoutRunUser(s.server.answers[0], tt.home)
+			}
+			if s.Run(t.Context()) != exitFailed || s.err.String() != tt.want(s.ConfigFile)+"\n" ||
+				len(s.server.scripts) != 1 {
+				t.Errorf("errors %q, %d scripts", s.err, len(s.server.scripts))
+			}
+		})
+	}
+}
+
+// While ssh -G checks the written config, a private copy of the old one is
+// beside the key; once the config checks out, the copy is gone.
+func TestSetupKeepsCopy(t *testing.T) {
+	t.Parallel()
+	s := configCase(t, "Host a\n")
+	resolve := s.Resolve
+	s.Resolve = func(ctx context.Context, host string) (string, error) {
+		copies, _ := filepath.Glob(
+			filepath.Join(filepath.Dir(s.KeyFile), "ssh-config-before-setup-*"),
+		)
+		if held, _ := readTestFile(copies[0]); len(copies) != 1 || string(held) != "Host a\n" {
+			t.Errorf("copies %v holding %q", copies, held)
+		}
+		return resolve(ctx, host)
+	}
+	if s.Run(t.Context()) != exitOK {
+		t.Errorf("errors %q", s.err)
+	}
+	if copies, _ := filepath.Glob(
+		filepath.Join(filepath.Dir(s.KeyFile), "ssh-config-before-setup-*"),
+	); len(
+		copies,
+	) != 0 {
+		t.Errorf("left copies %v", copies)
+	}
+}
+
+// A write that fails after the config was emptied puts it back, or, when
+// that fails too, says where the copy is; a new config that cannot be
+// removed again is said.
+func TestSetupConfigWriteFails(t *testing.T) {
+	t.Parallel()
+	truncateThenFail := func(file string, _ []byte, existed bool) error {
+		if existed {
+			_ = os.WriteFile(file, nil, 0o600)
+		} else {
+			_ = os.MkdirAll(filepath.Join(file, "x"), 0o700) // a folder there cannot be removed
+		}
+		return errors.New("disk full")
+	}
+	t.Run("put back", func(t *testing.T) {
+		t.Parallel()
+		s := configCase(t, "Host a\n")
+		s.putConfig = truncateThenFail
+		if s.Run(t.Context()) != exitFailed ||
+			s.err.String() != output.ConfigNotWritten(s.ConfigFile,
+				errors.New("disk full"))+"\n" {
+			t.Errorf("errors %q", s.err)
+		}
+		if got, _ := readTestFile(s.ConfigFile); string(got) != "Host a\n" {
+			t.Errorf("the config holds %q", got)
+		}
+	})
+	t.Run("a new config not removed", func(t *testing.T) {
+		t.Parallel()
+		s := configCase(t, "")
+		s.putConfig = truncateThenFail
+		s.Run(t.Context())
+		if !strings.HasPrefix(
+			s.err.String(),
+			"Problem: setup made "+s.ConfigFile+" and could not remove it again",
+		) {
+			t.Errorf("errors %q", s.err)
+		}
+	})
+}
+
+// A copy that cannot be put back is named, and stays.
+func TestSetupConfigNotRestored(t *testing.T) {
+	t.Parallel()
+	s := configCase(t, "Host a\n")
+	s.putConfig = func(file string, _ []byte, _ bool) error {
+		_ = os.Remove(file)
+		return os.Mkdir(file, 0o700) // the config is now a folder, which cannot be written back
+	}
+	s.Run(t.Context())
+	copies, _ := filepath.Glob(filepath.Join(filepath.Dir(s.KeyFile), "ssh-config-before-setup-*"))
+	if len(copies) != 1 ||
+		!strings.Contains(s.err.String(), "Your earlier config is in "+copies[0]) {
+		t.Errorf("copies %v, errors %q", copies, s.err)
+	}
+}
+
+// Ctrl+C while ssh -G checks the config puts the old one back and says so.
+func TestSetupStoppedAtCheck(t *testing.T) {
+	t.Parallel()
+	s := configCase(t, "Host a\n")
+	ctx, cancel := context.WithCancel(t.Context())
+	s.Resolve = func(context.Context, string) (string, error) {
+		cancel()
+		return "", context.Canceled
+	}
+	if s.Run(ctx) != exitFailed ||
+		!strings.HasSuffix(s.out.String(), output.SetupStoppedBeforeConfig("web1")+"\n") {
+		t.Errorf("said %q, errors %q", s.out, s.err)
+	}
+	if got, _ := readTestFile(s.ConfigFile); string(got) != "Host a\n" {
+		t.Errorf("the config holds %q", got)
+	}
+}

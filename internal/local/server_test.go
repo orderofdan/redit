@@ -12,16 +12,8 @@ import (
 	"github.com/orderofdan/redit/internal/output"
 )
 
-// answers is a server that answers every script with the same text or error.
-type answers struct {
-	text string
-	err  error
-}
-
-func (a answers) Run(context.Context, string) (string, error) { return a.text, a.err }
-
-const linuxAnswer = "\nredit-local setup probe\nmissing=\nsystem=Linux\nmachine=x86_64\nuid=1000\nhome=/home/bob\n" +
-	"runuser=no\nreditdir=missing\nkey=none\nredit=none\n"
+// linuxAnswer is a Linux server with nothing of redit's, and no /run/user.
+var linuxAnswer = withoutRunUser(probeAnswer("", "", "missing"), "/home/bob")
 
 // Each way a probe fails, or finds a server setup will not install on, has
 // its own line.
@@ -29,7 +21,7 @@ func TestProbeServer(t *testing.T) {
 	t.Parallel()
 	if p, err := ProbeServer(
 		t.Context(),
-		answers{text: linuxAnswer},
+		&scripted{answers: []string{linuxAnswer}},
 		"pc",
 	); err != nil ||
 		p.Machine != "x86_64" {
@@ -42,50 +34,66 @@ func TestProbeServer(t *testing.T) {
 	}{
 		{
 			"not Linux",
-			answers{text: strings.Replace(linuxAnswer, "Linux", "FreeBSD", 1)},
+			&scripted{answers: []string{strings.Replace(linuxAnswer, "Linux", "FreeBSD", 1)}},
 			output.ServerNotLinux("web1"),
 		},
 		{
 			"a link",
-			answers{text: strings.Replace(linuxAnswer, "reditdir=missing", "reditdir=link", 1)},
+			&scripted{
+				answers: []string{
+					strings.Replace(linuxAnswer, "reditdir=missing", "reditdir=link", 1),
+				},
+			},
 			output.ReditDirLink("web1"),
 		},
 		{
 			"missing commands",
-			answers{text: strings.Replace(linuxAnswer, "missing=", "missing= base64", 1)},
+			&scripted{
+				answers: []string{strings.Replace(linuxAnswer, "missing=", "missing= base64", 1)},
+			},
 			output.ServerMissingTools("web1", []string{"base64"}),
 		},
-		{"unreadable", answers{text: "hello"}, output.ServerAnswerUnreadable("web1")},
-		{"no ssh", answers{err: &SSHError{Host: "web1", NoSSH: true}}, output.NoSSH()},
+		{
+			"unreadable",
+			&scripted{answers: []string{"hello"}},
+			output.ServerAnswerUnreadable("web1"),
+		},
+		{"no ssh", &scripted{err: &SSHError{Host: "web1", NoSSH: true}}, output.NoSSH()},
 		{
 			"ssh failed",
-			answers{err: &SSHError{Host: "web1", ExitCode: 255, Said: "Connection refused"}},
+			&scripted{err: &SSHError{Host: "web1", ExitCode: 255, Said: "Connection refused"}},
 			output.SSHFailed("web1", "Connection refused"),
 		},
 		{
 			"probe failed",
-			answers{err: &SSHError{Host: "web1", ExitCode: 1, Said: "sh: stat: not found"}},
+			&scripted{err: &SSHError{Host: "web1", ExitCode: 1, Said: "sh: stat: not found"}},
 			output.ServerProbeFailed("web1", "sh: stat: not found"),
 		},
 		{
 			"not Linux before missing commands",
-			answers{text: strings.Replace(strings.Replace(linuxAnswer, "Linux",
-				"OpenBSD", 1), "missing=", "missing= sha256sum", 1)},
+			&scripted{answers: []string{strings.Replace(strings.Replace(linuxAnswer, "Linux",
+				"OpenBSD", 1), "missing=", "missing= sha256sum", 1)}},
 			output.ServerNotLinux("web1"),
 		},
 		{
 			"an unreadable key",
-			answers{text: strings.Replace(linuxAnswer, "key=none", "key=unreadable", 1)},
+			&scripted{
+				answers: []string{strings.Replace(linuxAnswer, "key=none", "key=unreadable", 1)},
+			},
 			output.ServerFileUnreadable("web1", "~/.redit/keys/pc.key"),
 		},
 		{
 			"an unreadable redit",
-			answers{text: strings.Replace(linuxAnswer, "redit=none", "redit=unreadable", 1)},
+			&scripted{
+				answers: []string{
+					strings.Replace(linuxAnswer, "redit=none", "redit=unreadable", 1),
+				},
+			},
 			output.ServerFileUnreadable("web1", "~/.local/bin/redit"),
 		},
 		{
 			"stopped",
-			answers{err: fmt.Errorf("ssh web1: %w", context.Canceled)},
+			&scripted{err: fmt.Errorf("ssh web1: %w", context.Canceled)},
 			output.SetupCancelled("web1"),
 		},
 	}
@@ -108,7 +116,7 @@ func TestInstallOnServer(t *testing.T) {
 	good := strings.Replace(strings.Replace(linuxAnswer, "key=none", "key="+core.Sum(key), 1),
 		"redit=none", "redit="+core.Sum(program), 1)
 	in := core.Install{Name: "pc", Key: key, Redit: program}
-	if err := InstallOnServer(t.Context(), answers{text: good}, in); err != nil {
+	if err := InstallOnServer(t.Context(), &scripted{answers: []string{good}}, in); err != nil {
 		t.Errorf("a matching install: %v", err)
 	}
 	tests := []struct {
@@ -116,21 +124,25 @@ func TestInstallOnServer(t *testing.T) {
 		srv  Server
 		want string
 	}{
-		{"not what was sent", answers{text: linuxAnswer}, output.ServerNotInstalled("web1")},
+		{
+			"not what was sent",
+			&scripted{answers: []string{linuxAnswer}},
+			output.ServerNotInstalled("web1"),
+		},
 		{
 			"changed since the probe",
-			answers{err: &SSHError{ExitCode: core.ChangedSinceProbe}},
+			&scripted{err: &SSHError{ExitCode: core.ChangedSinceProbe}},
 			output.ServerChanged("web1"),
 		},
 		{
 			"became a link",
-			answers{err: &SSHError{ExitCode: core.NotFolder}},
+			&scripted{err: &SSHError{ExitCode: core.NotFolder}},
 			output.ReditDirLink("web1"),
 		},
-		{"unreadable", answers{text: "x"}, output.ServerAnswerUnreadable("web1")},
+		{"unreadable", &scripted{answers: []string{"x"}}, output.ServerAnswerUnreadable("web1")},
 		{
 			"script failed",
-			answers{err: &SSHError{ExitCode: 1, Said: "mv: cannot move"}},
+			&scripted{err: &SSHError{ExitCode: 1, Said: "mv: cannot move"}},
 			output.ServerScriptFailed("web1", "mv: cannot move"),
 		},
 	}
@@ -147,7 +159,7 @@ func TestInstallOnServer(t *testing.T) {
 	}
 	if err := InstallOnServer(
 		t.Context(),
-		answers{text: good},
+		&scripted{answers: []string{good}},
 		core.Install{Name: "bad name"},
 	); !errors.Is(
 		err,

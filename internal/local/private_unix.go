@@ -20,3 +20,14 @@ func makePrivateDir(dir string) error {
 	}
 	return nil
 }
+
+// writePrivateFile makes a new file only its owner can use and writes content
+// to it. It fails when the file exists.
+func writePrivateFile(file string, content []byte) error {
+	//nolint:gosec // G304: redit-local's own file, or the user's new SSH config.
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("make %s: %w", file, err)
+	}
+	return writeAndClose(f, content)
+}

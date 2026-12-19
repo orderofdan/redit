@@ -143,6 +143,11 @@ func TestNoEditor(t *testing.T) {
 	if _, err := LoadSettings(file); !errors.As(err, &got) || got.Kind != SettingsNoEditor {
 		t.Errorf("error %v, want SettingsNoEditor", err)
 	}
+	// The port still comes back, for setup, which needs no editor.
+	settings, err := LoadSettings(writeSettings(t, "port = 2345\n"))
+	if !errors.As(err, &got) || got.Kind != SettingsNoEditor || settings.Port != 2345 {
+		t.Errorf("settings %+v, error %v; want port 2345 with SettingsNoEditor", settings, err)
+	}
 }
 
 // Each kind of settings problem has its own line.

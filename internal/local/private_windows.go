@@ -2,6 +2,7 @@ package local
 
 import (
 	"fmt"
+	"os"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -14,26 +15,61 @@ import (
 // Creating it with the list, rather than adding one after, leaves no moment
 // in which others could open it. It fails when the folder exists.
 func makePrivateDir(dir string) error {
-	sid, err := currentUser()
+	attributes, path, err := privateAttributes(dir, true)
 	if err != nil {
 		return err
 	}
-	sd, err := windows.SecurityDescriptorFromString(privateACL(sid))
-	if err != nil {
-		return fmt.Errorf("make an access list for %s: %w", dir, err)
-	}
-	path, err := windows.UTF16PtrFromString(dir)
-	if err != nil {
-		return fmt.Errorf("make %s: %w", dir, err)
-	}
-	attributes := windows.SecurityAttributes{SecurityDescriptor: sd}
-	attributes.Length = uint32(
-		unsafe.Sizeof(attributes),
-	)
-	if err := windows.CreateDirectory(path, &attributes); err != nil {
+	if err := windows.CreateDirectory(path, attributes); err != nil {
 		return fmt.Errorf("make %s: %w", dir, err)
 	}
 	return nil
+}
+
+// writePrivateFile makes a new file only its owner can use, created with its
+// access list in place, and writes content to it. It fails when the file
+// exists.
+func writePrivateFile(file string, content []byte) error {
+	attributes, path, err := privateAttributes(file, false)
+	if err != nil {
+		return err
+	}
+	handle, err := windows.CreateFile(
+		path,
+		windows.GENERIC_WRITE,
+		0,
+		attributes,
+		windows.CREATE_NEW,
+		windows.FILE_ATTRIBUTE_NORMAL,
+		0,
+	)
+	if err != nil {
+		return fmt.Errorf("make %s: %w", file, err)
+	}
+	return writeAndClose(os.NewFile(uintptr(handle), file), content)
+}
+
+// privateAttributes are the security attributes that give the current user
+// alone full control of a new folder, inherited inside it, or of a new file.
+func privateAttributes(name string, folder bool) (*windows.SecurityAttributes, *uint16, error) {
+	sid, err := currentUser()
+	if err != nil {
+		return nil, nil, err
+	}
+	sddl := privateACL(sid)
+	if !folder {
+		sddl = "O:" + sid + "D:P(A;;FA;;;" + sid + ")"
+	}
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		return nil, nil, fmt.Errorf("make an access list for %s: %w", name, err)
+	}
+	path, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return nil, nil, fmt.Errorf("make %s: %w", name, err)
+	}
+	attributes := windows.SecurityAttributes{SecurityDescriptor: sd}
+	attributes.Length = uint32(unsafe.Sizeof(attributes))
+	return &attributes, path, nil
 }
 
 // privateACL is the security descriptor that makes one user the owner of a

@@ -88,6 +88,8 @@ func SettingsFile() (string, error) {
 // defaults. TOML is read into plain values and each key is checked by its
 // exact name and the type of its value: TOML keys are case-sensitive, so Port
 // is not port, and a key redit-local does not know, in any form, is refused.
+// When the only problem is that no editor is set, the settings come back
+// with it, so setup, which needs only the port, can go on.
 func LoadSettings(file string) (Settings, error) {
 	var raw map[string]any
 	_, err := toml.DecodeFile(file, &raw)
@@ -108,7 +110,7 @@ func LoadSettings(file string) (Settings, error) {
 	s, problem := fromRaw(raw)
 	if problem != nil {
 		problem.File = file
-		return Settings{}, problem
+		return s, problem // with what was read; only a missing editor leaves anything in it
 	}
 	return s, nil
 }
@@ -204,7 +206,7 @@ func checkEditor(s Settings) (Settings, *SettingsError) {
 	case hasRule || hasCommand:
 		return s, nil
 	case defaultEditor == "":
-		return Settings{}, &SettingsError{Kind: SettingsNoEditor}
+		return s, &SettingsError{Kind: SettingsNoEditor} // the port is still good, for setup
 	default:
 		s.Editor = defaultEditor
 		return s, nil

@@ -1,0 +1,108 @@
+package local
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/orderofdan/redit/internal/output"
+)
+
+// realResolver is ssh -G -F config HOST with this computer's own ssh, found
+// before any fake ssh goes first on PATH; the test is skipped without one.
+func realResolver(t *testing.T, config string) func(context.Context, string) (string, error) {
+	t.Helper()
+	ssh, err := exec.LookPath("ssh")
+	if err != nil {
+		t.Skip("no ssh client to read the config")
+	}
+	return func(ctx context.Context, host string) (string, error) {
+		args := []string{"-G", "-F", config, "--", host}
+		//nolint:gosec // G204: the test's own ssh and config.
+		printed, resolveErr := exec.CommandContext(ctx, ssh, args...).Output()
+		return "\n" + string(printed), resolveErr
+	}
+}
+
+// Setup through ssh, with the real scripts in a server's home and the real
+// ssh -G reading the config it wrote: the first run asks four changes and
+// makes them; the second finds nothing to change and asks nothing.
+func TestSetupThroughSSH(t *testing.T) {
+	local := t.TempDir()
+	config := filepath.Join(local, ".ssh", "config")
+	resolve := realResolver(t, config)
+	srv, _ := fakeSSH(t)
+	home := filepath.Join(t.TempDir(), "home dir")
+	if err := os.Mkdir(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REDIT_TEST_HOME", home)
+	run := func(answers string) (int, string, string) {
+		var out, errs strings.Builder
+		s := &Setup{
+			Host:       "web1",
+			Name:       "pc",
+			Port:       23348,
+			KeyFile:    filepath.Join(local, "key"),
+			ConfigFile: config,
+			Server:     srv,
+			Answers:    bufio.NewReader(strings.NewReader(answers)),
+			Out:        &out,
+			Errors:     &errs,
+			reditFor:   func(string) ([]byte, error) { return testProgram, nil },
+			Resolve:    resolve,
+		}
+		return s.Run(t.Context()), out.String(), errs.String()
+	}
+	status, out, errs := run(strings.Repeat("y\n", 4))
+	if status != exitOK || !strings.HasSuffix(out, output.SetupDone("web1")+"\n") ||
+		strings.Count(out, "Change: ") != 4 {
+		t.Fatalf("first run: status %d, said %q, errors %q", status, out, errs)
+	}
+	if info, statErr := os.Stat(
+		filepath.Join(local, "key"),
+	); statErr != nil ||
+		info.Mode().Perm() != 0o600 {
+		t.Errorf("the local key: %v, %v", info, statErr)
+	}
+	written, _ := readTestFile(config)
+	if !strings.Contains(string(written), "Host web1\n    RemoteForward ") {
+		t.Errorf("the config holds %q", written)
+	}
+	key, _ := readTestFile(filepath.Join(local, "key"))
+	onServer, _ := readTestFile(filepath.Join(home, ".redit", "keys", "pc.key"))
+	program, _ := readTestFile(filepath.Join(home, ".local", "bin", "redit"))
+	if !bytes.Equal(onServer, key) || !bytes.Equal(program, testProgram) {
+		t.Errorf("the server holds key %q and redit %q", onServer, program)
+	}
+	status, out, errs = run("")
+	if status != exitOK || out != output.SetupUnchanged("web1")+"\n" {
+		t.Errorf("second run: status %d, said %q, errors %q", status, out, errs)
+	}
+}
+
+// The real ssh -G reads the line setup writes for a socket in a home folder
+// with a space and a %, so the quoting and the doubled % are what ssh takes.
+func TestSetupOddHome(t *testing.T) {
+	s := configCase(t, "")
+	s.Resolve = realResolver(t, s.ConfigFile)
+	s.server.answers[0] = withoutRunUser(s.server.answers[0], "/home/a b/50%off")
+	if status := s.Run(
+		t.Context(),
+	); status != exitOK ||
+		!strings.HasSuffix(s.out.String(), output.SetupDone("web1")+"\n") {
+		t.Errorf("status %d, said %q, errors %q", status, s.out, s.err)
+	}
+	written, _ := readTestFile(s.ConfigFile)
+	if !strings.Contains(
+		string(written),
+		`RemoteForward "/home/a b/50%%off/.redit/redit-pc.sock" 127.0.0.1:23348`,
+	) {
+		t.Errorf("the config holds %q", written)
+	}
+}

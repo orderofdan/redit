@@ -1,6 +1,8 @@
 package local
 
 import (
+	"context"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -103,3 +105,57 @@ func freePort(t *testing.T) int {
 	}
 	return addr.Port
 }
+
+// scripted is a server that answers each script in turn, or fails with err
+// when it is set, and records the scripts.
+type scripted struct {
+	answers []string
+	err     error
+	scripts []string
+}
+
+func (s *scripted) Run(_ context.Context, script string) (string, error) {
+	s.scripts = append(s.scripts, script)
+	if s.err != nil {
+		return "", s.err
+	}
+	if len(s.answers) == 0 {
+		return "", errors.New("no answer left")
+	}
+	answer := s.answers[0]
+	s.answers = s.answers[1:]
+	return answer, nil
+}
+
+// probeAnswer is the probe's answer for a Linux server with /run/user/1000,
+// a key and redit with these checksums ("" for none), and ~/.redit as dir.
+func probeAnswer(keySum, reditSum, dir string) string {
+	none := func(sum string) string {
+		if sum == "" {
+			return "none"
+		}
+		return sum
+	}
+	return "\nredit-local setup probe\nmissing=\nsystem=Linux\nmachine=x86_64\nuid=1000\nhome=/home/bob\n" +
+		"runuser=yes\nreditdir=" + dir + "\nkey=" + none(
+		keySum,
+	) + "\nredit=" + none(
+		reditSum,
+	) + "\n"
+}
+
+// readTestFile reads a file of the test's.
+func readTestFile(name string) ([]byte, error) {
+	return os.ReadFile(name) //nolint:gosec // G304: a file in the test's temporary folders.
+}
+
+// withoutRunUser is a probe answer for a server without /run/user, with home.
+func withoutRunUser(answer, home string) string {
+	answer = strings.Replace(answer, "runuser=yes", "runuser=no", 1)
+	return strings.Replace(answer, "home=/home/bob", "home="+home, 1)
+}
+
+// writerFunc is a writer made of a function.
+type writerFunc func(p []byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
