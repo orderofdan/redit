@@ -1,0 +1,5 @@
+#!/bin/sh
+# Refuses a push when verify fails on a pushed commit. verify runs on the commit
+# itself, in a temporary worktree, so unfinished work in the folder does not count.
+cd "$(dirname "$0")/.." || exit 1
+exec go run ./internal/dev guard pre-push

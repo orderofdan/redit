@@ -15,7 +15,8 @@ func TestMessages(t *testing.T) {
 		{
 			"usage",
 			msgUsage,
-			"Problem: unknown command or option. Use go run ./internal/dev verify, or verify --fast.",
+			"Problem: unknown command or option. " +
+				"Use go run ./internal/dev verify, verify --fast, or setup.",
 		},
 		{
 			"building tools", msgBuildingTools,
@@ -83,6 +84,77 @@ func TestMessages(t *testing.T) {
 			"wrong tools",
 			msgWrongTools("tools/go.mod", nil, []string{"x"}),
 			"tools/go.mod should pin x, but it pins nothing.",
+		},
+		{
+			"unknown hook",
+			msgUnknownHook,
+			"Problem: unknown hook. The guard runs pre-tool, post-edit, session-start, stop, " +
+				"pre-commit and pre-push.",
+		},
+		{
+			"hooks denied",
+			msgHooksDenied,
+			"Blocked: this command skips git hooks or changes core.hooksPath. " +
+				"Fix what the hook reports instead.",
+		},
+		{
+			"backlog denied",
+			msgBacklogDenied,
+			"Blocked: change files in backlog/ only with scripts/backlog. " +
+				"backlog/config.yml is the one file there that may be edited directly.",
+		},
+		{
+			"tools missing",
+			msgToolsMissing,
+			"Problem: the pinned tools are not built, so this edit was not formatted or linted. " +
+				"Run go run ./internal/dev setup.",
+		},
+		{
+			"task not updated",
+			msgTaskNotUpdated,
+			"Problem: code changed in this session, but no Backlog.md task did. " +
+				"Update the task you are working on with scripts/backlog (notes, criteria or status), " +
+				"or create one, then stop.",
+		},
+		{"hooks enabled", msgHooksEnabled, "OK: git hooks enabled; core.hooksPath is .githooks."},
+		{
+			"session work",
+			msgSessionWork,
+			"Work in Backlog.md, changed only with scripts/backlog and --plain.",
+		},
+		{"in progress", msgInProgress, "In progress:"},
+		{"ready", msgReady, "Ready to start:"},
+		{"uncommitted", msgUncommitted, "Uncommitted changes:"},
+		{"none", msgNone, "  none."},
+		{
+			"hook failed",
+			msgHookFailed("stop", errBoom),
+			"Problem: the guard's stop hook failed: exit status 1",
+		},
+		{"problem", msgProblem(errBoom), "Problem: exit status 1"},
+		{
+			"no baseline",
+			msgNoBaseline(errBoom),
+			"Problem: the session's starting point was not saved, so the stop hook counts " +
+				"every uncommitted change: exit status 1",
+		},
+		{"format failed", msgFormatFailed("a.go"), "Problem: a.go could not be formatted."},
+		{
+			"lint found",
+			msgLintFound("internal/dev"),
+			"Problem: lint found issues in internal/dev after this edit. Fix them before going on.",
+		},
+		{"more lines", msgMoreLines(1), "And 1 more line."},
+		{
+			"secrets staged",
+			msgSecretsStaged([]string{".env"}),
+			"Problem: the commit stages files that may hold secrets: .env. " +
+				"Unstage them with git restore --staged, and add them to .gitignore.",
+		},
+		{
+			"verifying commit",
+			msgVerifyingCommit("abc"),
+			"Checking: commit abc with verify in a temporary worktree, which takes a few minutes.",
 		},
 	}
 	for _, tt := range tests {

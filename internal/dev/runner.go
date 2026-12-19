@@ -12,10 +12,11 @@ import (
 	"time"
 )
 
-// A command is one program the dev program runs, from the repo's root.
+// A command is one program the dev program runs.
 type command struct {
 	args []string // the program, then its arguments
 	env  []string // extra environment variables, added to the dev program's own
+	dir  string   // the folder it runs in, when not the repo's root
 }
 
 // runner runs programs. Tests replace it with a fake.
@@ -38,6 +39,7 @@ func (execRunner) run(ctx context.Context, c command) ([]byte, error) {
 	//nolint:gosec // G204: running the configured tools is this program's purpose.
 	cmd := exec.CommandContext(ctx, c.args[0], c.args[1:]...)
 	cmd.Env = append(os.Environ(), c.env...)
+	cmd.Dir = c.dir
 	cmd.WaitDelay = waitAfterCancel
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

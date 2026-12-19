@@ -20,8 +20,7 @@ func verify(ctx context.Context, e *env, fast bool) bool {
 			return false
 		}
 		if err != nil {
-			e.out.line(msgFailed(c.name))
-			e.out.line(err.Error())
+			sayFailed(e, c.name, err)
 			e.out.line(msgVerifyStopped(c.name))
 			return false
 		}

@@ -6,19 +6,19 @@ Edit files on Linux servers in a text editor on your own computer. Inside an SSH
 
 - `scripts/backlog task list --plain` and `scripts/backlog task <id> --plain`: the work. The script runs the Backlog.md version pinned in `tools/backlog` and installs it there on first use; never install Backlog.md globally.
 - `go run ./internal/dev verify`: modules, format, lint for every OS, builds for every target, tests with coverage, race detector, dead code, vulnerabilities; the last line is the verdict. Must pass before a task is done. `--fast` skips the race detector, dead code and vulnerabilities. Run it from the repo's root. It builds the pinned tools into `.tools/bin` when they are missing or the tool modules changed.
-- `go run ./internal/dev setup`: enables the git hooks (`core.hooksPath`) and builds the pinned tools into `.tools/bin`. Run once per clone. (From RD-1.3.)
+- `go run ./internal/dev setup`: enables the git hooks (`core.hooksPath`) and builds the pinned tools into `.tools/bin`. Run once per clone.
 - `go test ./internal/<pkg>/ -run <TestName>`: one test. `go test -fuzz <FuzzName> ./internal/proto/`: fuzz one target.
 - Commits are checked fast (format and lint of what is staged); a push runs the full verify on the pushed commit and takes a few minutes, so give it a long timeout.
 - Pushing needs the owner's go-ahead until they agree to pushes for this repo.
 
 ## Workflow
 
-- Work is tracked in Backlog.md. Use the CLI with `--plain`; never change files in `backlog/` directly except `backlog/config.yml` (the guard blocks the rest from RD-1.3).
+- Work is tracked in Backlog.md. Use the CLI with `--plain`; never change files in `backlog/` directly except `backlog/config.yml` (the guard blocks the rest).
   - Start: `scripts/backlog task edit <id> -s "In Progress" -a @claude --plan "<steps>"`.
   - Large tasks: break them into subtasks before coding (`scripts/backlog task create "<title>" -p <id> --ac "<criterion>"`).
   - While working: `--append-notes` with decisions, surprises and what was tested.
   - Finish: the `/finish-task <id>` skill.
-- Update the task whenever you change code. The Stop hook blocks the turn if code changed and no task did (from RD-1.3).
+- Update the task whenever you change code. The Stop hook blocks the turn if code changed and no task did, or if go build or go vet fails.
 - New work found mid-task: create a task or draft; do not widen the current task.
 - One task at a time. Small commits with Conventional Commits messages that name the task ID (`feat(proto): ... (RD-2)`).
 - Ask the owner one question at a time, with the question tool. Don't build ahead of the backlog without the owner's go-ahead.
@@ -75,5 +75,7 @@ If unsure about OpenSSH, sudo, a program that calls an editor, an editor's comma
 - deadcode exits 0 even when it finds dead code, and its result holds for one GOOS only; the dev program runs it per OS and checks the output.
 - An untracked file that is not git-ignored marks builds `+dirty` and changes the stamped version; keep build output in git-ignored folders.
 - Hook and script files must keep LF endings (`.gitattributes`) and be committed executable: `git update-index --chmod=+x FILE`.
+- Claude Code's hooks run `.claude/hooks/guard`, which runs a built copy of the dev program in `.tools/bin` and rebuilds it when a file in `internal/dev` is newer. While the dev program does not build, the last copy keeps guarding. A guard that builds but fails on every call blocks every Bash, Edit and Write call; then ask the owner to set `"disableAllHooks": true` in `.claude/settings.local.json` (Claude Code reloads it at once), fix the guard, and remove the setting again. Claude Code applies a change to `.claude/settings.json` hooks at once, in the running session.
+- The guard reads Bash and PowerShell commands word by word to find skipped hooks and writes into `backlog/`, with quoted text left out. It catches mistakes, not every way around it.
 - Released sshd versions leave forwarded socket files behind; a test that reconnects with the same socket path fails unless its sshd config sets `StreamLocalBindUnlink yes`.
 - Git on this PC has `core.autocrlf` set to true, and Python's text writes on Windows produce CRLF. `.gitattributes` keeps commits LF either way; when a script writes files, write LF (in Python, `newline=""` or `write_bytes`) so `git status` does not show files as changed after a commit.

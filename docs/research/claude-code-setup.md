@@ -53,3 +53,16 @@ Rules are checked in the order deny, ask, allow, and the first match decides. `B
 - The form of `CLAUDE_PROJECT_DIR` inside a hook on Windows. The first hook task checks it.
 - Whether a `.sh` file with CRLF line endings breaks a hook. redit's `.gitattributes` forces LF, so it does not arise.
 - How a relative `command` path resolves. redit avoids relying on it.
+
+## Update 2026-12-18, what the hooks showed in use
+
+Observed with Claude Code on this PC while adding the guard (RD-1.3):
+
+- Hook commands of the form `sh "$CLAUDE_PROJECT_DIR/.claude/hooks/guard" pre-tool` ran through Git Bash, and the variable gave a path the script could use. Its exact form (`D:\...` or `/d/...`) was not printed; the script only passes it to `dirname` and `cd`.
+- Claude Code applied a new `hooks` section in `.claude/settings.json` as soon as the file was saved, in the running session, without a restart.
+- A PreToolUse hook that exited 1 with `"onFailure": "block"` blocked the call, and Claude saw "hook error ... failed; blocking because onFailure is "block"". Since the hook covered Edit and Write too, every later tool call was blocked until the Stop hook ran.
+- The anchored matcher `^(Bash|PowerShell|Edit|Write|NotebookEdit)$` matched the Bash, PowerShell, Edit and Write tools. A denial reached Claude as "PreToolUse:PowerShell hook error: Blocked: ...".
+- A PostToolUse answer of `{"decision":"block","reason":"..."}` showed the reason to Claude as a blocking error after the edit, and Claude Code also reported that the hook had changed the file (the formatter).
+- The Answer section's plan of a bash command that first changes to `$CLAUDE_PROJECT_DIR` changed: the command runs `sh` on the script by its full path, and the script changes to the repo's root itself, from its own location.
+- The first item under Not tested, the exact form of `CLAUDE_PROJECT_DIR` on Windows, is still open.
+- To get out of a guard that blocks every call: the settings reference lists `disableAllHooks`, "Turn off hooks, a custom status line, and a custom `@` file suggestion command at once", usable in any settings file, including `.claude/settings.local.json` ([settings reference](https://code.claude.com/docs/en/settings-reference.md), [hooks](https://code.claude.com/docs/en/hooks.md)). Claude Code "watches your settings files and reloads them when they change", hooks included ([settings](https://code.claude.com/docs/en/settings.md#when-edits-take-effect)). `/hooks` is a read-only browser and cannot turn hooks off. Read through a documentation agent; not tried here.

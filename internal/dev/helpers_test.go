@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -73,20 +74,21 @@ func goodRepo(c command) ([]byte, error) {
 	return nil, nil
 }
 
-// modFileAnswer wraps a responder so that `go mod edit -json name` prints json.
+// modFileAnswer wraps a responder so that `go mod edit -json name` prints answer.
 func modFileAnswer(
-	name, json string,
+	name, answer string,
 	next func(command) ([]byte, error),
 ) func(command) ([]byte, error) {
 	return func(c command) ([]byte, error) {
 		if strings.HasSuffix(strings.Join(c.args, " "), "-json "+name) {
-			return []byte(json), nil
+			return []byte(answer), nil
 		}
 		return next(c)
 	}
 }
 
-// failOn wraps a responder so that commands containing text fail with output.
+// failOn wraps a responder so that commands containing text fail with output;
+// with a nil responder, every other command succeeds with no output.
 func failOn(text, output string, next func(command) ([]byte, error)) func(command) ([]byte, error) {
 	return func(c command) ([]byte, error) {
 		if strings.Contains(strings.Join(c.args, " "), text) {
@@ -97,6 +99,9 @@ func failOn(text, output string, next func(command) ([]byte, error)) func(comman
 				output: []byte(output),
 				err:    errors.New("exit status 1"),
 			}
+		}
+		if next == nil {
+			return nil, nil
 		}
 		return next(c)
 	}
@@ -128,7 +133,7 @@ func writeFile(t *testing.T, name, content string) {
 // advances 54 seconds each time it is read.
 func testEnv(r *fakeRunner) (*env, *bytes.Buffer) {
 	var buf bytes.Buffer
-	e := newEnv(&buf, r)
+	e := newEnv(strings.NewReader(""), &buf, &buf, r)
 	clock := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
 	e.now = func() time.Time {
 		clock = clock.Add(54 * time.Second)
@@ -140,4 +145,57 @@ func testEnv(r *fakeRunner) (*env, *bytes.Buffer) {
 // outputLines splits printed output into lines.
 func outputLines(buf *bytes.Buffer) []string {
 	return strings.Split(strings.TrimSuffix(buf.String(), "\n"), "\n")
+}
+
+// fakeGit answers the git commands the guard runs, for a repo whose changed,
+// untracked and staged files are listed; other commands go to next, or succeed.
+type fakeGit struct {
+	changed, untracked, staged []string
+	next                       func(command) ([]byte, error)
+}
+
+func (g *fakeGit) respond(c command) ([]byte, error) {
+	line := strings.Join(c.args, " ")
+	switch {
+	case line == "git rev-parse HEAD":
+		return []byte("abc123\n"), nil
+	case strings.HasPrefix(line, "git diff --name-only -z "):
+		return nulList(g.changed), nil
+	case line == "git ls-files --others --exclude-standard -z":
+		return nulList(g.untracked), nil
+	case line == "git diff --cached --name-only --diff-filter=ACMR -z":
+		return nulList(g.staged), nil
+	case g.next != nil:
+		return g.next(c)
+	}
+	return nil, nil
+}
+
+func nulList(names []string) []byte {
+	var b []byte
+	for _, n := range names {
+		b = append(append(b, n...), 0)
+	}
+	return b
+}
+
+// runHook runs one guard hook with the given input and returns its status.
+func runHook(t *testing.T, e *env, hook, input string) int {
+	t.Helper()
+	e.in = strings.NewReader(input)
+	return run(t.Context(), []string{"guard", hook}, e)
+}
+
+// blockReason reads the reason from a hook's {"decision":"block"} answer; no
+// output means the hook let Claude go on.
+func blockReason(t *testing.T, output string) string {
+	t.Helper()
+	if output == "" {
+		return ""
+	}
+	var answer struct{ Decision, Reason string }
+	if err := json.Unmarshal([]byte(output), &answer); err != nil || answer.Decision != "block" {
+		t.Fatalf("not a block decision (%v): %s", err, output)
+	}
+	return answer.Reason
 }

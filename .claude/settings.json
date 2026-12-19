@@ -19,5 +19,54 @@
 		"ask": [
 			"Bash(git push *)"
 		]
+	},
+	"hooks": {
+		"SessionStart": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard\" session-start",
+						"timeout": 120
+					}
+				]
+			}
+		],
+		"PreToolUse": [
+			{
+				"matcher": "^(Bash|PowerShell|Edit|Write|NotebookEdit)$",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard\" pre-tool",
+						"timeout": 30,
+						"onFailure": "block"
+					}
+				]
+			}
+		],
+		"PostToolUse": [
+			{
+				"matcher": "^(Edit|Write)$",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard\" post-edit",
+						"timeout": 60
+					}
+				]
+			}
+		],
+		"Stop": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard\" stop",
+						"timeout": 300
+					}
+				]
+			}
+		]
 	}
 }
