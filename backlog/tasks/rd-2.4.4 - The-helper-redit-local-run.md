@@ -4,6 +4,7 @@ title: 'The helper: redit-local run'
 status: To Do
 assignee: []
 created_date: '2026-12-19T16:59:01Z'
+updated_date: '2026-12-19T17:29:22Z'
 labels:
   - local
 milestone: m-1
@@ -23,6 +24,7 @@ cmd/redit-local run listens on 127.0.0.1 only, on the configured port, runs the 
 - [ ] #1 The helper listens only on 127.0.0.1 and serves nothing before the handshake.
 - [ ] #2 The helper listens on port 23348 by default, the port can be changed in the settings, and a taken or reserved port gets a message that says so and names the fix.
 - [ ] #3 A session opened, fetched and finished through the helper works with a fake editor, and a stranger without the key is refused.
+- [ ] #4 A saved or unchanged session deletes its folder; a cancelled or failed one keeps it and the message names its path.
 <!-- AC:END -->
 
 ## Definition of Done
@@ -35,3 +37,11 @@ cmd/redit-local run listens on 127.0.0.1 only, on the configured port, runs the 
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From the RD-2.4.2 review: Session.Write and Read take an index; pass only the helper's own indexes, never one taken from a message. Deciding to keep or delete a session's folder, and naming its path, is this task's.
+
+From the RD-2.4.2 review: when the helper runs RemoveOld, it must skip session folders it still has open, so a session left open for more than 14 days keeps its edited copy.
+<!-- SECTION:NOTES:END -->

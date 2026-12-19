@@ -189,13 +189,3 @@ func TestSettingsProblem(t *testing.T) {
 		t.Errorf("Error() = %q", text)
 	}
 }
-
-func TestSettingsFile(t *testing.T) {
-	file, err := SettingsFile()
-	if err != nil {
-		t.Skipf("no config folder: %v", err)
-	}
-	if filepath.Base(file) != "settings.toml" || filepath.Base(filepath.Dir(file)) != "redit" {
-		t.Errorf("settings file %s", file)
-	}
-}

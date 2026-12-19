@@ -1,9 +1,11 @@
 package core
 
 import (
+	"path"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -22,9 +24,11 @@ var reservedNames = func() []string {
 // in the helper's sessions folder, changing as little as it can so the editor's
 // title and the screen reader still say the real name. Characters Windows
 // refuses, which are <>:"/\|?* and the control characters below space, become
-// _, and so do bytes that are not UTF-8. A trailing dot or space, which Windows would drop, becomes _. A reserved
-// device name, which Windows checks before the first dot, gets a _ after it:
-// CON becomes CON_, and nul.tar.gz becomes nul_.tar.gz.
+// _, and so do bytes that are not UTF-8. A name longer than 150 UTF-16 units
+// is cut to that length, keeping an extension of up to 16. A trailing dot or
+// space, which Windows would drop, becomes _. A reserved device name, which
+// Windows checks before the first dot, gets a _ after it: CON becomes CON_,
+// and nul.tar.gz becomes nul_.tar.gz.
 func SafeName(name string) string {
 	var safe []rune
 	for name != "" {
@@ -35,6 +39,8 @@ func SafeName(name string) string {
 		safe = append(safe, r)
 		name = name[size:]
 	}
+	// Cut first, so a cut that ends in a dot or a space is repaired too.
+	safe = []rune(shorten(string(safe)))
 	for i := len(safe) - 1; i >= 0 && (safe[i] == '.' || safe[i] == ' '); i-- {
 		safe[i] = '_'
 	}
@@ -70,4 +76,43 @@ func SocketName(file string) (string, bool) {
 	}
 	name, ok = strings.CutSuffix(name, ".sock")
 	return name, ok && computerNames.MatchString(name)
+}
+
+// maxNameUnits is how long a name may be, in UTF-16 units, as Windows counts:
+// with the sessions folder before it, a path stays well under the 260 that
+// classic Notepad and many editors can open. A reserved device name can take
+// one _ more.
+const maxNameUnits = 150
+
+// maxExtUnits is the longest extension shorten keeps.
+const maxExtUnits = 16
+
+// shorten cuts a name that is too long, keeping its extension when that is
+// short, so the editor still knows the kind of file. It counts in one pass,
+// so a name of any length costs time in proportion to its length.
+func shorten(name string) string {
+	if utf16Len(name) <= maxNameUnits {
+		return name
+	}
+	ext := path.Ext(name)
+	if utf16Len(ext) > maxExtUnits {
+		ext = ""
+	}
+	budget := maxNameUnits - utf16Len(ext)
+	var b strings.Builder
+	for _, r := range strings.TrimSuffix(name, ext) {
+		if budget -= utf16.RuneLen(r); budget < 0 {
+			break
+		}
+		b.WriteRune(r)
+	}
+	return b.String() + ext
+}
+
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
 }

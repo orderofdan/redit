@@ -1,0 +1,159 @@
+package local
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/orderofdan/redit/internal/core"
+	"github.com/orderofdan/redit/internal/proto"
+)
+
+var sessionTime = time.Date(2026, 12, 19, 15, 30, 0, 0, time.UTC)
+
+// Each file gets its own subfolder and keeps its name, so files with the same
+// name, or names that differ only in case, never share a path, and no name
+// from the server leads out of its subfolder.
+func TestNewSession(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(t.TempDir(), "sessions")
+	tests := []struct{ path, name string }{
+		{"/etc/a.d/override.conf", "override.conf"},
+		{"/etc/b.d/override.conf", "override.conf"},
+		{"/tmp/A.txt", "A.txt"},
+		{"/tmp/a.txt", "a.txt"},
+		{"/srv/con", core.SafeName("con")},
+		{"..", core.SafeName("..")},
+		{".", core.SafeName(".")},
+		{"/", core.SafeName("/")},
+		{`C:\Users\x\a.txt`, core.SafeName(`C:\Users\x\a.txt`)},
+		{"a/../../b", "b"},
+		{strings.Repeat("n", 300), strings.Repeat("n", 150)},
+	}
+	paths := make([]string, len(tests))
+	for i, tt := range tests {
+		paths[i] = tt.path
+	}
+	s, err := NewSession(root, paths, sessionTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if !strings.HasPrefix(filepath.Base(s.Dir), "20261219-153000-") || filepath.Dir(s.Dir) != root {
+		t.Errorf("session folder %s", s.Dir)
+	}
+	seen := map[string]bool{}
+	for i, tt := range tests {
+		t.Run(
+			tt.path,
+			func(t *testing.T) {
+				t.Parallel()
+				file := s.Files[i]
+				if filepath.Base(file) != tt.name ||
+					filepath.Dir(file) != filepath.Join(s.Dir, strconv.Itoa(i+1)) {
+					t.Errorf("%q is at %s, want %s in subfolder %d", tt.path, file, tt.name, i+1)
+				}
+				if writeErr := s.Write(i, []byte("x")); writeErr != nil {
+					t.Errorf("write: %v", writeErr)
+				}
+			},
+		)
+		seen[strings.ToLower(s.Files[i])] = true
+	}
+	if len(seen) != len(tests) {
+		t.Error("two files share a path")
+	}
+	other, err := NewSession(root, paths, sessionTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Close() })
+	if other.Dir == s.Dir {
+		t.Error("two sessions at the same time share a folder")
+	}
+}
+
+func TestSessionFiles(t *testing.T) {
+	t.Parallel()
+	s := newSession(t, "/etc/hosts")
+	if err := s.Write(0, []byte("127.0.0.1 localhost\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Read(0); err != nil || string(got) != "127.0.0.1 localhost\n" {
+		t.Errorf("read %q, %v", got, err)
+	}
+	if err := os.WriteFile(
+		s.Files[0],
+		bytes.Repeat([]byte("x"), proto.MaxFileSize+1),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Read(0); !errors.Is(err, core.ErrTooLarge) {
+		t.Errorf("a copy too large: %v", err)
+	}
+	if err := s.Remove(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.Dir); err == nil {
+		t.Error("the folder is still there")
+	}
+}
+
+// Folders kept after a cancel or failure are removed two weeks after they
+// were made, judged by the time in their names; other entries stay.
+func TestRemoveOld(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	// 20261205-115959 is a second more than 14 days old; 20261205-120000 is exactly 14.
+	for _, name := range []string{
+		"20261130-120000-aaaaaaaa", "20261205-115959-cccccccc", "20261205-120000-dddddddd",
+		"20261218-120000-bbbbbbbb", "notes", "20261101-x",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, name, "1"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := RemoveOld(root, now); err != nil {
+		t.Fatal(err)
+	}
+	left, _ := os.ReadDir(root)
+	var names []string
+	for _, entry := range left {
+		names = append(names, entry.Name())
+	}
+	if want := []string{
+		"20261101-x",
+		"20261205-120000-dddddddd",
+		"20261218-120000-bbbbbbbb",
+		"notes",
+	}; !slices.Equal(
+		names,
+		want,
+	) {
+		t.Errorf("left %q, want %q", names, want)
+	}
+	if err := RemoveOld(filepath.Join(root, "missing"), now); err != nil {
+		t.Errorf("a missing sessions folder: %v", err)
+	}
+}
+
+// A subfolder that cannot be made is a problem, not a half-made session.
+func TestFillFails(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "1"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := fill(dir, []string{"/etc/hosts"}); err == nil {
+		_ = s.Close()
+		t.Error("a session was filled over a file named 1")
+	}
+}
