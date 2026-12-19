@@ -315,6 +315,9 @@ func checkSpoken(t *testing.T, line string) {
 		"Unchanged: ",
 		"Cancelled: ",
 		"Kept: ",
+		"Change: ",
+		"Make this change? ",
+		"Done: ",
 		"Problem: ",
 	}
 	if !hasAnyPrefix(line, words) {

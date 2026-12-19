@@ -6,7 +6,15 @@ Inside an SSH session, `redit /etc/nginx/nginx.conf` opens the file in your edit
 
 redit is made for screen reader users, who find terminal editors such as nano hard to use. Everything it says is short, starts with a status word, and is worded the same way each time.
 
-Status: the first milestone, the first edit, is being built. `redit` on a server and `redit-local run` on your computer exist, each tested against a stand-in for the other, but cannot be used yet: `redit-local setup`, which makes the key and prepares a server's SSH settings, comes next, and the first test of both together through SSH follows it. The design is `docs/DESIGN.md`; the reasons are in `docs/decisions/` and the facts in `docs/research/`.
+Status: the first milestone, the first edit, is being built. `redit`, `redit-local run` and `redit-local setup` exist and are tested, each against a stand-in for the other side; the first test of all of them together through a real SSH server comes next, then your first edit.
+
+## Trying it
+
+1. Build `redit-local` with `redit` for Linux inside it: `go run ./internal/dev dist`. The program is `dist/redit-local.exe` on Windows and `dist/redit-local` elsewhere.
+2. On Windows, Notepad is the editor by default; on macOS and Linux, set `editor_command` in the settings file first (`docs/SETTINGS.md`).
+3. Prepare a server: `dist/redit-local setup HOST`, where HOST is the name you type after `ssh`, with the same capital letters. setup lists each change, one at a time, and asks; type `y` and press Enter for each you want. It makes this computer's key, installs `redit` as `~/.local/bin/redit` on the server, copies the key there, and adds a few lines for HOST to your SSH config, between two comment lines that mark them as setup's.
+4. Start the helper and leave it running: `dist/redit-local run`.
+5. Connect with `ssh HOST` and edit: `~/.local/bin/redit FILE`, or `redit FILE` when `~/.local/bin` is on your PATH there. Press Enter in the SSH terminal to save the changes to the server, or C to cancel.
 
 ## Working on redit
 

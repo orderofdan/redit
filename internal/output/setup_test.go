@@ -116,6 +116,167 @@ func TestSetup(t *testing.T) {
 				"failed: is not a computer name setup gives. Run setup again, and if it fails the same way, report it at " +
 				issues,
 		},
+		{
+			"create key",
+			ChangeCreateKey(`C:\Users\u\AppData\Local\redit\key`),
+			`Change: make this computer's key ` +
+				`in C:\Users\u\AppData\Local\redit\key, readable only by you.`,
+		},
+		{
+			"replace local key",
+			ChangeReplaceLocalKey("/k"),
+			"Change: the key in /k cannot be used, so make a new one " +
+				"there. Every server set up with the old key then needs setup again.",
+		},
+		{
+			"install redit",
+			ChangeInstallRedit("web1", "x86_64", false),
+			"Change: install redit for x86_64 on web1 as " +
+				"~/.local/bin/redit.",
+		},
+		{
+			"replace redit",
+			ChangeInstallRedit("web1", "x86_64", true),
+			"Change: replace redit on web1 with the one " +
+				"built into this redit-local, as ~/.local/bin/redit.",
+		},
+		{"replace key", ChangeReplaceKey("web1", ".redit/keys/pc.key"), "Change: replace the key " +
+			"~/.redit/keys/pc.key on web1. Another computer with this computer's name may use it, and redit would " +
+			"stop working from there until you run setup there again."},
+		{
+			"private dir",
+			ChangePrivateDir("web1"),
+			"Change: make ~/.redit and its keys folder on web1 readable only " +
+				"by you; others can read them now.",
+		},
+		{
+			"add config",
+			ChangeConfig("/c", "web1", []string{"RemoteForward /x 127.0.0.1:1"}, false),
+			"Change: add " +
+				"these lines for web1 to /c, between two comment lines that mark them as setup's: Host web1, then " +
+				"RemoteForward /x 127.0.0.1:1.",
+		},
+		{
+			"replace config",
+			ChangeConfig("/c", "web1", []string{"RemoteForward /x 127.0.0.1:1"}, true),
+			"Change: " +
+				"replace setup's lines for web1 in /c, between two comment lines that mark them as setup's: Host web1, " +
+				"then RemoteForward /x 127.0.0.1:1.",
+		},
+		{"ask", Ask(), "Make this change? Type y and press Enter for yes; anything else is no."},
+		{"unchanged", SetupUnchanged("web1"), "Unchanged: web1 is already set up for redit."},
+		{
+			"nothing agreed",
+			SetupNothingAgreed("web1"),
+			"Cancelled: nothing was changed on web1 or in your SSH config.",
+		},
+		{
+			"done",
+			SetupDone("web1"),
+			"Done: web1 is set up for redit. Start redit-local run on this computer, connect " +
+				"with ssh web1, and edit a file there with ~/.local/bin/redit FILE.",
+		},
+		{
+			"partly",
+			SetupPartly("web1"),
+			"Done: the changes you agreed to are made for web1. redit may not work there " +
+				"until you make the others; run setup again to be asked again.",
+		},
+		{
+			"usage",
+			SetupUsage(),
+			"Problem: setup needs the name of one server. Give the name you type after ssh, for " +
+				"example: redit-local setup web1",
+		},
+		{
+			"bad host",
+			BadHost("dan@web1"),
+			"Problem: dan@web1 is not a single host name ssh can match. Use the name " +
+				"you type after ssh, without user@, a port or a path, for example: redit-local setup web1",
+		},
+		{
+			"socket character",
+			SocketPathBadCharacter("web1", "/home/o'neil/.redit"),
+			"Problem: the folder for " +
+				"redit's socket on web1, /home/o'neil/.redit, holds a character ssh does not accept in a config. Ask " +
+				"for help at " + issues,
+		},
+		{
+			"socket too long",
+			SocketPathTooLong("web1", "/h/.redit"),
+			"Problem: the path of redit's socket in " +
+				"/h/.redit on web1 is longer than a socket's path may be. Ask for help at " + issues,
+		},
+		{
+			"broken block",
+			ConfigBrokenBlock("/c", "web1"),
+			"Problem: setup did not change /c, because its comment " +
+				"lines for web1 are there without their end line, out of order, or twice. Remove setup's lines for web1 " +
+				"from it, then run setup again.",
+		},
+		{
+			"not plain text",
+			ConfigNotPlainText("/c"),
+			"Problem: setup did not change /c, because it is not saved as " +
+				"plain UTF-8 text with Unix or Windows line endings and no byte order mark. Save it that way in your " +
+				"editor, then run setup again.",
+		},
+		{
+			"changed meanwhile",
+			ConfigChangedMeanwhile("/c"),
+			"Problem: setup did not change /c, because it changed " +
+				"while setup was running. Run setup again, so it can look and ask again.",
+		},
+		{
+			"not written",
+			ConfigNotWritten("/c", errors.New("access is denied")),
+			"Problem: setup could not change " +
+				"/c: access is denied. Check that you can open it, then run setup again.",
+		},
+		{
+			"not restored",
+			ConfigNotRestored("/c", "/k/copy", errors.New("disk full")),
+			"Problem: setup changed /c " +
+				"and could not put the earlier one back: disk full. Your earlier config is in /k/copy; copy it over /c.",
+		},
+		{
+			"restored",
+			ConfigRestored("/c", "line 5: Bad configuration option: x"),
+			"Problem: ssh could not read /c " +
+				"after setup changed it: line 5: Bad configuration option: x, so setup put the old one back. Run setup " +
+				"again, and if it fails the same way, report it at " + issues,
+		},
+		{
+			"not used",
+			ConfigNotUsed("/c", "web1"),
+			"Problem: ssh reads its settings for web1 without setup's lines " +
+				"in /c, so setup put the old one back. Check that /c is the config this ssh reads, and that no earlier " +
+				"line in it turns forwarding off for web1, then run setup again.",
+		},
+		{
+			"copy key",
+			ChangeCopyKey("web1", ".redit/keys/pc.key"),
+			"Change: copy this computer's key to web1 as " +
+				"~/.redit/keys/pc.key, readable only by you.",
+		},
+		{
+			"stopped at a question",
+			SetupStoppedAtQuestion("web1"),
+			"Cancelled: setup for web1 stopped; nothing was " +
+				"changed.",
+		},
+		{
+			"stopped before the config",
+			SetupStoppedBeforeConfig("web1"),
+			"Cancelled: setup for web1 stopped after the " +
+				"changes on the server; your SSH config is as it was.",
+		},
+		{
+			"new config not removed",
+			ConfigNewNotRemoved("/c", errors.New("access is denied")),
+			"Problem: setup made " +
+				"/c and could not remove it again: access is denied. Delete it, then run setup again.",
+		},
 	}
 	checkLines(t, tests)
 }

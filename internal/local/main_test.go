@@ -126,12 +126,16 @@ func TestRun(t *testing.T) {
 
 func TestMainUsage(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{nil, {"setup"}, {"run", "extra"}} {
+	for _, args := range [][]string{nil, {"setup"}, {"run", "extra"}, {"setup", "a", "b"}, {"doctor"}} {
 		errs := make(lines, 1)
-		if got := Main(args, io.Discard, errs); got != exitFailed {
+		if got := Main(args, strings.NewReader(""), io.Discard, errs); got != exitFailed {
 			t.Errorf("Main(%q) = %d, want %d", args, got, exitFailed)
 		}
-		if line := errs.next(t); line != output.LocalUsage(args) {
+		want := output.LocalUsage(args)
+		if len(args) > 0 && args[0] == "setup" {
+			want = output.SetupUsage()
+		}
+		if line := errs.next(t); line != want {
 			t.Errorf("Main(%q) said %q", args, line)
 		}
 	}
@@ -172,5 +176,16 @@ func TestKeyFile(t *testing.T) {
 	root, _ := SessionsRoot()
 	if file, err := KeyFile(); err != nil || file != filepath.Join(filepath.Dir(root), "key") {
 		t.Errorf("key file %s, %v", file, err)
+	}
+}
+
+// setup reads its settings and goes on even without an editor, which it does
+// not need, as far as checking the host.
+func TestRunSetup(t *testing.T) {
+	placesIn(t)
+	var errs strings.Builder
+	if RunSetup(t.Context(), "dan@web1", strings.NewReader(""), io.Discard, &errs) != exitFailed ||
+		errs.String() != output.BadHost("dan@web1")+"\n" {
+		t.Errorf("errors %q", errs.String())
 	}
 }

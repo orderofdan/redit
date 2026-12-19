@@ -1,0 +1,447 @@
+package local
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/orderofdan/redit/internal/core"
+	"github.com/orderofdan/redit/internal/output"
+	"github.com/orderofdan/redit/internal/proto"
+)
+
+// A Setup prepares one server for redit: redit-local setup HOST. It lists
+// each change and makes only those the user agrees to.
+type Setup struct {
+	Host       string
+	Name       string // this computer's name, from core.ComputerName
+	Port       int
+	KeyFile    string
+	ConfigFile string // the user's SSH config
+	Server     Server
+	Resolve    func(ctx context.Context, host string) (string, error) // what ssh -G HOST prints
+	Answers    *bufio.Reader
+	Out        io.Writer
+	Errors     io.Writer
+
+	reditFor  func(machine string) ([]byte, error)                  // ReditFor; tests replace it
+	putConfig func(file string, content []byte, existed bool) error // putConfig; tests replace it
+	reader    *answerReader
+	cancelled bool // the user stopped setup at a question
+	needed    int  // changes to the server and the config listed
+	agreed    int  // of those, the ones agreed to
+}
+
+// Run prepares the server and returns setup's exit status.
+func (s *Setup) Run(ctx context.Context) int {
+	if core.CheckHost(s.Host) != nil {
+		return s.problem(output.BadHost(s.Host))
+	}
+	s.reader = newAnswerReader(s.Answers)
+	defer s.reader.stop()
+	keyText, ok := s.key(ctx)
+	if !ok {
+		return exitFailed
+	}
+	probe, err := ProbeServer(ctx, s.Server, s.Name)
+	if err != nil {
+		return s.problem(ServerProblem(s.Host, err))
+	}
+	program, err := s.program(probe.Machine)
+	if err != nil {
+		return s.problem(ReditProblem(s.Host, err))
+	}
+	config, ok := s.planConfig(probe)
+	if !ok {
+		return exitFailed
+	}
+	install := s.planServer(ctx, probe, keyText, program)
+	config.agreed = config.changed && s.ask(ctx, config.question, true)
+	if s.cancelled || ctx.Err() != nil {
+		s.say(output.SetupStoppedAtQuestion(s.Host))
+		return exitFailed
+	}
+	return s.apply(ctx, install, config)
+}
+
+func (s *Setup) program(machine string) ([]byte, error) {
+	if s.reditFor != nil {
+		return s.reditFor(machine)
+	}
+	return ReditFor(machine)
+}
+
+// An answerReader reads one line of the user's answers each time a question
+// asks for one, and never between questions, when ssh may be asking on the
+// same terminal for a password or a host key.
+type answerReader struct {
+	requests chan struct{}
+	replies  chan string
+}
+
+func newAnswerReader(r *bufio.Reader) *answerReader {
+	a := &answerReader{requests: make(chan struct{}), replies: make(chan string, 1)}
+	go func() {
+		for range a.requests {
+			line, _ := r.ReadString(
+				'\n',
+			) // the end of the input, or an error, gives "", which is no
+			a.replies <- line
+		}
+	}()
+	return a
+}
+
+// read gives the next line, or false when ctx ends first.
+func (a *answerReader) read(ctx context.Context) (string, bool) {
+	select {
+	case a.requests <- struct{}{}:
+	case <-ctx.Done():
+		return "", false
+	}
+	select {
+	case line := <-a.replies:
+		return line, ctx.Err() == nil
+	case <-ctx.Done():
+		return "", false
+	}
+}
+
+func (a *answerReader) stop() { close(a.requests) }
+
+// key reads this computer's key, or makes it when there is none, or a new one
+// when the file does not hold a key, each when the user agrees; without a key
+// nothing else can work, so a refusal ends setup.
+func (s *Setup) key(ctx context.Context) ([]byte, bool) {
+	key, err := ReadKey(s.KeyFile)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, proto.ErrKeyFormat) {
+		key, err = s.newKey(ctx, errors.Is(err, fs.ErrNotExist))
+		if key == nil && err == nil {
+			return nil, false
+		}
+	}
+	if keyErr, ok := errors.AsType[*KeyError](err); ok {
+		return nil, s.fail(keyErr.Problem())
+	}
+	if err != nil {
+		return nil, s.fail(output.SetupFailed(s.Host, err))
+	}
+	return []byte(hex.EncodeToString(key) + "\n"), true
+}
+
+// newKey asks to make the key, replacing a file that does not hold one, and
+// makes it; it gives neither a key nor an error when the user declined.
+func (s *Setup) newKey(ctx context.Context, missing bool) ([]byte, error) {
+	change := output.ChangeReplaceLocalKey(s.KeyFile)
+	if missing {
+		change = output.ChangeCreateKey(s.KeyFile)
+	}
+	if !s.ask(ctx, change, false) {
+		if s.cancelled {
+			s.say(output.SetupStoppedAtQuestion(s.Host))
+		} else {
+			s.say(output.SetupNothingAgreed(s.Host))
+		}
+		return nil, nil
+	}
+	if !missing {
+		if err := os.Remove(s.KeyFile); err != nil {
+			return nil, &KeyError{File: s.KeyFile, Err: err}
+		}
+	}
+	key, err := CreateKey(s.KeyFile)
+	if errors.Is(err, fs.ErrExist) { // another setup made it just now
+		return ReadKey(s.KeyFile)
+	}
+	return key, err
+}
+
+// planServer asks about each change the server needs, and gives the agreed
+// ones, with what the probe found, so nothing changed since is replaced. A
+// missing ~/.redit is made private with the key, so only an open one is a
+// change of its own.
+func (s *Setup) planServer(
+	ctx context.Context,
+	p core.Probe,
+	keyText, program []byte,
+) core.Install {
+	in := core.Install{Name: s.Name, KeyWas: p.KeySum, ReditWas: p.ReditSum}
+	if p.ReditDir == core.DirOpen && s.ask(ctx, output.ChangePrivateDir(s.Host), true) {
+		in.MakeDir = true
+	}
+	if p.ReditSum != core.Sum(program) &&
+		s.ask(ctx, output.ChangeInstallRedit(s.Host, p.Machine, p.ReditSum != ""), true) {
+		in.Redit = program
+	}
+	keyChange := output.ChangeCopyKey(s.Host, core.ServerKey(s.Name))
+	if p.KeySum != "" {
+		keyChange = output.ChangeReplaceKey(s.Host, core.ServerKey(s.Name))
+	}
+	if p.KeySum != core.Sum(keyText) && s.ask(ctx, keyChange, true) {
+		in.Key = keyText
+	}
+	return in
+}
+
+// configChange is the SSH config as it was and as setup would write it, the
+// question that asks about it, and the socket the forward makes on the
+// server.
+type configChange struct {
+	old, updated string
+	existed      bool
+	changed      bool
+	agreed       bool
+	question     string
+	socket       string
+}
+
+// planConfig works out setup's block for the host in the SSH config before
+// anything is asked, so a config or socket setup cannot use stops it first.
+func (s *Setup) planConfig(p core.Probe) (configChange, bool) {
+	dir := core.SocketDir(p)
+	line, err := core.ForwardLine(dir, s.Name, s.Port)
+	switch {
+	case errors.Is(err, core.ErrLongSocketPath):
+		return configChange{}, s.fail(output.SocketPathTooLong(s.Host, dir))
+	case err != nil:
+		return configChange{}, s.fail(output.SocketPathBadCharacter(s.Host, dir))
+	}
+	old, err := os.ReadFile(s.ConfigFile)
+	existed := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return configChange{}, s.fail(output.ConfigNotWritten(s.ConfigFile, err))
+	}
+	updated, changed, err := core.SetHostBlock(string(old), s.Host, []string{line})
+	switch {
+	case errors.Is(err, core.ErrBrokenBlock):
+		return configChange{}, s.fail(output.ConfigBrokenBlock(s.ConfigFile, s.Host))
+	case err != nil:
+		return configChange{}, s.fail(output.ConfigNotPlainText(s.ConfigFile))
+	}
+	return configChange{
+		old:     string(old),
+		updated: updated,
+		existed: existed,
+		changed: changed,
+		question: output.ChangeConfig(
+			s.ConfigFile,
+			s.Host,
+			[]string{line},
+			core.HasHostBlock(string(old), s.Host),
+		),
+		socket: path.Join(dir, core.SocketFile(s.Name)),
+	}, true
+}
+
+// apply makes the agreed changes, the server's first, then says what was done.
+func (s *Setup) apply(ctx context.Context, in core.Install, config configChange) int {
+	switch {
+	case s.needed == 0:
+		s.say(output.SetupUnchanged(s.Host))
+		return exitOK
+	case s.agreed == 0:
+		s.say(output.SetupNothingAgreed(s.Host))
+		return exitFailed
+	}
+	if in.MakeDir || in.Key != nil || in.Redit != nil {
+		if err := InstallOnServer(ctx, s.Server, in); err != nil {
+			return s.problem(ServerProblem(s.Host, err))
+		}
+	}
+	if config.agreed && !s.writeConfig(ctx, config) {
+		return exitFailed
+	}
+	if s.agreed < s.needed {
+		s.say(output.SetupPartly(s.Host))
+	} else {
+		s.say(output.SetupDone(s.Host))
+	}
+	return exitOK
+}
+
+// ask lists a change and asks whether to make it; only y or yes agrees, and
+// the end of the input or a stop is no. A change counts toward Done only when
+// it is to the server or the config.
+func (s *Setup) ask(ctx context.Context, change string, counts bool) bool {
+	if s.cancelled {
+		return false
+	}
+	if counts {
+		s.needed++
+	}
+	s.say(change)
+	s.say(output.Ask())
+	answer, ok := s.reader.read(ctx)
+	if !ok {
+		s.cancelled = true
+		return false
+	}
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	if answer != "y" && answer != "yes" {
+		return false
+	}
+	if counts {
+		s.agreed++
+	}
+	return true
+}
+
+func (s *Setup) say(line string) {
+	_ = output.Say(s.Out, line) // the terminal is gone if this fails; setup's outcome stands
+}
+
+func (s *Setup) problem(line string) int {
+	_ = output.Say(s.Errors, line) // as for say
+	return exitFailed
+}
+
+// fail says a problem and gives false, for the steps that report success.
+func (s *Setup) fail(line string) bool {
+	s.problem(line)
+	return false
+}
+
+// writeConfig writes the SSH config, after checking nothing changed it since
+// setup read it and keeping a private copy of it, then checks with ssh -G
+// that ssh reads it and the forward is there; on any failure or a stop it
+// puts the old one back.
+func (s *Setup) writeConfig(ctx context.Context, c configChange) bool {
+	now, err := os.ReadFile(s.ConfigFile)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return s.fail(output.ConfigNotWritten(s.ConfigFile, err))
+	}
+	if string(now) != c.old || (err == nil) != c.existed {
+		return s.fail(output.ConfigChangedMeanwhile(s.ConfigFile))
+	}
+	if ctx.Err() != nil {
+		s.say(output.SetupStoppedBeforeConfig(s.Host))
+		return false
+	}
+	backup, madeDir, err := s.prepareConfig(c)
+	if err != nil {
+		return s.fail(output.ConfigNotWritten(s.ConfigFile, err))
+	}
+	put := s.putConfig
+	if put == nil {
+		put = putConfig
+	}
+	if err := put(s.ConfigFile, []byte(c.updated), c.existed); err != nil {
+		return s.putBack(c, backup, madeDir, output.ConfigNotWritten(s.ConfigFile, err), false)
+	}
+	resolved, resolveErr := s.Resolve(ctx, s.Host)
+	switch {
+	case ctx.Err() != nil:
+		return s.putBack(c, backup, madeDir, output.SetupStoppedBeforeConfig(s.Host), true)
+	case resolveErr == nil && strings.Contains(resolved, "\nremoteforward "+c.socket+" "):
+		removeCopy(backup)
+		return true
+	case resolveErr == nil:
+		return s.putBack(c, backup, madeDir, output.ConfigNotUsed(s.ConfigFile, s.Host), false)
+	}
+	said := ""
+	if sshErr, ok := errors.AsType[*SSHError](resolveErr); ok {
+		said = sshErr.Said
+	}
+	return s.putBack(c, backup, madeDir, output.ConfigRestored(s.ConfigFile, said), false)
+}
+
+// prepareConfig keeps a private copy of the config beside the key before it
+// is changed, and makes ~/.ssh, private, when it is not there. A copy left by
+// a run that crashed is kept; each copy has its own name.
+func (s *Setup) prepareConfig(c configChange) (backup string, madeDir bool, err error) {
+	if c.existed {
+		backup = filepath.Join(filepath.Dir(s.KeyFile), "ssh-config-before-setup-"+
+			time.Now().Format("20060102-150405")+"-"+strconv.Itoa(os.Getpid()))
+		if err := writePrivateFile(backup, []byte(c.old)); err != nil {
+			return "", false, err
+		}
+	}
+	dir := filepath.Dir(s.ConfigFile)
+	if _, statErr := os.Stat(dir); errors.Is(statErr, fs.ErrNotExist) {
+		if err := makePrivateDir(dir); err != nil {
+			removeCopy(backup)
+			return "", false, err
+		}
+		madeDir = true
+	}
+	return backup, madeDir, nil
+}
+
+// putBack puts the config back as it was and says line, a problem or, for a
+// stop, a status line, or says where the copy is when it cannot.
+func (s *Setup) putBack(
+	c configChange,
+	backup string,
+	madeDir bool,
+	line string,
+	stopped bool,
+) bool {
+	var err error
+	if c.existed {
+		err = putConfig(s.ConfigFile, []byte(c.old), true)
+	} else if removeErr := os.Remove(s.ConfigFile); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+		err = fmt.Errorf("remove %s: %w", s.ConfigFile, removeErr)
+	}
+	switch {
+	case err != nil && c.existed:
+		return s.fail(output.ConfigNotRestored(s.ConfigFile, backup, err))
+	case err != nil:
+		return s.fail(output.ConfigNewNotRemoved(s.ConfigFile, err))
+	}
+	if madeDir {
+		_ = os.Remove(filepath.Dir(s.ConfigFile)) // empty again; if not, it stays
+	}
+	removeCopy(backup)
+	if stopped {
+		s.say(line)
+		return false
+	}
+	return s.fail(line)
+}
+
+// removeCopy deletes the copy of the config once it is not needed.
+func removeCopy(backup string) {
+	if backup != "" {
+		_ = os.Remove(backup) // the config is right; a copy left behind does no harm
+	}
+}
+
+// putConfig writes the config: in place when it exists, keeping the file and
+// its permissions, and as a new file only the user can read otherwise.
+func putConfig(file string, content []byte, existed bool) error {
+	if !existed {
+		return writePrivateFile(file, content)
+	}
+	//nolint:gosec // G304: the user's own SSH config.
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", file, err)
+	}
+	return writeSyncClose(f, content)
+}
+
+// ResolveWithSSH is what ssh -G HOST prints: the settings ssh would use for
+// the host, read from the user's SSH config without connecting. A failure is
+// an SSHError with ssh's own last line.
+func ResolveWithSSH(ctx context.Context, host string) (string, error) {
+	var out, errs bytes.Buffer
+	//nolint:gosec // G204: a host core.CheckHost passed, after --.
+	cmd := exec.CommandContext(ctx, "ssh", "-G", "--", host)
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	if err := cmd.Run(); err != nil {
+		return "", &SSHError{Host: host, Said: lastLine(errs.String()), Err: err}
+	}
+	return "\n" + out.String(), nil
+}

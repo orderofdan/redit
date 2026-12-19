@@ -105,20 +105,7 @@ func TestHelper(t *testing.T) {
 			"no place",
 			NoPlace(errors.New("$HOME is not defined")),
 			"Problem: redit-local cannot find the folders for " +
-				"its settings and copies: $HOME is not defined. Check that your user has a home folder, then start " +
-				"redit-local run again.",
-		},
-		{
-			"no command",
-			LocalUsage(nil),
-			"Problem: redit-local needs a command. Run redit-local run, which waits " +
-				"for redit and opens files in your editor.",
-		},
-		{
-			"unknown command",
-			LocalUsage([]string{"setup"}),
-			"Problem: redit-local does not know the command setup. " +
-				"Run redit-local run, which waits for redit and opens files in your editor.",
+				"its settings and copies: $HOME is not defined. Check that your user has a home folder, then try again.",
 		},
 		{
 			"kept after cancel",
@@ -175,6 +162,19 @@ func TestHelper(t *testing.T) {
 			AcceptFailed(errors.New("too many open files")),
 			"Problem: redit-local stopped taking " +
 				"connections: too many open files. Start redit-local run again, and if it fails the same way, report it at https://github.com/orderofdan/redit/issues.",
+		},
+		{
+			"no command",
+			LocalUsage(nil),
+			"Problem: redit-local needs a command. Run redit-local setup HOST, which " +
+				"prepares a server for redit, or redit-local run, which waits for redit and opens files in your editor.",
+		},
+		{
+			"unknown command",
+			LocalUsage([]string{"doctor"}),
+			"Problem: redit-local does not know the command doctor. " +
+				"Run redit-local setup HOST, which prepares a server for redit, or redit-local run, which waits for redit " +
+				"and opens files in your editor.",
 		},
 	}
 	checkLines(t, tests)

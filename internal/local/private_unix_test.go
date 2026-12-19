@@ -3,6 +3,7 @@
 package local
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -60,5 +61,26 @@ func TestRemoveOldGoesOn(t *testing.T) {
 	}
 	if _, err := os.Stat(gone); err == nil {
 		t.Error("the removable folder was kept")
+	}
+}
+
+// The key setup makes is readable by the user alone, whatever the umask, and
+// an existing key is never replaced.
+func TestCreateKeyIsPrivateOnUnix(t *testing.T) {
+	old := syscall.Umask(0)
+	t.Cleanup(func() { syscall.Umask(old) })
+	file := filepath.Join(t.TempDir(), "redit", "key")
+	key, err := CreateKey(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, statErr := os.Stat(file); statErr != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the key: %v, %v", info, statErr)
+	}
+	if read, readErr := ReadKey(file); readErr != nil || !bytes.Equal(read, key) {
+		t.Errorf("read back %x, %v", read, readErr)
+	}
+	if _, err = CreateKey(file); err == nil {
+		t.Error("an existing key was replaced")
 	}
 }

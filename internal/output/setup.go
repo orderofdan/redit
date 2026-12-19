@@ -71,7 +71,19 @@ func ServerFileUnreadable(host, file string) string {
 	)
 }
 
-// SetupCancelled says setup was stopped.
+// SetupStoppedAtQuestion says setup was stopped at a question, before it
+// changed anything.
+func SetupStoppedAtQuestion(host string) string {
+	return "Cancelled: setup for " + host + " stopped; nothing was changed."
+}
+
+// SetupStoppedBeforeConfig says setup was stopped after the server's changes
+// and before the SSH config was changed, or with it put back.
+func SetupStoppedBeforeConfig(host string) string {
+	return "Cancelled: setup for " + host + " stopped after the changes on the server; your SSH config is as it was."
+}
+
+// SetupCancelled says setup was stopped while it worked on the server.
 func SetupCancelled(host string) string {
 	return "Cancelled: setup for " + host + " stopped. Each file it was changing there is either unchanged or " +
 		"fully replaced."
@@ -140,4 +152,187 @@ func saying(said string) string {
 		return ""
 	}
 	return ": " + strings.TrimSuffix(said, ".")
+}
+
+// The changes setup lists, each followed by Ask.
+
+// ChangeCreateKey says setup will make this computer's key.
+func ChangeCreateKey(file string) string {
+	return "Change: make this computer's key in " + file + ", readable only by you."
+}
+
+// ChangeReplaceLocalKey says the key file cannot be used and setup will make
+// a new one, after which every server needs setup again.
+func ChangeReplaceLocalKey(file string) string {
+	return "Change: the key in " + file + " cannot be used, so make a new one there. Every server set up with the " +
+		"old key then needs setup again."
+}
+
+// ChangeInstallRedit says setup will install or replace redit on the server.
+func ChangeInstallRedit(host, machine string, replace bool) string {
+	if replace {
+		return "Change: replace redit on " + host + " with the one built into this redit-local, as ~/.local/bin/redit."
+	}
+	return "Change: install redit for " + machine + " on " + host + " as ~/.local/bin/redit."
+}
+
+// ChangeCopyKey says setup will copy this computer's key to the server.
+func ChangeCopyKey(host, file string) string {
+	return "Change: copy this computer's key to " + host + " as ~/" + file + ", readable only by you."
+}
+
+// ChangeReplaceKey says setup will replace a key of the same name, which
+// another computer with this computer's name may use.
+func ChangeReplaceKey(host, file string) string {
+	return "Change: replace the key ~/" + file + " on " + host + ". Another computer with this computer's name may " +
+		"use it, and redit would stop working from there until you run setup there again."
+}
+
+// ChangePrivateDir says setup will make ~/.redit private on the server.
+func ChangePrivateDir(host string) string {
+	return "Change: make ~/.redit and its keys folder on " + host + " readable only by you; others can read them now."
+}
+
+// ChangeConfig says setup will add or replace its lines for host in the SSH
+// config.
+func ChangeConfig(file, host string, lines []string, replace bool) string {
+	verb := "add these lines for " + host + " to "
+	if replace {
+		verb = "replace setup's lines for " + host + " in "
+	}
+	return "Change: " + verb + file + ", between two comment lines that mark them as setup's: Host " + host +
+		", then " + strings.Join(
+		lines,
+		", then ",
+	) + "."
+}
+
+// Ask asks whether to make the change just listed.
+func Ask() string {
+	return "Make this change? Type y and press Enter for yes; anything else is no."
+}
+
+// SetupUnchanged says the server and the SSH config need nothing.
+func SetupUnchanged(host string) string {
+	return "Unchanged: " + host + " is already set up for redit."
+}
+
+// SetupNothingAgreed says the user declined every change.
+func SetupNothingAgreed(host string) string {
+	return "Cancelled: nothing was changed on " + host + " or in your SSH config."
+}
+
+// SetupDone says setup made the changes, and how to use redit now.
+func SetupDone(host string) string {
+	return "Done: " + host + " is set up for redit. Start redit-local run on this computer, connect with ssh " + host +
+		", and edit a file there with ~/.local/bin/redit FILE."
+}
+
+// SetupPartly says setup made only some of the changes, so redit may not work.
+func SetupPartly(host string) string {
+	return "Done: the changes you agreed to are made for " + host + ". redit may not work there until you make the " +
+		"others; run setup again to be asked again."
+}
+
+// SetupUsage says setup needs one server's name.
+func SetupUsage() string {
+	return problem(
+		"setup needs the name of one server",
+		"Give the name you type after ssh, for example: "+
+			"redit-local setup web1",
+	)
+}
+
+// BadHost says the host cannot be written into an SSH config's Host line.
+func BadHost(host string) string {
+	return problem(
+		quoteName(host)+" is not a single host name ssh can match",
+		"Use the name you type after ssh, without user@, a port or a path, for example: redit-local setup web1",
+	)
+}
+
+// SocketPathBadCharacter says the server's socket folder holds a character
+// ssh refuses in a config.
+func SocketPathBadCharacter(host, dir string) string {
+	return problem(
+		"the folder for redit's socket on "+host+", "+dir+", holds a character ssh does not accept in a config",
+		"Ask for help at "+issuesPage+".",
+	)
+}
+
+// SocketPathTooLong says the server's socket path is too long for a socket.
+func SocketPathTooLong(host, dir string) string {
+	return problem(
+		"the path of redit's socket in "+dir+" on "+host+" is longer than a socket's path may be",
+		"Ask for help at "+issuesPage+".",
+	)
+}
+
+// ConfigBrokenBlock says setup's markers in the config are broken.
+func ConfigBrokenBlock(file, host string) string {
+	return problem(
+		"setup did not change "+file+", because its comment lines for "+host+" are there without their end line, "+
+			"out of order, or twice",
+		"Remove setup's lines for "+host+" from it, then run setup again.",
+	)
+}
+
+// ConfigNotPlainText says the config is not plain UTF-8 text.
+func ConfigNotPlainText(file string) string {
+	return problem(
+		"setup did not change "+file+", because it is not saved as plain UTF-8 text with Unix or Windows line "+
+			"endings and no byte order mark",
+		"Save it that way in your editor, then run setup again.",
+	)
+}
+
+// ConfigChangedMeanwhile says the config changed while setup was asking.
+func ConfigChangedMeanwhile(file string) string {
+	return problem("setup did not change "+file+", because it changed while setup was running",
+		"Run setup again, so it can look and ask again.")
+}
+
+// ConfigNotWritten says the SSH config could not be read or written.
+func ConfigNotWritten(file string, err error) string {
+	return problem(
+		"setup could not change "+file+": "+reason(err),
+		"Check that you can open it, then run setup again.",
+	)
+}
+
+// ConfigNotRestored says setup changed the config and could not put the old
+// one back, and where the copy of the old one is.
+func ConfigNotRestored(file, copyFile string, err error) string {
+	return problem(
+		"setup changed "+file+" and could not put the earlier one back: "+reason(err),
+		"Your earlier config is in "+copyFile+"; copy it over "+file+".",
+	)
+}
+
+// ConfigNewNotRemoved says setup made the SSH config and could not remove it
+// again.
+func ConfigNewNotRemoved(file string, err error) string {
+	return problem("setup made "+file+" and could not remove it again: "+reason(err),
+		"Delete it, then run setup again.")
+}
+
+// ConfigRestored says ssh could not read the changed config, so setup put the
+// old one back.
+func ConfigRestored(file, said string) string {
+	return problem(
+		"ssh could not read "+file+" after setup changed it"+saying(
+			said,
+		)+", so setup put the old one back",
+		"Run setup again, and if it fails the same way, "+reportIssue,
+	)
+}
+
+// ConfigNotUsed says ssh reads its settings for the host without setup's
+// lines, so setup put the old config back.
+func ConfigNotUsed(file, host string) string {
+	return problem(
+		"ssh reads its settings for "+host+" without setup's lines in "+file+", so setup put the old one back",
+		"Check that "+file+" is the config this ssh reads, and that no earlier line in it turns forwarding off for "+
+			host+", then run setup again.",
+	)
 }
