@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-19T16:59:00Z'
-updated_date: '2026-12-19T17:30:16Z'
+updated_date: '2026-12-19T18:37:32Z'
 labels:
   - local
 milestone: m-1
@@ -65,6 +65,8 @@ golang.org/x/sys is now a direct dependency (it was already indirect, through x/
 Two reviews. The first found 1 blocker, 2 bugs, 4 should-fix and 5 nice-to-have; the second 1 bug, 4 should-fix and 5 nits. All are fixed as described above, except two that became tasks: a path length limit in the protocol, and keeping a session the helper still has open out of RemoveOld (a note on RD-2.4.4). Criterion 3 was narrowed to Remove and RemoveOld; keeping or deleting a folder and naming its path is RD-2.4.4's criterion.
 
 Definition of Done: item 2, verify --fast passes, and the full verify's dead-code step waits for RD-2.4.4, as recorded on RD-2.3.4. Item 4 does not apply: this task prints nothing. Item 5 does not apply: no server file is written here, and keeping the edited copy is RD-2.4.4's criterion. Item 7: nothing users see yet; the changelog entry comes with RD-2.4.4.
+
+Update 2026-12-19, after CI: GitHub's Windows runner runs as the built-in Administrator, whose SID Windows writes as the alias LA in SDDL, and a file made there is owned by the Administrators group, the elevated token's default owner. TestSessionIsPrivateOnWindows compared SDDL text and required the file's owner to be the user, so it failed there though the access lists were right. It now reads the owner and each access entry as security identifiers: the folder is owned by the user, protected, and allows that user alone with full access; a file inside allows that user alone. The file's owner is no longer checked, since it comes from the process's token and does not widen who can read the file. The earlier note that a file inside is owned by the SID held only for a user who is not elevated.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
