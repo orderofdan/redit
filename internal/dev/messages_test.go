@@ -152,6 +152,21 @@ func TestMessages(t *testing.T) {
 				"Unstage them with git restore --staged, and add them to .gitignore.",
 		},
 		{
+			"fuzzing",
+			msgFuzzing("FuzzDecode", "internal/proto"),
+			"Checking: FuzzDecode in internal/proto by fuzzing for 10 seconds.",
+		},
+		{
+			"fuzz input elsewhere",
+			msgFuzzInputElsewhere("x/../y"),
+			"go test named a failing input outside the package's testdata/fuzz, x/../y, so it was not copied.",
+		},
+		{
+			"fuzz input saved",
+			msgFuzzInputSaved("a/testdata/fuzz/F/x"),
+			"Saved: the failing input as a/testdata/fuzz/F/x. Commit it with the fix, so every test run tries it.",
+		},
+		{
 			"verifying commit",
 			msgVerifyingCommit("abc"),
 			"Checking: commit abc with verify in a temporary worktree, which takes a few minutes.",

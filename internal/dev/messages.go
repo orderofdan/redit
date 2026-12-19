@@ -151,6 +151,21 @@ func msgVerifyingCommit(commit string) string {
 		"which takes a few minutes."
 }
 
+func msgFuzzing(target, dir string) string {
+	return "Checking: " + target + " in " + dir + " by fuzzing for " + speakDuration(
+		fuzzDuration,
+	) + "."
+}
+
+func msgFuzzInputElsewhere(file string) string {
+	return "go test named a failing input outside the package's testdata/fuzz, " + file +
+		", so it was not copied."
+}
+
+func msgFuzzInputSaved(file string) string {
+	return "Saved: the failing input as " + file + ". Commit it with the fix, so every test run tries it."
+}
+
 func errReading(name string, err error) error {
 	return fmt.Errorf("cannot read %s: %w", name, err)
 }

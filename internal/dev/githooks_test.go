@@ -141,10 +141,10 @@ func mustStamp(t *testing.T) string {
 func TestPrePush(t *testing.T) {
 	newWorkspace(t)
 	r := &fakeRunner{respond: func(c command) ([]byte, error) {
-		if c.dir != "" {
+		if strings.Join(c.args, " ") == "go run ./internal/dev verify" {
 			return []byte("OK: verify passed, 10 checks in 3 minutes.\n"), nil
 		}
-		return nil, nil
+		return fuzzListing(c)
 	}}
 	e, buf := testEnv(r)
 	zero := strings.Repeat("0", 40)
@@ -155,15 +155,15 @@ func TestPrePush(t *testing.T) {
 	if status := runHook(t, e, "pre-push", input); status != 0 {
 		t.Fatalf("status %d, output %s", status, buf)
 	}
-	if len(r.calls) != 3 {
+	if len(r.calls) != 7 {
 		t.Fatalf("commands %q", r.lines())
 	}
 	dir := r.calls[1].dir
 	want := []string{
 		"git worktree add --quiet --detach " + dir + " " + commit,
 		"go run ./internal/dev verify",
-		"git worktree remove --force " + dir,
 	}
+	want = append(append(want, fuzzCommands...), "git worktree remove --force "+dir)
 	if got := r.lines(); !slices.Equal(got, want) || dir == "" {
 		t.Errorf("commands:\n%q\nwant:\n%q", got, want)
 	}
@@ -171,6 +171,7 @@ func TestPrePush(t *testing.T) {
 		"Checking: commit abababa with verify in a temporary worktree, which takes a few minutes.",
 		"OK: verify passed, 10 checks in 3 minutes.",
 	}
+	wantOutput = append(wantOutput, fuzzOutput...)
 	if got := outputLines(buf); !slices.Equal(got, wantOutput) {
 		t.Errorf("output:\n%q\nwant:\n%q", got, wantOutput)
 	}
