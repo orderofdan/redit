@@ -44,4 +44,4 @@ After `ready`, the session's messages may be sent, and the handshake's messages 
 
 ## Timeouts
 
-The protocol has no timeouts of its own. The programs set deadlines on the connection: redit, so that a socket whose helper is not running, which connects and then says nothing, is reported rather than waited on; and the helper, so that a stranger who connects and says nothing cannot hold connections open.
+The protocol has no timeouts of its own. The programs set deadlines on the connection: redit, so that a socket whose helper is not running, which connects and then says nothing, is taken as no helper, and redit falls back to a terminal editor, rather than waited on; and the helper, so that a stranger who connects and says nothing cannot hold connections open.

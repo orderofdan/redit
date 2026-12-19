@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -30,31 +31,35 @@ const (
 
 // Editor is one run of redit as an editor: where its files are, the terminal
 // it asks on and prints status lines to, where problems go, the signals that
-// cancel, and the server's name for the helper to show.
+// cancel, the server's name for the helper to show, and the terminal editor
+// that stands in when no redit-local answers.
 type Editor struct {
 	Places Places
 	TTY    *os.File
 	Errors io.Writer
 	Stop   <-chan os.Signal
 	Host   string
+	// FindFallback chooses the terminal editor to run when no redit-local
+	// answers, and Exec runs it in redit's place, returning only when it
+	// could not.
+	FindFallback func() (string, error)
+	Exec         func(program string, args []string) error
 }
 
 // Edit runs one session for the files on the command line and returns the
 // exit status. A file is written only when the user applied and its content
 // changed. The first signal on Stop cancels whatever the session is doing:
-// the question, waiting for the helper, or a write about to start.
+// the question, waiting for the helper, or a write about to start. When no
+// helper answers, a terminal editor takes the files instead, before redit's
+// own limits on them, which belong to the way to redit-local.
 func (ed Editor) Edit(ctx context.Context, args []string) int {
 	parsed, err := core.ParseArgs(args)
 	if err != nil {
 		return ed.problem(output.Problem("", err))
 	}
-	if len(parsed.Files) > 1 {
-		return ed.problem(output.OneFileOnly())
-	}
-	file := parsed.Files[0]
-	original, err := readOriginal(file)
-	if err != nil {
-		return ed.problem(FileProblem(file, err))
+	names := make([]string, 0, len(parsed.Files))
+	for _, file := range parsed.Files {
+		names = append(names, filepath.Base(file))
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -70,13 +75,35 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 		if err == nil {
 			_ = raw.Close()
 		}
-		ed.say(output.Cancelled([]string{filepath.Base(file)}))
+		ed.say(output.Cancelled(names))
 		return exitFailed
+	}
+	if errors.Is(err, ErrNoHelper) {
+		return ed.fallback(ctx, names, args)
 	}
 	if err != nil {
 		return ed.problem(ConnectProblem(err))
 	}
 	defer raw.Close() //nolint:errcheck // the session's outcome is decided; closing adds nothing.
+	return ed.withHelper(ctx, conn, raw, parsed)
+}
+
+// withHelper edits the file through the helper that answered, after checking
+// that redit can: one file, which exists and is a text file it may write.
+func (ed Editor) withHelper(
+	ctx context.Context,
+	conn *proto.Conn,
+	raw net.Conn,
+	parsed core.Args,
+) int {
+	if len(parsed.Files) > 1 {
+		return ed.problem(output.OneFileOnly())
+	}
+	file := parsed.Files[0]
+	original, err := readOriginal(file)
+	if err != nil {
+		return ed.problem(FileProblem(file, err))
+	}
 	s := session{ed: ed, ctx: ctx, conn: conn, raw: raw, file: file, original: original}
 	return s.run(parsed.Line)
 }

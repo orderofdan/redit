@@ -3,11 +3,15 @@ package remote
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
+	"errors"
+	"io"
 	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -127,6 +131,7 @@ type editTest struct {
 	stop          chan os.Signal
 	status        chan int
 	screen        strings.Builder
+	fallbackRan   []string // what Exec was given, with the program first
 }
 
 // newEditTest makes the file hosts holding "old\n", a computer named "pc"
@@ -155,9 +160,26 @@ func newEditTest(t *testing.T, h *fakeHelper) *editTest {
 		stop: make(chan os.Signal, 1),
 	}
 	e.master, e.slave = openPty(t)
-	e.ed = Editor{Places: places, TTY: e.slave, Errors: e.errs, Stop: e.stop, Host: "web1"}
+	e.ed = Editor{
+		Places: places, TTY: e.slave, Errors: e.errs, Stop: e.stop, Host: "web1",
+		FindFallback: func() (string, error) { return fakeFallback, nil },
+		Exec: func(program string, args []string) error {
+			e.fallbackRan = append([]string{program}, args...)
+			return errExecRefused
+		},
+	}
 	return e
 }
+
+// The fallback editor the session tests find, and what their Exec says,
+// since a test cannot let redit replace itself.
+const fakeFallback = "/usr/bin/nano"
+
+var errExecRefused = errors.New("the test does not run it")
+
+// noHelper is the problem a session test sees when no redit-local answers:
+// the fallback was found, and the test's Exec refused to run it.
+var noHelper = output.FallbackNotStarted(fakeFallback, errExecRefused)
 
 // start runs the session in the background.
 func (e *editTest) start(args ...string) {
@@ -353,6 +375,128 @@ func TestEditStopped(t *testing.T) {
 	}
 }
 
+// With a helper, redit's own limits refuse what it cannot edit, after the
+// handshake and before anything is sent: several files, and a file that is
+// missing, a folder, not text, or not writable, with the sudoedit hint.
+func TestEditRefusesFiles(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	notText := writeTestFile(t, "a\x00b")
+	missing := filepath.Join(folder, "missing")
+	readOnly := writeTestFile(t, "old\n")
+	if err := os.Chmod(readOnly, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"not writable", []string{readOnly}, output.NoPermission(readOnly)},
+		{"two files", []string{"a", "b"}, output.OneFileOnly()},
+		{"missing", []string{missing}, output.Missing(missing)},
+		{"a folder", []string{folder}, output.Folder(folder)},
+		{
+			"not text",
+			[]string{notText},
+			"Problem: hosts has a NUL byte, so it is not a text file. redit edits text files only.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if tt.name == "not writable" && os.Getuid() == 0 {
+				t.Skip("root can write a read-only file")
+			}
+			h := newFakeHelper(make([]byte, proto.KeySize))
+			e := newEditTest(t, h)
+			e.start(tt.args...)
+			if status := e.finish(
+				t,
+			); status != 1 || e.errs.String() != tt.want+"\n" ||
+				e.fallbackRan != nil {
+				t.Errorf(
+					"status %d, problems %q, fallback %q; want %q",
+					status,
+					e.errs.String(),
+					e.fallbackRan,
+					tt.want,
+				)
+			}
+			select {
+			case m := <-h.opened:
+				t.Errorf("the helper was sent %+v", m)
+			default:
+			}
+		})
+	}
+}
+
+// Without a helper, redit says so on the terminal and runs the fallback
+// editor with its own arguments, as they came, even for files redit itself
+// would refuse; without a fallback editor, it says why and runs nothing.
+// The file is not touched either way.
+func TestEditFallsBack(t *testing.T) {
+	t.Parallel()
+	t.Run("found", func(t *testing.T) {
+		t.Parallel()
+		e := newEditTest(t, nil)
+		e.start("--", e.file)
+		if status := e.finish(t); status != 1 || e.errs.String() != noHelper+"\n" {
+			t.Errorf("status %d, problems %q", status, e.errs.String())
+		}
+		e.waitForScreen(t, output.Fallback([]string{"hosts"}, "nano"))
+		if want := []string{fakeFallback, "--", e.file}; !slices.Equal(e.fallbackRan, want) {
+			t.Errorf("Exec got %q, want %q", e.fallbackRan, want)
+		}
+		if got := readTestFile(t, e.file); got != "old\n" {
+			t.Errorf("the file holds %q", got)
+		}
+	})
+	t.Run("files redit would refuse", func(t *testing.T) {
+		t.Parallel()
+		e := newEditTest(t, nil)
+		missing := filepath.Join(t.TempDir(), "new.conf")
+		e.start(e.file, missing)
+		if status := e.finish(t); status != 1 || e.errs.String() != noHelper+"\n" {
+			t.Errorf("status %d, problems %q", status, e.errs.String())
+		}
+		e.waitForScreen(t, output.Fallback([]string{"hosts", "new.conf"}, "nano"))
+		if want := []string{fakeFallback, e.file, missing}; !slices.Equal(e.fallbackRan, want) {
+			t.Errorf("Exec got %q, want %q", e.fallbackRan, want)
+		}
+	})
+	t.Run("a signal while looking", func(t *testing.T) {
+		t.Parallel()
+		e := newEditTest(t, nil)
+		ctx, cancel := context.WithCancel(t.Context())
+		e.ed.FindFallback = func() (string, error) {
+			cancel()
+			return fakeFallback, nil
+		}
+		if status := e.ed.Edit(ctx, []string{e.file}); status != 1 || e.fallbackRan != nil {
+			t.Errorf("status %d, fallback %q", status, e.fallbackRan)
+		}
+		e.waitForScreen(t, output.Cancelled([]string{"hosts"}))
+		if strings.Contains(e.screen.String(), "Fallback: ") {
+			t.Errorf("the terminal showed %q", e.screen.String())
+		}
+	})
+	t.Run("none found", func(t *testing.T) {
+		t.Parallel()
+		e := newEditTest(t, nil)
+		e.ed.FindFallback = func() (string, error) { return "", errNoFallback }
+		e.start(e.file)
+		if status := e.finish(t); status != 1 || e.errs.String() != output.NoFallback()+"\n" ||
+			e.fallbackRan != nil {
+			t.Errorf("status %d, problems %q, ran %q", status, e.errs.String(), e.fallbackRan)
+		}
+		if got := readTestFile(t, e.file); got != "old\n" {
+			t.Errorf("the file holds %q", got)
+		}
+	})
+}
+
 // Without a helper, or with the wrong key, nothing is sent and the problem
 // says what to do.
 func TestEditCannotConnect(t *testing.T) {
@@ -364,7 +508,7 @@ func TestEditCannotConnect(t *testing.T) {
 		helper *fakeHelper
 		want   string
 	}{
-		{"no helper", nil, output.HelperUnreachable()},
+		{"no helper", nil, noHelper},
 		{"wrong key", newFakeHelper(other), output.Problem("", proto.ErrWrongKey)},
 	}
 	for _, tt := range tests {
@@ -375,8 +519,45 @@ func TestEditCannotConnect(t *testing.T) {
 			if status := e.finish(t); status != 1 || e.errs.String() != tt.want+"\n" {
 				t.Errorf("status %d, problems %q; want %q", status, e.errs.String(), tt.want)
 			}
+			if tt.helper != nil && e.fallbackRan != nil {
+				t.Errorf("a helper answered, yet the fallback ran: %q", e.fallbackRan)
+			}
 		})
 	}
+	t.Run("another version", func(t *testing.T) {
+		t.Parallel()
+		e := newEditTest(t, nil)
+		listenOnce(t, e.ed.Places.SocketDirs[0], "pc", answerVersion2)
+		e.start(e.file)
+		want := output.Problem("", &proto.VersionError{Ours: proto.Version, Theirs: 2})
+		if status := e.finish(
+			t,
+		); status != 1 || e.errs.String() != want+"\n" ||
+			e.fallbackRan != nil {
+			t.Errorf(
+				"status %d, problems %q, fallback %q; want %q",
+				status,
+				e.errs.String(),
+				e.fallbackRan,
+				want,
+			)
+		}
+	})
+}
+
+// answerVersion2 reads redit's hello and answers as a helper of protocol
+// version 2 would: with a version error.
+func answerVersion2(c net.Conn) {
+	var size [4]byte
+	if _, err := io.ReadFull(c, size[:]); err != nil {
+		return
+	}
+	if _, err := io.CopyN(io.Discard, c, int64(binary.BigEndian.Uint32(size[:]))); err != nil {
+		return
+	}
+	const body = `{"type":"error","code":"version","version":2}`
+	_, _ = c.Write(binary.BigEndian.AppendUint32(nil, uint32(len(body))))
+	_, _ = c.Write([]byte(body))
 }
 
 // SIGHUP, SIGTERM and SIGINT sent to the process arrive on the stop channel
@@ -440,7 +621,7 @@ func TestEditSilentSockets(t *testing.T) {
 			if status := e.finish(
 				t,
 			); status != 1 ||
-				e.errs.String() != output.HelperUnreachable()+"\n" {
+				e.errs.String() != noHelper+"\n" {
 				t.Errorf("status %d, problems %q", status, e.errs.String())
 			}
 		})
@@ -504,8 +685,11 @@ func TestEditSignalWhileConnecting(t *testing.T) {
 	e.start(e.file)
 	time.Sleep(100 * time.Millisecond) // let redit reach the handshake
 	e.stop <- syscall.SIGHUP
-	if status := e.finish(t); status != 1 || time.Since(start) > handshakeTimeout {
-		t.Errorf("status %d after %v", status, time.Since(start))
+	if status := e.finish(
+		t,
+	); status != 1 || time.Since(start) > handshakeTimeout ||
+		e.fallbackRan != nil {
+		t.Errorf("status %d after %v, fallback %q", status, time.Since(start), e.fallbackRan)
 	}
 	e.waitForScreen(t, output.Cancelled([]string{"hosts"}))
 }
@@ -574,7 +758,7 @@ func TestEditKeysAndSockets(t *testing.T) {
 		if status := e.finish(
 			t,
 		); status != 1 ||
-			e.errs.String() != output.HelperUnreachable()+"\n" {
+			e.errs.String() != noHelper+"\n" {
 			t.Errorf("status %d, problems %q", status, e.errs.String())
 		}
 	})
@@ -619,24 +803,16 @@ func TestEditHelperCloses(t *testing.T) {
 	}
 }
 
-// A file the user cannot write is refused before anything is sent, with the
-// sudoedit hint; one that becomes read-only during the edit gets the same
-// hint and the note that the edited copy is kept.
+// A file that becomes read-only during the edit gets the sudoedit hint and
+// the note that the edited copy is kept; one that is read-only from the start
+// is refused in TestEditRefusesFiles.
 func TestEditNoPermission(t *testing.T) {
 	t.Parallel()
 	if os.Getuid() == 0 {
 		t.Skip("root can write a read-only file")
 	}
-	e := newEditTest(t, nil)
-	if err := os.Chmod(e.file, 0o400); err != nil {
-		t.Fatal(err)
-	}
-	e.start(e.file)
-	if status := e.finish(t); status != 1 || e.errs.String() != output.NoPermission(e.file)+"\n" {
-		t.Errorf("before: status %d, problems %q", status, e.errs.String())
-	}
 	h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
-	e = newEditTest(t, h)
+	e := newEditTest(t, h)
 	e.start(e.file)
 	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake"))
 	if err := os.Chmod(e.file, 0o400); err != nil {

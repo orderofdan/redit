@@ -2,7 +2,7 @@
 
 Edit files on your Linux servers in the text editor on your own computer.
 
-Inside an SSH session, `redit /etc/nginx/nginx.conf` opens the file in your editor at home, for example Notepad++ on Windows. When you are done, press Enter in the SSH terminal and redit writes your changes back; press C to cancel and the file is left untouched. Set redit as the server's `EDITOR` and git, `crontab -e`, `systemctl edit` and `sudoedit` open their files on your computer too. redit never uses sudo itself: root-owned files are edited with `sudoedit`.
+Inside an SSH session, `redit /etc/nginx/nginx.conf` opens the file in your editor at home, for example Notepad++ on Windows. When you are done, press Enter in the SSH terminal and redit writes your changes back; press C to cancel and the file is left untouched. Set redit as the server's `EDITOR` and git, `crontab -e`, `systemctl edit` and `sudoedit` open their files on your computer too. When no redit-local answers, for example when you log in from another computer, redit opens the file in a terminal editor on the server instead, nano by default. redit never uses sudo itself: root-owned files are edited with `sudoedit`.
 
 redit is made for screen reader users, who find terminal editors such as nano hard to use. Everything it says is short, starts with a status word, and is worded the same way each time.
 

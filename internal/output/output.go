@@ -1,9 +1,10 @@
 // Package output builds every line redit and redit-local print, and is the
 // only package that prints. Each line starts with a status word (Ready,
-// Opened, Saved, Unchanged, Cancelled, Kept, Change, Done, Problem), names the
-// file first, says the same thing the same way each time, and is written to
-// be heard with a screen reader: no tables, symbols or redrawn lines. A
-// problem says what happened and what to do next. Tests pin every line.
+// Opened, Saved, Unchanged, Cancelled, Kept, Change, Done, Fallback,
+// Problem), names the file first, says the same thing the same way each
+// time, and is written to be heard with a screen reader: no tables, symbols
+// or redrawn lines. A problem says what happened and what to do next. Tests
+// pin every line.
 package output
 
 import (

@@ -227,12 +227,59 @@ func ConnectionClosed(name string) string {
 	)
 }
 
-// HelperUnreachable says no forwarded socket led to a helper that answered.
-func HelperUnreachable() string {
+// noAnswer starts every line about no redit-local answering.
+const noAnswer = "redit-local did not answer"
+
+// setFallback is the next step when the fallback editor cannot be used.
+const setFallback = "Set REDIT_FALLBACK to the name or path of a terminal editor that runs here, without arguments."
+
+// Fallback says no redit-local answered, so the files open in a terminal
+// editor on the server instead.
+func Fallback(names []string, editor string) string {
+	verb := " opens in "
+	if len(names) > 1 {
+		verb = " open in "
+	}
+	return "Fallback: " + list(names) + verb + editor + " on this server, because " + noAnswer + "."
+}
+
+// FallbackMissing says the fallback editor REDIT_FALLBACK names is not there.
+func FallbackMissing(program string) string {
 	return problem(
-		"redit-local did not answer",
-		"Run redit-local run on your computer, then run redit again; "+
-			"if that fails, reconnect with the SSH settings redit-local setup wrote.",
+		noAnswer+", and REDIT_FALLBACK names "+program+", which is not a program here",
+		setFallback,
+	)
+}
+
+// NoFallback says no redit-local answered and none of the fallback editors
+// redit tries, nano and vi, is installed.
+func NoFallback() string {
+	return problem(
+		noAnswer+", and neither nano nor vi is installed here",
+		"Install nano here, or set REDIT_FALLBACK to a terminal editor.",
+	)
+}
+
+// FallbackIsRedit says the fallback editor is redit itself, which would only
+// ask again.
+func FallbackIsRedit(program string) string {
+	return problem(noAnswer+", and the fallback editor "+program+" is redit itself", setFallback)
+}
+
+// FallbackLoop says the fallback editor started redit again, for example a
+// command that starts whatever EDITOR names while EDITOR is redit.
+func FallbackLoop() string {
+	return problem(
+		noAnswer+", and the fallback editor started redit again",
+		"Set REDIT_FALLBACK to a terminal editor itself, such as nano, not a command that starts the one EDITOR names.",
+	)
+}
+
+// FallbackNotStarted says the fallback editor could not be started.
+func FallbackNotStarted(program string, err error) string {
+	return problem(
+		noAnswer+", and the fallback editor "+program+" did not start: "+reason(err),
+		setFallback,
 	)
 }
 

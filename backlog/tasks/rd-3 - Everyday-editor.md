@@ -4,6 +4,7 @@ title: Everyday editor
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:54:53Z'
+updated_date: '2026-12-19T23:38:21Z'
 labels:
   - remote
 milestone: m-2
@@ -14,7 +15,7 @@ ordinal: 7000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-redit as the server's EDITOR for git, crontab, systemctl edit and visudo; several files; +NUMBER; root-run programs through SUDO_UID; the conflict check; line-ending repair messages; choosing among several sockets with the ancestor check; stale sockets; the terminal-editor fallback; redit-local doctor. Break into subtasks before starting.
+redit as the server's EDITOR for git, crontab, systemctl edit and visudo; several files; +NUMBER; root-run programs through SUDO_UID; the conflict check; line-ending repair messages; choosing among several sockets with the ancestor check; stale sockets; redit-local doctor. Break into subtasks before starting.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done
@@ -27,3 +28,9 @@ redit as the server's EDITOR for git, crontab, systemctl edit and visudo; severa
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-19: the terminal-editor fallback is done in RD-9, brought forward by the owner. For root-run programs through SUDO_UID: Connect reports a key problem before ErrNoHelper, so when redit runs as root and reads the SUDO_UID user's key, a key it cannot use as root (KeyNotYours) would stop sudo visudo instead of falling back. Decide how that case falls back when building it (from the RD-9 review).
+<!-- SECTION:NOTES:END -->
