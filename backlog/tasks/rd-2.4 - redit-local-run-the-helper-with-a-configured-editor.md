@@ -4,7 +4,7 @@ title: 'redit-local run: the helper with a configured editor'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:55:15Z'
-updated_date: '2026-12-19T14:29:46Z'
+updated_date: '2026-12-19T14:58:15Z'
 labels:
   - local
 milestone: m-1
@@ -29,6 +29,7 @@ cmd/redit-local and internal/local: listen on 127.0.0.1, run the handshake, writ
 - [ ] #4 A failed or cancelled session keeps the folder and reports its path; a finished one deletes it.
 - [ ] #5 Built-in rules exist for classic Notepad and Notepad++, and an unknown setting key is an error that names it.
 - [ ] #6 The helper listens on port 23348 by default, the port can be changed in the settings, and a port that is taken or reserved by Windows gets a message that says so and names the fix.
+- [ ] #7 Two files of one session never share a path in the sessions folder, even when their safe names match or differ only in case, as with the two override.conf files of systemctl edit a b.
 <!-- AC:END -->
 
 ## Definition of Done
@@ -46,4 +47,6 @@ cmd/redit-local and internal/local: listen on 127.0.0.1, run the handshake, writ
 
 <!-- SECTION:NOTES:BEGIN -->
 From the RD-2.1 review: internal/proto returns ErrWrongKey, *VersionError, ErrClosed, *RemoteError, *FrameSizeError and ErrBadMessage with plain lower-case reasons. The output package maps each to a line that starts with a status word, names the program at fault and says what to do next (for a wrong key: run redit-local setup for this server again, or check what listens on the helper's port). Set connection deadlines (docs/PROTOCOL.md, Timeouts). If the session messages' fields change, update docs/PROTOCOL.md in the same task.
+
+From the RD-2.2 review: give each file of a session its own subfolder (or another scheme), so two files named override.conf, or names that differ only in case on Windows, never overwrite each other. Use core.SafeName for the file's name.
 <!-- SECTION:NOTES:END -->
