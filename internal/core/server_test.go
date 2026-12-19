@@ -1,0 +1,159 @@
+package core
+
+import (
+	"bytes"
+	"encoding/base64"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const goodSum = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+const goodAnswer = "\nredit-local setup probe\nmissing=\nsystem=Linux\nmachine=x86_64\nuid=1000\nhome=/home/bob\n" +
+	"runuser=yes\nreditdir=private\nkey=none\nredit=" + goodSum + "\n"
+
+func TestParseProbe(t *testing.T) {
+	t.Parallel()
+	want := Probe{
+		System:   "Linux",
+		Machine:  "x86_64",
+		UID:      1000,
+		Home:     "/home/bob",
+		RunUser:  true,
+		ReditDir: DirPrivate,
+		ReditSum: goodSum,
+	}
+	for name, answer := range map[string]string{
+		"plain":                         goodAnswer,
+		"a greeting before":             "Welcome to web1!\nhome=/elsewhere\n" + goodAnswer,
+		"a greeting without line break": "Welcome" + goodAnswer,
+		"CRLF":                          strings.ReplaceAll(goodAnswer, "\n", "\r\n"),
+		"a fake marker before":          "\nredit-local setup probe\nhome=/tmp/evil\nkey=" + goodSum + "\n" + goodAnswer,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if got, err := ParseProbe(answer); err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("got %+v, %v", got, err)
+			}
+		})
+	}
+	missing, err := ParseProbe(
+		strings.Replace(goodAnswer, "missing=", "missing= sha256sum base64", 1),
+	)
+	wantMissing := Probe{
+		Missing: []string{"sha256sum", "base64"},
+		System:  "Linux",
+		Machine: "x86_64",
+	}
+	if err != nil || !reflect.DeepEqual(missing, wantMissing) {
+		t.Errorf("missing commands: %+v, %v", missing, err)
+	}
+	unreadable, err := ParseProbe(strings.Replace(goodAnswer, "key=none", "key=unreadable", 1))
+	if err != nil || unreadable.KeySum != SumUnreadable {
+		t.Errorf("an unreadable key: %+v, %v", unreadable, err)
+	}
+}
+
+func TestParseProbeRefuses(t *testing.T) {
+	t.Parallel()
+	for name, broken := range map[string]string{
+		"no marker":      strings.Replace(goodAnswer, "redit-local setup probe", "", 1),
+		"no uid":         strings.Replace(goodAnswer, "uid=1000", "uid=", 1),
+		"relative home":  strings.Replace(goodAnswer, "home=/home/bob", "home=bob", 1),
+		"no system":      strings.Replace(goodAnswer, "system=Linux", "", 1),
+		"bad runuser":    strings.Replace(goodAnswer, "runuser=yes", "runuser=maybe", 1),
+		"bad reditdir":   strings.Replace(goodAnswer, "reditdir=private", "reditdir=", 1),
+		"bad checksum":   strings.Replace(goodAnswer, "key=none", "key=", 1),
+		"short checksum": strings.Replace(goodAnswer, goodSum, "abc", 1),
+		"empty":          "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := ParseProbe(broken); !errors.Is(err, ErrProbe) {
+				t.Errorf("%v, want ErrProbe", err)
+			}
+		})
+	}
+}
+
+func TestSocketDir(t *testing.T) {
+	t.Parallel()
+	if got := SocketDir(
+		Probe{UID: 1000, Home: "/home/bob", RunUser: true},
+	); got != "/run/user/1000" {
+		t.Errorf("with /run/user: %s", got)
+	}
+	if got := SocketDir(Probe{UID: 1000, Home: "/home/bob"}); got != "/home/bob/.redit" {
+		t.Errorf("without /run/user: %s", got)
+	}
+}
+
+func TestSum(t *testing.T) {
+	t.Parallel()
+	if Sum([]byte("test")) != goodSum {
+		t.Errorf("Sum = %s", Sum([]byte("test")))
+	}
+}
+
+// A name that ComputerName could not have given never reaches a script.
+func TestScriptsRefuseNames(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{`x"; rm -rf ~; "`, "", "-pc", "PC", "a/b"} {
+		if _, err := ProbeScript(name); !errors.Is(err, ErrBadName) {
+			t.Errorf("ProbeScript(%q): %v", name, err)
+		}
+		if _, err := InstallScript(Install{Name: name}); !errors.Is(err, ErrBadName) {
+			t.Errorf("InstallScript(%q): %v", name, err)
+		}
+	}
+}
+
+// The install script checks each file is as the probe saw it, carries it as
+// base64 lines that decode to it, writes it under a new name, renames it, and
+// ends with the probe.
+func TestInstallScript(t *testing.T) {
+	t.Parallel()
+	program := bytes.Repeat([]byte{0, 1, 2, 250}, 100)
+	script, err := InstallScript(
+		Install{Name: "pc", MakeDir: true, Key: []byte("ab\n"), Redit: program, ReditWas: goodSum},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe, _ := ProbeScript("pc")
+	for _, want := range []string{
+		"set -eu", `trap 'rm -f "$HOME/.redit/keys/pc.key.new" "$HOME/.local/bin/redit.new"' EXIT`,
+		"trap 'exit 1' HUP INT TERM",
+		`unchanged "$HOME/.redit/keys/pc.key" none` + "\n" + `unchanged "$HOME/.local/bin/redit" ` + goodSum + "\n" +
+			`(umask 077; mkdir -p "$HOME/.redit/keys")` + "\n" + `chmod 700 "$HOME/.redit" "$HOME/.redit/keys"`,
+		`(umask 077; base64 -d > "$HOME/.redit/keys/pc.key.new") <<'REDIT_END_OF_FILE'`,
+		`chmod 600 "$HOME/.redit/keys/pc.key.new"`, `mv -f "$HOME/.redit/keys/pc.key.new" "$HOME/.redit/keys/pc.key"`,
+		`chmod 755 "$HOME/.local/bin/redit.new"`, `mv -f "$HOME/.local/bin/redit.new" "$HOME/.local/bin/redit"`,
+		"trap - EXIT HUP INT TERM\n}\n" + probe,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the script lacks %q", want)
+		}
+	}
+	_, rest, _ := strings.Cut(script, `"$HOME/.local/bin/redit.new") <<'REDIT_END_OF_FILE'`+"\n")
+	text, _, _ := strings.Cut(rest, "REDIT_END_OF_FILE")
+	for line := range strings.Lines(text) {
+		if len(line) > 77 {
+			t.Errorf("a base64 line of %d characters", len(line))
+		}
+	}
+	if decoded, err := base64.StdEncoding.DecodeString(
+		strings.ReplaceAll(text, "\n", ""),
+	); err != nil ||
+		!bytes.Equal(decoded, program) {
+		t.Errorf("the program does not decode back: %v", err)
+	}
+	if only, _ := InstallScript(
+		Install{Name: "pc"},
+	); strings.Contains(only, "base64 -d") ||
+		strings.Contains(only, "chmod 700") {
+		t.Error("nothing to install still changed something")
+	}
+}
