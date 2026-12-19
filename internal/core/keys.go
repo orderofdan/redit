@@ -1,0 +1,98 @@
+package core
+
+// Answer is what the user's keys at the prompt mean.
+type Answer int
+
+// The answers. NoAnswer means the keys so far decide nothing, and the prompt
+// waits for more.
+const (
+	NoAnswer Answer = iota
+	Apply
+	Cancel
+)
+
+func (a Answer) String() string {
+	switch a {
+	case Apply:
+		return "apply"
+	case Cancel:
+		return "cancel"
+	default:
+		return "no answer"
+	}
+}
+
+// The keys the prompt knows, as a terminal in raw mode sends them. The last
+// is Enter on the number pad in application keypad mode.
+const (
+	keyCtrlC    = "\x03"
+	keyEscape   = "\x1b"
+	keypadEnter = "\x1bOM"
+)
+
+// AnswerOf reads one chunk of terminal input, as a single read in raw mode
+// returns it (docs/DESIGN.md, The prompt in the SSH terminal). A chunk of one
+// key decides: Enter applies; C, Ctrl+C and Escape cancel; any other key,
+// such as an arrow, decides nothing. A terminal sends a key such as an arrow
+// as an escape sequence in one chunk, which counts as one key. A chunk of
+// several keys is a paste, or keys typed ahead, and decides nothing, so a
+// pasted line cannot apply or cancel by chance; Escape pressed twice, the one
+// exception, cancels.
+func AnswerOf(chunk []byte) Answer {
+	keys := splitKeys(string(chunk))
+	if len(keys) == 0 {
+		return NoAnswer
+	}
+	if len(keys) > 1 {
+		for _, key := range keys {
+			if key != keyEscape {
+				return NoAnswer
+			}
+		}
+		return Cancel
+	}
+	switch keys[0] {
+	case "\r", "\n", keypadEnter:
+		return Apply
+	case "c", "C", keyCtrlC, keyEscape:
+		return Cancel
+	default:
+		return NoAnswer
+	}
+}
+
+// splitKeys splits terminal input into keys: an escape sequence is one key,
+// and so is each other byte. A multi-byte character counts as several keys,
+// which is enough to tell one key from a paste.
+func splitKeys(input string) []string {
+	var keys []string
+	for i := 0; i < len(input); {
+		end := i + 1
+		if input[i] == keyEscape[0] && end < len(input) && input[end] != keyEscape[0] {
+			end = sequenceEnd(input, i) + 1
+		}
+		keys = append(keys, input[i:end])
+		i = end
+	}
+	return keys
+}
+
+// sequenceEnd gives the index of the last byte of the escape sequence that
+// starts at input[start]: ESC [ parameters, then a final byte from @ to ~
+// (CSI); ESC O and one byte (SS3); or ESC and one byte.
+func sequenceEnd(input string, start int) int {
+	next := start + 1
+	switch input[next] {
+	case '[':
+		for i := next + 1; i < len(input); i++ {
+			if input[i] >= '@' && input[i] <= '~' {
+				return i
+			}
+		}
+		return len(input) - 1
+	case 'O':
+		return min(next+1, len(input)-1)
+	default:
+		return next
+	}
+}
