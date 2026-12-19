@@ -1,0 +1,249 @@
+// Package local is redit-local's side on the owner's computer: its settings,
+// the private folders a session's files live in, launching the editor, and
+// the helper that serves redit. Decisions that need no system live in
+// internal/core; this package does the I/O.
+package local
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+
+	"github.com/BurntSushi/toml"
+)
+
+// DefaultPort is the helper's TCP port unless the settings change it
+// (docs/DESIGN.md: unassigned, below the ranges for outgoing connections, and
+// "2 EDIT" on a phone keypad).
+const DefaultPort = 23348
+
+// Settings are redit-local's settings (docs/SETTINGS.md). Editor names a
+// built-in rule; EditorCommand is an exact command instead, to which the
+// file's path is added.
+type Settings struct {
+	Port          int
+	Editor        string
+	EditorCommand []string
+}
+
+// The keys of the settings file.
+const (
+	keyPort          = "port"
+	keyEditor        = "editor"
+	keyEditorCommand = "editor_command"
+)
+
+// A SettingsKind is what is wrong with a settings file.
+type SettingsKind int
+
+// The kinds of settings problems; output words each one.
+const (
+	SettingsUnreadable   SettingsKind = iota // the file cannot be read
+	SettingsNotTOML                          // the file is not valid TOML; Line says where
+	SettingsUnknownKeys                      // Keys are not settings
+	SettingsWrongType                        // Key's value has the wrong type, Found
+	SettingsBadPort                          // Value is not a port
+	SettingsBothEditors                      // editor and editor_command are both set
+	SettingsUnknownRule                      // Value names no built-in rule
+	SettingsEmptyCommand                     // editor_command has no program
+	SettingsNoEditor                         // no editor, and no default here
+)
+
+// SettingsError is a settings file redit-local cannot use, with what is wrong.
+type SettingsError struct {
+	File  string
+	Kind  SettingsKind
+	Keys  []string
+	Key   string
+	Found string // the kind of value found, for SettingsWrongType
+	Value string
+	Line  int
+	Err   error
+}
+
+func (e *SettingsError) Error() string {
+	return fmt.Sprintf("settings file %s: problem %d (keys %v, key %q, value %q, line %d): %v",
+		e.File, e.Kind, e.Keys, e.Key, e.Value, e.Line, e.Err)
+}
+
+func (e *SettingsError) Unwrap() error {
+	return e.Err
+}
+
+// SettingsFile is where redit-local's settings live: settings.toml in the
+// user's config folder, %APPDATA%\redit on Windows (docs/DESIGN.md).
+func SettingsFile() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("find the config folder: %w", err)
+	}
+	return filepath.Join(dir, "redit", "settings.toml"), nil
+}
+
+// LoadSettings reads the settings file. A file that does not exist gives the
+// defaults. TOML is read into plain values and each key is checked by its
+// exact name and the type of its value: TOML keys are case-sensitive, so Port
+// is not port, and a key redit-local does not know, in any form, is refused.
+func LoadSettings(file string) (Settings, error) {
+	var raw map[string]any
+	_, err := toml.DecodeFile(file, &raw)
+	var parseErr toml.ParseError
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		raw = nil
+	case errors.As(err, &parseErr):
+		return Settings{}, &SettingsError{
+			File: file,
+			Kind: SettingsNotTOML,
+			Line: parseErr.Position.Line,
+			Err:  err,
+		}
+	case err != nil:
+		return Settings{}, &SettingsError{File: file, Kind: SettingsUnreadable, Err: err}
+	}
+	s, problem := fromRaw(raw)
+	if problem != nil {
+		problem.File = file
+		return Settings{}, problem
+	}
+	return s, nil
+}
+
+// fromRaw turns the file's values into settings, or says what is wrong.
+func fromRaw(raw map[string]any) (Settings, *SettingsError) {
+	var unknown []string
+	for key := range raw {
+		if !slices.Contains([]string{keyPort, keyEditor, keyEditorCommand}, key) {
+			unknown = append(unknown, key)
+		}
+	}
+	if len(unknown) > 0 {
+		slices.Sort(unknown)
+		return Settings{}, &SettingsError{Kind: SettingsUnknownKeys, Keys: unknown}
+	}
+	s := Settings{Port: DefaultPort}
+	if problem := readValues(raw, &s); problem != nil {
+		return Settings{}, problem
+	}
+	return checkEditor(s)
+}
+
+// readValues takes each known key's value, checking its type.
+func readValues(raw map[string]any, s *Settings) *SettingsError {
+	for _, read := range []func(map[string]any, *Settings) *SettingsError{readPort, readEditor, readCommand} {
+		if problem := read(raw, s); problem != nil {
+			return problem
+		}
+	}
+	return nil
+}
+
+func readPort(raw map[string]any, s *Settings) *SettingsError {
+	value, ok := raw[keyPort]
+	if !ok {
+		return nil
+	}
+	port, isInt := value.(int64)
+	switch {
+	case !isInt:
+		return &SettingsError{Kind: SettingsWrongType, Key: keyPort, Found: valueKind(value)}
+	case port < 1 || port > 65535:
+		return &SettingsError{Kind: SettingsBadPort, Value: strconv.FormatInt(port, 10)}
+	}
+	s.Port = int(port)
+	return nil
+}
+
+func readEditor(raw map[string]any, s *Settings) *SettingsError {
+	value, ok := raw[keyEditor]
+	if !ok {
+		return nil
+	}
+	editor, isText := value.(string)
+	switch {
+	case !isText:
+		return &SettingsError{Kind: SettingsWrongType, Key: keyEditor, Found: valueKind(value)}
+	case Rule(editor) == nil:
+		return &SettingsError{Kind: SettingsUnknownRule, Value: editor}
+	}
+	s.Editor = editor
+	return nil
+}
+
+func readCommand(raw map[string]any, s *Settings) *SettingsError {
+	value, ok := raw[keyEditorCommand]
+	if !ok {
+		return nil
+	}
+	command, isList := textList(value)
+	switch {
+	case !isList:
+		return &SettingsError{
+			Kind:  SettingsWrongType,
+			Key:   keyEditorCommand,
+			Found: valueKind(value),
+		}
+	case len(command) == 0 || command[0] == "":
+		return &SettingsError{Kind: SettingsEmptyCommand}
+	}
+	s.EditorCommand = command
+	return nil
+}
+
+// checkEditor refuses both editor keys together, and fills in the default
+// rule when neither is set; where there is no default, that is a problem.
+func checkEditor(s Settings) (Settings, *SettingsError) {
+	hasRule, hasCommand := s.Editor != "", s.EditorCommand != nil
+	switch {
+	case hasRule && hasCommand:
+		return Settings{}, &SettingsError{Kind: SettingsBothEditors}
+	case hasRule || hasCommand:
+		return s, nil
+	case defaultEditor == "":
+		return Settings{}, &SettingsError{Kind: SettingsNoEditor}
+	default:
+		s.Editor = defaultEditor
+		return s, nil
+	}
+}
+
+// textList reads a TOML array of strings.
+func textList(value any) ([]string, bool) {
+	items, ok := value.([]any)
+	if !ok {
+		return nil, false
+	}
+	list := make([]string, 0, len(items))
+	for _, item := range items {
+		text, isText := item.(string)
+		if !isText {
+			return nil, false
+		}
+		list = append(list, text)
+	}
+	return list, true
+}
+
+// valueKind says what kind of TOML value was found, in plain words.
+func valueKind(value any) string {
+	switch value.(type) {
+	case string:
+		return "text"
+	case int64:
+		return "a whole number"
+	case float64:
+		return "a number with a fraction"
+	case bool:
+		return "true or false"
+	case []any:
+		return "a list"
+	case map[string]any:
+		return "a table"
+	default:
+		return "a date or time"
+	}
+}

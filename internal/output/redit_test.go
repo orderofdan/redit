@@ -18,7 +18,7 @@ func TestRedit(t *testing.T) {
 	t.Parallel()
 	one, two := []string{"nginx.conf"}, []string{"a.conf", "b.conf"}
 	diskFull := &fs.PathError{Op: "write", Path: "/etc/hosts", Err: syscall.ENOSPC}
-	tests := []struct{ name, got, want string }{
+	tests := []lineTest{
 		{
 			"opened",
 			Opened(one, "Notepad++"),
@@ -185,15 +185,7 @@ func TestRedit(t *testing.T) {
 				"Look at redit-local on your computer for why, then run redit again.",
 		},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if tt.got != tt.want {
-				t.Errorf("got  %q\nwant %q", tt.got, tt.want)
-			}
-			checkSpoken(t, tt.got)
-		})
-	}
+	checkLines(t, tests)
 }
 
 func TestProblem(t *testing.T) {
@@ -279,6 +271,23 @@ func TestProblem(t *testing.T) {
 				t.Errorf("got  %q\nwant %q", got, tt.want)
 			}
 			checkSpoken(t, got)
+		})
+	}
+}
+
+// lineTest is a line and the words it must have.
+type lineTest struct{ name, got, want string }
+
+// checkLines checks each line's words and that it reads well aloud.
+func checkLines(t *testing.T, tests []lineTest) {
+	t.Helper()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if tt.got != tt.want {
+				t.Errorf("got  %q\nwant %q", tt.got, tt.want)
+			}
+			checkSpoken(t, tt.got)
 		})
 	}
 }
