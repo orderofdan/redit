@@ -50,3 +50,7 @@ GitHub Actions runs the same `go run ./internal/dev verify` on ubuntu-latest, wi
 ## Update 2026-12-19, fuzzing before a push
 
 The pre-push hook fuzzes each fuzz target of the pushed commit for 10 seconds after verify passes (RD-1.5). It finds the targets with `go test -list '^Fuzz' ./...`, so a new target is fuzzed without a change to the hook. A failing input, which go test writes into the temporary worktree, is copied to the same place in the working folder, so it can be committed with the fix and run as a seed in every test run.
+
+## Update 2026-12-19, tests in WSL
+
+`go run ./internal/dev wsl` runs the tests in WSL on Windows (RD-1.6), because WSL Ubuntu has no Go and Linux-only code would otherwise be tested only by CI after a push. The script `scripts/wsl-test` fetches the Linux release of the Go that go.mod's toolchain line names from dl.google.com into `.tools/wsl`, checks it against the published SHA-256, and runs `go test` with `GOTOOLCHAIN=local`. The checksum comes from the same server over HTTPS, so it catches a broken or cut-off download, not a compromised server; Go's own toolchain switching, which checks the checksum database, is not available before a Go exists in WSL. wsl.exe is called with `--exec`, because without it WSL passes the command line through a shell that splits it again. The first run took about two minutes, mostly the download; later runs about 17 seconds.

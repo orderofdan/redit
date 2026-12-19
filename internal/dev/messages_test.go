@@ -16,7 +16,7 @@ func TestMessages(t *testing.T) {
 			"usage",
 			msgUsage,
 			"Problem: unknown command or option. " +
-				"Use go run ./internal/dev verify, verify --fast, or setup.",
+				"Use go run ./internal/dev verify, verify --fast, setup, or wsl.",
 		},
 		{
 			"building tools", msgBuildingTools,
@@ -150,6 +150,33 @@ func TestMessages(t *testing.T) {
 			msgSecretsStaged([]string{".env"}),
 			"Problem: the commit stages files that may hold secrets: .env. " +
 				"Unstage them with git restore --staged, and add them to .gitignore.",
+		},
+		{
+			"no WSL",
+			msgNoWSL,
+			"Problem: the wsl command runs the tests in WSL, which only Windows has. " +
+				"On Linux, run go test -race ./... directly.",
+		},
+		{
+			"WSL missing",
+			msgWSLMissing,
+			"Problem: WSL is not installed. Install it with wsl --install, then run go run ./internal/dev wsl again.",
+		},
+		{
+			"no toolchain",
+			msgBadToolchain(""),
+			"go.mod has no toolchain line, so the wsl command does not know which Go to fetch; " +
+				"add one with go get toolchain@go1.27.5",
+		},
+		{
+			"bad toolchain",
+			msgBadToolchain("x"),
+			"go.mod's toolchain line names x, which is not a Go release the wsl command can fetch",
+		},
+		{
+			"testing in WSL",
+			msgTestingInWSL("go1.27.5"),
+			"Checking: the tests in WSL with go1.27.5, which takes a few minutes the first time.",
 		},
 		{
 			"fuzzing",

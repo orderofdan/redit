@@ -1,0 +1,40 @@
+#!/bin/sh
+# Runs go test in WSL with the Linux release of the Go that go.mod names, for
+# go run ./internal/dev wsl. Arguments: the version, then go test's arguments.
+# The Go is fetched into .tools/wsl once and checked against its published
+# SHA-256, which comes from the same server over HTTPS: the check catches a
+# broken or cut-off download. It is extracted into a temporary folder and then
+# moved into place, so an interrupted download is fetched again.
+set -eu
+cd "$(dirname "$0")/.."
+version=$1
+shift
+case $(uname -m) in
+x86_64) arch=amd64 ;;
+aarch64) arch=arm64 ;;
+*)
+	echo "Problem: WSL runs on $(uname -m), and the dev program knows only x86_64 and aarch64." >&2
+	exit 1
+	;;
+esac
+dir=.tools/wsl/$version-$arch
+if [ ! -x "$dir/go/bin/go" ]; then
+	file=$version.linux-$arch.tar.gz
+	rm -rf "$dir" "$dir.tmp"
+	mkdir -p "$dir.tmp"
+	curl -fsSL "https://dl.google.com/go/$file" -o "$dir.tmp/$file"
+	sum=$(curl -fsSL "https://dl.google.com/go/$file.sha256")
+	if ! printf '%s  %s\n' "$sum" "$dir.tmp/$file" | sha256sum -c --quiet >/dev/null 2>&1; then
+		rm -rf "$dir.tmp"
+		echo "Problem: the Go download did not match its published checksum. Run the command again; if it fails again, the download server has a problem." >&2
+		exit 1
+	fi
+	tar -xzf "$dir.tmp/$file" -C "$dir.tmp"
+	mkdir -p "$dir"
+	mv "$dir.tmp/go" "$dir/go"
+	rm -rf "$dir.tmp"
+fi
+PATH="$PWD/$dir/go/bin:$PATH"
+GOTOOLCHAIN=local
+export PATH GOTOOLCHAIN
+exec go test "$@"
