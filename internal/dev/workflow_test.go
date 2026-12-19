@@ -34,6 +34,14 @@ func TestWorkflowRunsVerifyOnEverySystem(t *testing.T) {
 	}
 }
 
+// On Linux, the end-to-end tests must find sshd rather than skip.
+func TestWorkflowRunsEndToEndOnLinux(t *testing.T) {
+	line := "REDIT_TEST_SSHD: ${{ runner.os == 'Linux' && '/usr/sbin/sshd' || '' }}"
+	if !strings.Contains(readWorkflow(t), line) {
+		t.Errorf("the workflow has no line %q", line)
+	}
+}
+
 // Pushes and pull requests that only touch docs, Markdown or the backlog do
 // not start the workflow: the same files the stop hook counts as not code.
 func TestWorkflowSkipsDocsAndBacklog(t *testing.T) {

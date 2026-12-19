@@ -7,7 +7,9 @@ import (
 	"strings"
 )
 
-// wslScript fetches the Linux Go into .tools/wsl and runs go test with it.
+// wslScript fetches the Linux Go into .tools/wsl, and Ubuntu's sshd into
+// .tools/wsl/openssh for the end-to-end tests, and runs go test with that Go
+// and REDIT_TEST_SSHD set.
 const wslScript = "scripts/wsl-test"
 
 // toolchains are the forms of go.mod's toolchain line the script accepts; the

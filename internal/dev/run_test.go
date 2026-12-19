@@ -66,7 +66,7 @@ func TestVerifyRunsEveryCheckInOrder(t *testing.T) {
 		"golangci-lint config verify",
 		"golangci-lint fmt --diff ./...",
 		"GOOS=windows golangci-lint run ./...",
-		"GOOS=linux golangci-lint run ./...",
+		"GOOS=linux golangci-lint run --build-tags e2e ./...",
 		"GOOS=darwin golangci-lint run ./...",
 		"CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./...",
 		"CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./...",

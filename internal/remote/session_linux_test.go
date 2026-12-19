@@ -1,7 +1,6 @@
 package remote
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -10,7 +9,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -18,6 +16,7 @@ import (
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
+	"github.com/orderofdan/redit/internal/testutil"
 )
 
 // fakeHelper plays redit-local: it answers the handshake with its key, opens
@@ -119,30 +118,12 @@ func (h *fakeHelper) serve(raw net.Conn) {
 	}
 }
 
-// syncBuffer is a buffer the session writes problems to while the test reads.
-type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
 // editTest is one session: a file, a socket folder, a key, a terminal.
 type editTest struct {
 	file          string
 	master, slave *os.File
 	ed            Editor
-	errs          *syncBuffer
+	errs          *testutil.Buffer
 	stop          chan os.Signal
 	status        chan int
 	screen        strings.Builder
@@ -170,7 +151,7 @@ func newEditTest(t *testing.T, h *fakeHelper) *editTest {
 	}
 	e := &editTest{
 		file: writeTestFile(t, "old\n"),
-		errs: &syncBuffer{},
+		errs: &testutil.Buffer{},
 		stop: make(chan os.Signal, 1),
 	}
 	e.master, e.slave = openPty(t)
@@ -212,16 +193,15 @@ func (e *editTest) answer(t *testing.T, key string) {
 	typeKeys(t, e.master, key)
 }
 
-// waitForProblem waits until standard error shows text.
+// waitForProblem waits until standard error, a buffer the session fills and
+// nothing signals, shows text.
 func (e *editTest) waitForProblem(t *testing.T, text string) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(e.errs.String(), text); {
-		if time.Now().After(deadline) {
-			t.Fatalf("standard error never showed %q; it showed %q", text, e.errs.String())
-		}
-		time.Sleep(
-			time.Millisecond,
-		) // standard error is a buffer the session fills; nothing signals it
+	if !testutil.Eventually(
+		5*time.Second,
+		func() bool { return strings.Contains(e.errs.String(), text) },
+	) {
+		t.Fatalf("standard error never showed %q; it showed %q", text, e.errs.String())
 	}
 }
 

@@ -105,6 +105,7 @@ One Go module, `github.com/orderofdan/redit`, pinned to Go 1.27 with toolchain g
 - `internal/proto`: the protocol's messages, framing and handshake, working on any byte stream. Also pure, and fuzz-tested.
 - `internal/remote`: `redit`'s side: finding the socket, the terminal prompt, reading and writing files.
 - `internal/local`: `redit-local`'s side: the helper, sessions folders, editor rules and launching, setup, doctor. Code that differs per OS lives in files named for the OS (`editor_windows.go`), behind small functions with one version per OS.
+- `internal/testutil`: test helpers that more than one package needs, such as a buffer another goroutine writes and polling for another process. Only tests import it.
 - `internal/output`: the only package that prints. Every message is built there, with tests that pin the exact wording.
 - `internal/dev`: the project's own checks and hooks: `go run ./internal/dev verify`, `setup`, `dist` (`redit-local` with `redit` for Linux inside it, decision 0009), `wsl` (the tests in WSL on Windows), and the guard that Claude Code's hooks (`.claude/hooks/guard`) and git's hooks (`.githooks`) run.
 
@@ -114,7 +115,7 @@ Dependencies stay few, each with a reason in the task notes: `golang.org/x/term`
 
 - `internal/core` and `internal/proto` have unit tests with at least 90 percent coverage, and the protocol parser has fuzz tests.
 - `internal/remote` and `internal/local` are tested against temporary folders, with the editor and SSH behind small interfaces that tests replace.
-- End-to-end tests start an unprivileged OpenSSH server on localhost with its own host key and config, connect with the real `ssh` client and its forwarding, and edit files with a fake editor. They run on Linux in CI and on this PC in WSL.
+- End-to-end tests start an unprivileged OpenSSH server on localhost with its own host key and config, connect with the real `ssh` client and its forwarding, and edit files with a fake editor. They run on Linux in CI and on this PC in WSL. `redit-local setup` prepares the server through it, with a client config that has `ControlMaster`, `ControlPersist` and `RemoteCommand` as a user's may; then `redit-local run` serves, and `redit`, run through `ssh -tt`, applies an edit, cancels one and finds one unchanged, through setup's master connection. sshd sets `HOME` to a temporary folder, and the tests build `redit` with the `e2e` tag, which takes `HOME` rather than the user database, so nothing lands in the real home folder.
 - The prompt is tested through a pseudo-terminal.
 - What only the owner can check, such as how NVDA reads a message or how Notepad++ behaves, is listed in the task notes with the exact steps.
 

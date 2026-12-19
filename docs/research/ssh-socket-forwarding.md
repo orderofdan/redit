@@ -270,3 +270,15 @@ On Windows, ControlMaster is not available. Win32-OpenSSH has never supported it
 ## Update 2026-12-19, socket names
 
 Sockets are named `redit-NAME.sock`, where NAME is the computer's name that `redit-local setup` chooses, rather than with `%C`, and each computer's key is `~/.redit/keys/NAME.key` on the server (decision 0008). The server cannot compute `%C`, so it could not pair a socket with the key of the computer it leads to. Like `%C`, a fixed name is the same for Git Bash's ssh and Windows' ssh and differs between the owner's computers.
+
+## Update 2026-12-19, end to end with a real sshd
+
+The end-to-end tests (RD-2.6) now run Ubuntu 24.04's OpenSSH 9.6p1 sshd (package 1:9.6p1-3ubuntu13.20) as an ordinary user on 127.0.0.1 in WSL Ubuntu 24.04, with the 9.6p1 client. CI is set to run them on GitHub's Ubuntu runners with the runner's own sshd; that a runner has one was not yet confirmed when this was written. What the WSL runs confirmed:
+
+- sshd runs unprivileged from a folder of its own with `-D -e -f CONFIG`, a host key in a temporary folder, `UsePAM no` and `StrictModes no`; it needs no `/run/sshd`, because it only chroots when run as root. It lets in only the user running it. Unpacked from the package with `dpkg -x`, it needs `libwrap.so.0` from libwrap0, which WSL did not have, through `LD_LIBRARY_PATH`.
+- `SetEnv HOME=...` in sshd_config overrides the HOME of each session, and bash then reads that folder's `.bashrc`, not the real one; the session still starts in the user's real home folder.
+- A remote forward of a Unix socket to a local TCP port works through the real sshd, and the socket is created with mode 0600 (`srw-------`).
+- With `ControlMaster auto` and `ControlPersist` in the client's config, setup's first connection, made with `ClearAllForwardings=yes` and `RemoteCommand=none`, becomes the master. A later `ssh -tt HOST CMD` goes through that master, and its `RemoteForward` from the config is still set up: the master's own `ClearAllForwardings` does not refuse the forwards its clients ask for. setup therefore needs no `ControlPath=none`.
+- `-o RemoteCommand=none` on the command line overrides a `RemoteCommand` in the config, so such a config does not stop setup. A plain `ssh HOST CMD` with that config is refused by the client ("Cannot execute command-line and remote command"), which is the user's own choice and not setup's concern.
+
+Still not tested: a server whose sshd is 9.8 or later, which runs `sshd-session` from a fixed path, so an unpacked copy would need `SshdSessionPath`; macOS clients; and Windows clients against a real server.

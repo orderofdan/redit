@@ -110,11 +110,7 @@ func TestRun(t *testing.T) {
 	root, _ := SessionsRoot()
 	old := filepath.Join(root, "20200101-000000-aaaaaaaa")
 	writeFiles(t, map[string]string{filepath.Join(old, "1", "hosts"): "edited\n"})
-	status := make(chan int, 1)
-	go func() { status <- Run(ctx, out, errs) }()
-	if line := out.next(t); line != output.HelperReady(port) {
-		t.Errorf("said %q", line)
-	}
+	status := startRun(ctx, t, port, out, errs)
 	if _, err := os.Stat(old); err == nil {
 		t.Error("the old session folder was kept")
 	}

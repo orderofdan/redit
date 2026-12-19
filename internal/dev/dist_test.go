@@ -14,25 +14,35 @@ import (
 func TestDistCommands(t *testing.T) {
 	t.Parallel()
 	redit := func(arch string) string {
-		return "CGO_ENABLED=0 GOOS=linux GOARCH=" + arch + " GOAMD64=v1 GOARM64=v8.0 go build -trimpath " +
+		return "GOFLAGS= CGO_ENABLED=0 GOOS=linux GOARCH=" + arch + " GOAMD64=v1 GOARM64=v8.0 go build -trimpath " +
 			"-ldflags=-s -w -o " + filepath.Join(
 			"d",
 			"redit-linux-"+arch,
 		) + " ./cmd/redit"
 	}
 	tests := []struct{ goos, goarch, local string }{
-		{"", "", "CGO_ENABLED=0 go build -trimpath -ldflags=-s -w -o dist/ ./cmd/redit-local"},
+		{
+			"",
+			"",
+			"GOFLAGS= CGO_ENABLED=0 go build -trimpath -ldflags=-s -w -o dist/ ./cmd/redit-local",
+		},
 		{
 			"darwin",
 			"arm64",
-			"CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags=-s -w -o " +
-				filepath.Join("dist", "redit-local-darwin-arm64") + " ./cmd/redit-local",
+			"GOFLAGS= CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags=-s -w -o " +
+				filepath.Join(
+					"dist",
+					"redit-local-darwin-arm64",
+				) + " ./cmd/redit-local",
 		},
 		{
 			"windows",
 			"amd64",
-			"CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags=-s -w -o " +
-				filepath.Join("dist", "redit-local-windows-amd64.exe") + " ./cmd/redit-local",
+			"GOFLAGS= CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags=-s -w -o " +
+				filepath.Join(
+					"dist",
+					"redit-local-windows-amd64.exe",
+				) + " ./cmd/redit-local",
 		},
 	}
 	for _, tt := range tests {

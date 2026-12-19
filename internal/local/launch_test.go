@@ -24,9 +24,25 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// The text the fake editor changes, as a user would, and what it changes it
+// to.
+const (
+	editMe = "edit me\n"
+	edited = "edited\n"
+)
+
 // fakeEditor records the arguments it was started with, and its session in a
-// file named like the first with .session added.
+// file named like the first with .session added. First it changes each file
+// whose text is editMe to edited, so a test that finds the record knows the
+// edit is saved.
 func fakeEditor(out string) int {
+	for _, file := range os.Args[1:] {
+		//nolint:gosec // G304: a session's copy, from the helper the test started.
+		if text, err := os.ReadFile(file); err == nil && string(text) == editMe &&
+			os.WriteFile(file, []byte(edited), 0o600) != nil {
+			return 1
+		}
+	}
 	args := []byte(strings.Join(os.Args[1:], "\n"))
 	session := []byte(strconv.Itoa(processSession()))
 	//nolint:gosec // G703: the test that started this fake editor chose the file, in its temporary folder.
