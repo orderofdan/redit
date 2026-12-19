@@ -27,14 +27,17 @@ func runTool(name string, args ...string) func(context.Context, *env) error {
 }
 
 // lintEachSystem lints once per system. GOOS is set on the built linter only:
-// set on `go tool`, it would build a linter for the other system.
+// set on `go tool`, it would build a linter for the other system. Linux is
+// linted with the e2e build tag, so the file only the end-to-end tests' redit
+// builds is linted too; the file it replaces is still linted for the others.
 func lintEachSystem(ctx context.Context, e *env) error {
 	cmds := make([]command, 0, len(lintSystems))
 	for _, goos := range lintSystems {
-		cmds = append(cmds, command{
-			args: []string{toolPath(lintTool), "run", "./..."},
-			env:  []string{"GOOS=" + goos},
-		})
+		args := []string{toolPath(lintTool), "run"}
+		if goos == "linux" {
+			args = append(args, "--build-tags", "e2e")
+		}
+		cmds = append(cmds, command{args: append(args, "./..."), env: []string{"GOOS=" + goos}})
 	}
 	return runAll(ctx, e.r, cmds)
 }

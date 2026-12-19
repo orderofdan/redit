@@ -43,3 +43,7 @@ jobs:
             go.mod
             **/go.sum
       - run: go run ./internal/dev verify
+        env:
+          # The end-to-end tests run on Linux with the runner's sshd, and fail
+          # rather than skip when it is missing (RD-2.6).
+          REDIT_TEST_SSHD: ${{ runner.os == 'Linux' && '/usr/sbin/sshd' || '' }}

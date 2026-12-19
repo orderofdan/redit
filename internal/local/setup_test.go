@@ -29,26 +29,25 @@ type aSetup struct {
 	out, err *strings.Builder
 }
 
+// answering gives setup the answers to its questions and program as the
+// redit it installs, and gives what it will say and the problems it will
+// report.
+func (s *Setup) answering(answers string, program []byte) (out, errs *strings.Builder) {
+	out, errs = &strings.Builder{}, &strings.Builder{}
+	s.Answers = bufio.NewReader(strings.NewReader(answers))
+	s.Out, s.Errors = out, errs
+	s.reditFor = func(string) ([]byte, error) { return program, nil }
+	return out, errs
+}
+
 func newSetup(t *testing.T, answers string, server *scripted) aSetup {
 	t.Helper()
 	dir := t.TempDir()
-	s := aSetup{server: server, out: &strings.Builder{}, err: &strings.Builder{}}
-	s.Setup = &Setup{
-		Host:    "web1",
-		Name:    "pc",
-		Port:    23348,
-		KeyFile: filepath.Join(dir, "redit", "key"),
-		ConfigFile: filepath.Join(
-			dir,
-			".ssh",
-			"config",
-		),
-		Server:   server,
-		Answers:  bufio.NewReader(strings.NewReader(answers)),
-		Out:      s.out,
-		Errors:   s.err,
-		reditFor: func(string) ([]byte, error) { return testProgram, nil },
-	}
+	s := aSetup{server: server, Setup: &Setup{
+		Host: "web1", Name: "pc", Port: 23348, KeyFile: filepath.Join(dir, "redit", "key"),
+		ConfigFile: filepath.Join(dir, ".ssh", "config"), Server: server,
+	}}
+	s.out, s.err = s.answering(answers, testProgram)
 	s.Resolve = func(context.Context, string) (string, error) {
 		config, err := readTestFile(s.ConfigFile)
 		if strings.Contains(string(config), forward) {

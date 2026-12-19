@@ -1,0 +1,246 @@
+package local
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/orderofdan/redit/internal/core"
+	"github.com/orderofdan/redit/internal/output"
+	"github.com/orderofdan/redit/internal/testutil"
+)
+
+// The whole path through a real OpenSSH server (RD-2.6): setup prepares the
+// server through it, with a client config that has ControlMaster and
+// RemoteCommand; redit-local run serves with the fake editor; and redit, run
+// through ssh with a terminal and the forwarded socket, applies an edit,
+// cancels one and finds one unchanged. The edits go through setup's master
+// connection, which asked for no forwarding of its own.
+func TestEditThroughSSHD(t *testing.T) {
+	srv := startSSHD(t)    // first, so a machine without sshd skips at once
+	redit := buildRedit(t) // before placesIn, which moves Go's caches
+	placesIn(t)
+	name := "e2e" + strconv.Itoa(os.Getpid())
+	// Setup forwards to /run/user/UID when it exists, outside the test's
+	// folders; sshd leaves the socket behind.
+	t.Cleanup(
+		func() { _ = os.Remove("/run/user/" + strconv.Itoa(os.Getuid()) + "/" + core.SocketFile(name)) },
+	)
+	keyFile, err := KeyFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup := Setup{
+		Host: testHost, Name: name, Port: freePort(t), KeyFile: keyFile, ConfigFile: srv.config,
+		Server: SSH{Host: testHost}, Resolve: ResolveWithSSH,
+	}
+	wantAllDone(t, testHost, runSetup(t, setup, strings.Repeat("y\n", 4), redit))
+	master := masterPID(t)
+	editorRan := filepath.Join(t.TempDir(), "args")
+	t.Setenv(fakeEditorOut, editorRan)
+	serve(t, setup.Port)
+	editor := programName(os.Args[0])
+	files := t.TempDir()
+	for _, tt := range []struct {
+		name, text string
+		steps      []step
+		wantStatus int
+		wantLast   string
+		wantText   string
+	}{
+		{
+			name: "applied.txt", text: editMe, wantStatus: exitOK,
+			steps:    []step{{output.Opened([]string{"applied.txt"}, editor), "\r"}},
+			wantLast: output.Saved("applied.txt", core.Repairs{}), wantText: edited,
+		},
+		{
+			name: "cancelled.txt", text: editMe, wantStatus: exitFailed,
+			steps:    []step{{output.Opened([]string{"cancelled.txt"}, editor), "c"}},
+			wantLast: output.Cancelled([]string{"cancelled.txt"}), wantText: editMe,
+		},
+		{
+			name: "unchanged.txt", text: "leave me\n", wantStatus: exitOK,
+			steps: []step{
+				{output.Opened([]string{"unchanged.txt"}, editor), "\r"},
+				{output.NothingChanged([]string{"unchanged.txt"}), "\r"},
+			},
+			wantLast: output.Unchanged([]string{"unchanged.txt"}), wantText: "leave me\n",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			file := filepath.Join(files, tt.name)
+			writeFiles(t, map[string]string{file: tt.text})
+			_ = os.Remove(editorRan)
+			status, shown := edit(t, file, editorRan, tt.steps, tt.wantLast)
+			if status != tt.wantStatus || !strings.HasSuffix(shown, "\n"+tt.wantLast+"\n") {
+				t.Errorf("status %d, the terminal showed %q; want %d and last %q",
+					status, shown, tt.wantStatus, tt.wantLast)
+			}
+			if text, err := readTestFile(file); err != nil || string(text) != tt.wantText {
+				t.Errorf("the file holds %q, %v; want %q", text, err, tt.wantText)
+			}
+			if copies, _ := os.ReadDir(
+				filepath.Join(srv.home, ".redit", "copies"),
+			); len(
+				copies,
+			) != 0 {
+				t.Errorf("copies of originals were left: %v", copies)
+			}
+		})
+	}
+	if now := masterPID(t); now != master {
+		t.Errorf("the master connection was %s after setup and %s after the edits", master, now)
+	}
+}
+
+// buildRedit builds redit for this system with the e2e tag (lookup_e2e.go)
+// and gives the program.
+func buildRedit(t *testing.T) []byte {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), "redit")
+	//nolint:gosec // G204: go build of this module's redit into the test's folder.
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-tags", "e2e", "-o", program,
+		"github.com/orderofdan/redit/cmd/redit")
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if said, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, said)
+	}
+	built, err := readTestFile(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return built
+}
+
+// serve runs redit-local run, with the test binary as the editor, until the
+// test ends.
+func serve(t *testing.T, port int) {
+	t.Helper()
+	writeRunSettings(t, port, os.Args[0])
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel) // also when startRun stops the test
+	status := startRun(ctx, t, port, make(lines, 100), make(lines, 100))
+	t.Cleanup(func() {
+		cancel()
+		if got := <-status; got != exitOK {
+			t.Errorf("redit-local run ended with %d", got)
+		}
+	})
+}
+
+// A step is a question redit asks and the key the user presses for it.
+type step struct {
+	question, key string
+}
+
+// edit runs redit on the file through ssh with a terminal. It waits for the
+// first question and for the fake editor to run, then at each step presses
+// the key until the next question shows, or the last text when there is no
+// next question. It gives redit's exit status and what the terminal showed.
+func edit(t *testing.T, file, editorRan string, steps []step, last string) (int, string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	// RemoteCommand=none: the config's RemoteCommand would refuse a command.
+	cmd := sshCommand(ctx, "-q", "-tt", "-e", "none", "-o", "RemoteCommand=none", testHost,
+		"~/.local/bin/redit '"+file+"'")
+	s := session{ended: make(chan struct{})}
+	cmd.Stdout, cmd.Stderr = &s.out, &s.out
+	var err error
+	if s.keys, err = cmd.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var waitErr error
+	go func() {
+		waitErr = cmd.Wait()
+		close(s.ended)
+	}()
+	if !testutil.Eventually(20*time.Second, s.showsOrEnds(steps[0].question)) || s.over() {
+		t.Fatalf("redit did not ask %q; the terminal showed %q", steps[0].question, s.shown())
+	}
+	ran := func() bool {
+		info, statErr := os.Stat(editorRan)
+		return statErr == nil && info.Size() > 0
+	}
+	if !testutil.Eventually(20*time.Second, ran) {
+		t.Fatal("the fake editor did not run within twenty seconds")
+	}
+	for i, step := range steps {
+		next := last
+		if i+1 < len(steps) {
+			next = steps[i+1].question
+		}
+		s.press(t, step.key, next)
+	}
+	<-s.ended
+	if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
+		return exitErr.ExitCode(), s.shown()
+	}
+	if waitErr != nil {
+		t.Fatalf("ssh: %v; the terminal showed %q", waitErr, s.shown())
+	}
+	return exitOK, s.shown()
+}
+
+// A session is one ssh running redit with a terminal: the keys the test
+// presses, what the terminal shows, and a channel closed when ssh has ended.
+type session struct {
+	keys  io.Writer
+	out   testutil.Buffer
+	ended chan struct{}
+}
+
+// shown is what the terminal showed, without its carriage returns.
+func (s *session) shown() string {
+	return strings.ReplaceAll(s.out.String(), "\r", "")
+}
+
+// over says whether ssh has ended.
+func (s *session) over() bool {
+	select {
+	case <-s.ended:
+		return true
+	default:
+		return false
+	}
+}
+
+// showsOrEnds is a condition that holds once the terminal shows the text or
+// ssh has ended.
+func (s *session) showsOrEnds(text string) func() bool {
+	return func() bool { return strings.Contains(s.shown(), text) || s.over() }
+}
+
+// press presses the key, again every three seconds, up to five times, until
+// the terminal shows next or ssh ends. A question shows before redit asks
+// it, and redit drops the keys typed before it asks, so a key that came too
+// early is pressed again. A key pressed more than once is logged, so a redit
+// that starts to ignore keys shows in verbose runs.
+func (s *session) press(t *testing.T, key, next string) {
+	t.Helper()
+	for count := 1; count <= 5; count++ {
+		if s.over() {
+			t.Fatalf("ssh ended before %q was pressed; the terminal showed %q", key, s.shown())
+		}
+		if _, err := s.keys.Write([]byte(key)); err != nil {
+			t.Fatal(err)
+		}
+		if testutil.Eventually(3*time.Second, s.showsOrEnds(next)) {
+			if count > 1 {
+				t.Logf("pressed %q %d times", key, count)
+			}
+			return
+		}
+	}
+	t.Fatalf("pressing %q five times had no effect; the terminal showed %q", key, s.shown())
+}

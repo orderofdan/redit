@@ -19,13 +19,13 @@ Tests are mandatory:
 - Shared test helpers live in one place per package (`helpers_test.go`), or in `internal/testutil` once two packages need them. Never copy test steps between files.
 - Golden files in `testdata/` for long expected output; update them with a `-update` flag, never by hand.
 - The protocol parser and the line-ending repair have fuzz targets; their seed corpus runs in every test run.
-- Use `testing/synctest` for anything with timeouts, never real sleeps.
+- Use `testing/synctest` for anything with timeouts, never real sleeps. The one exception is waiting on another process, such as sshd, ssh or a terminal another process sets, or on a buffer nothing signals: poll with `testutil.Eventually` and say why in a comment.
 
 ## The sandbox
 
 - Tests write only under `t.TempDir()`. They never read or write the owner's settings, sessions folder, `~/.ssh` or real files outside the temporary folder; set `HOME`, `XDG_*`, `APPDATA` and `LOCALAPPDATA` to temporary folders with `t.Setenv` where the code reads them.
 - Tests never launch a real editor or open a window. Editors are replaced by a fake: the test binary itself acting as the editor (the helper-process pattern from `os/exec`'s tests), which edits, waits or fails as the test asks.
-- Unit tests never touch the network. End-to-end tests start an unprivileged OpenSSH server on 127.0.0.1 with its own host key and config in a temporary folder, skip with a reason where `sshd` is missing, and stop it even when they fail.
+- Unit tests never touch the network. End-to-end tests start an unprivileged OpenSSH server on 127.0.0.1 with its own host key and config in a temporary folder, skip with a reason where `sshd` is missing, and stop it even when they fail. `REDIT_TEST_SSHD` names the sshd, and the tests fail rather than skip when it is set but missing, as in CI and the wsl command. The server's side runs in a temporary `HOME` that sshd sets, with `redit` built with the `e2e` tag. The one file outside the temporary folders is the forwarded socket in `/run/user/UID`, where setup puts it when that folder exists; the test removes it.
 - The terminal prompt is tested through a pseudo-terminal, never the real terminal.
 
 ## Output

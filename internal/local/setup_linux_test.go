@@ -1,7 +1,6 @@
 package local
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"os"
@@ -29,6 +28,32 @@ func realResolver(t *testing.T, config string) func(context.Context, string) (st
 	}
 }
 
+// setupRun is what one run of setup gave: its status and what it said.
+type setupRun struct {
+	status      int
+	out, errors string
+}
+
+// runSetup runs setup as s describes it, with answers to its questions and
+// program as the redit it installs.
+func runSetup(t *testing.T, s Setup, answers string, program []byte) setupRun {
+	t.Helper()
+	out, errs := s.answering(answers, program)
+	status := s.Run(t.Context())
+	return setupRun{status: status, out: out.String(), errors: errs.String()}
+}
+
+// wantAllDone fails the test unless setup made all four changes, this
+// computer's key, redit, the key on the server and the config's lines, and
+// said it was done.
+func wantAllDone(t *testing.T, host string, r setupRun) {
+	t.Helper()
+	if r.status != exitOK || !strings.HasSuffix(r.out, output.SetupDone(host)+"\n") ||
+		strings.Count(r.out, "Change: ") != 4 {
+		t.Fatalf("setup: status %d, said %q, errors %q", r.status, r.out, r.errors)
+	}
+}
+
 // Setup through ssh, with the real scripts in a server's home and the real
 // ssh -G reading the config it wrote: the first run asks four changes and
 // makes them; the second finds nothing to change and asks nothing.
@@ -42,28 +67,16 @@ func TestSetupThroughSSH(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("REDIT_TEST_HOME", home)
-	run := func(answers string) (int, string, string) {
-		var out, errs strings.Builder
-		s := &Setup{
-			Host:       "web1",
-			Name:       "pc",
-			Port:       23348,
-			KeyFile:    filepath.Join(local, "key"),
-			ConfigFile: config,
-			Server:     srv,
-			Answers:    bufio.NewReader(strings.NewReader(answers)),
-			Out:        &out,
-			Errors:     &errs,
-			reditFor:   func(string) ([]byte, error) { return testProgram, nil },
-			Resolve:    resolve,
-		}
-		return s.Run(t.Context()), out.String(), errs.String()
+	base := Setup{
+		Host:       "web1",
+		Name:       "pc",
+		Port:       23348,
+		KeyFile:    filepath.Join(local, "key"),
+		ConfigFile: config,
+		Server:     srv,
+		Resolve:    resolve,
 	}
-	status, out, errs := run(strings.Repeat("y\n", 4))
-	if status != exitOK || !strings.HasSuffix(out, output.SetupDone("web1")+"\n") ||
-		strings.Count(out, "Change: ") != 4 {
-		t.Fatalf("first run: status %d, said %q, errors %q", status, out, errs)
-	}
+	wantAllDone(t, base.Host, runSetup(t, base, strings.Repeat("y\n", 4), testProgram))
 	if info, statErr := os.Stat(
 		filepath.Join(local, "key"),
 	); statErr != nil ||
@@ -80,9 +93,9 @@ func TestSetupThroughSSH(t *testing.T) {
 	if !bytes.Equal(onServer, key) || !bytes.Equal(program, testProgram) {
 		t.Errorf("the server holds key %q and redit %q", onServer, program)
 	}
-	status, out, errs = run("")
-	if status != exitOK || out != output.SetupUnchanged("web1")+"\n" {
-		t.Errorf("second run: status %d, said %q, errors %q", status, out, errs)
+	if r := runSetup(t, base, "", testProgram); r.status != exitOK ||
+		r.out != output.SetupUnchanged("web1")+"\n" {
+		t.Errorf("second run: status %d, said %q, errors %q", r.status, r.out, r.errors)
 	}
 }
 

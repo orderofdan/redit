@@ -25,3 +25,7 @@ Chosen: built into `redit-local` (owner, 2026-12-19), with downloading from GitH
 - Good: setup works without the network.
 - Bad: `redit-local` is larger by both Linux programs, and the build that ships it has two steps.
 - Bad: a `redit-local` built without `dist` cannot install `redit`; setup says so plainly rather than failing later.
+
+## Update 2026-12-19, no flags from the environment
+
+dist runs its builds with `GOFLAGS` emptied (RD-2.6). The end-to-end tests build `redit` with an `e2e` build tag that makes it take `HOME` instead of the user database; a developer's `GOFLAGS=-tags=e2e` must never put that into a release.

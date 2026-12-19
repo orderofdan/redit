@@ -54,7 +54,8 @@ func dist(ctx context.Context, e *env, dir, goos, goarch string) bool {
 
 // distCommands are the builds: redit for each Linux processor at the oldest
 // level of that processor, so it runs on every server of that kind, then
-// redit-local.
+// redit-local. GOFLAGS is emptied, so no flag from the environment, such as the
+// e2e build tag of the end-to-end tests' redit, reaches a release.
 func distCommands(dir, goos, goarch string) []command {
 	cmds := make([]command, 0, len(core.LinuxArchitectures)+1)
 	for _, arch := range core.LinuxArchitectures {
@@ -64,6 +65,7 @@ func distCommands(dir, goos, goarch string) []command {
 				"-o", filepath.Join(dir, core.ReditProgram(arch)), "./cmd/redit",
 			},
 			env: []string{
+				"GOFLAGS=",
 				"CGO_ENABLED=0",
 				"GOOS=linux",
 				"GOARCH=" + arch,
@@ -82,7 +84,7 @@ func distCommands(dir, goos, goarch string) []command {
 			"dist/",
 			"./cmd/redit-local",
 		},
-		env: []string{"CGO_ENABLED=0"},
+		env: []string{"GOFLAGS=", "CGO_ENABLED=0"},
 	}
 	if goos != "" {
 		name := "redit-local-" + goos + "-" + goarch

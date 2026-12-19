@@ -27,7 +27,7 @@ type Places struct {
 // user's home (.claude/rules/safety.md).
 func UserPlaces() (Places, error) {
 	uid := strconv.Itoa(os.Getuid())
-	home, err := homeOf(uid, user.LookupId, os.Getenv("HOME"))
+	home, err := homeOf(uid, lookupUser, os.Getenv("HOME"))
 	if err != nil {
 		return Places{}, err
 	}

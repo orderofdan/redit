@@ -10,6 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/orderofdan/redit/internal/core"
+	"github.com/orderofdan/redit/internal/testutil"
 )
 
 // openPty opens a pseudo-terminal: the test types into the master, and the
@@ -63,15 +64,10 @@ func lineMode(t *testing.T, tty *os.File) bool {
 // the terminal in raw mode, so that what the test types is read as keys.
 func waitForRaw(t *testing.T, tty *os.File) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		if !lineMode(t, tty) {
-			return
-		}
-		time.Sleep(
-			time.Millisecond,
-		) // polling another process's terminal state; synctest cannot fake it
+	// Polling another process's terminal state; synctest cannot fake it.
+	if !testutil.Eventually(5*time.Second, func() bool { return !lineMode(t, tty) }) {
+		t.Fatal("the prompt never put the terminal in raw mode")
 	}
-	t.Fatal("the prompt never put the terminal in raw mode")
 }
 
 type askResult struct {

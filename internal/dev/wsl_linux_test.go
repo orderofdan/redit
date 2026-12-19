@@ -14,8 +14,8 @@ import (
 )
 
 // The script runs in WSL, so it is tested on Linux only, in CI and through the
-// wsl command itself, with a fake curl and uname, and a small archive in place
-// of the Go release. The sha256sum of macOS, for one, reads checksum lines
+// wsl command itself, with a fake curl, uname, apt-get and dpkg, and a small
+// archive in place of the Go release. The sha256sum of macOS, for one, reads checksum lines
 // differently.
 func TestWSLScript(t *testing.T) {
 	for _, tool := range []string{"sh", "sha256sum", "tar"} {
@@ -26,6 +26,7 @@ func TestWSLScript(t *testing.T) {
 	tests := []struct {
 		name, arch, sum string
 		leftover        bool
+		aptFails        bool
 		wantOK          bool
 		want            string
 	}{
@@ -33,12 +34,18 @@ func TestWSLScript(t *testing.T) {
 			name:   "fetched, checked and run",
 			arch:   "x86_64",
 			wantOK: true,
-			want:   "go test -run X GOTOOLCHAIN=local",
+			want:   "go test -run X GOTOOLCHAIN=local REDIT_TEST_SSHD=",
 		},
 		{name: "a leftover temporary folder", arch: "x86_64", leftover: true, wantOK: true},
 		{
 			name: "a wrong checksum", arch: "x86_64", sum: strings.Repeat("0", 64),
 			want: "Problem: the Go download did not match its published checksum.",
+		},
+		{
+			name:     "openssh-server not fetched",
+			arch:     "x86_64",
+			aptFails: true,
+			want:     "Problem: apt-get could not fetch openssh-server for the end-to-end tests. Run sudo apt-get update in WSL yourself, then run the command again.",
 		},
 		{
 			name: "an unknown machine",
@@ -49,15 +56,13 @@ func TestWSLScript(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := newScriptWorkspace(t, tt.arch, tt.sum)
+			if tt.aptFails {
+				t.Setenv("REDIT_TEST_APT_FAILS", "1")
+			}
 			if tt.leftover {
-				writeFile(
-					t,
-					filepath.Join(
-						s.root,
-						filepath.FromSlash(".tools/wsl/go1.99.0-amd64.tmp/stale"),
-					),
-					"x",
-				)
+				for _, stale := range []string{".tools/wsl/go1.99.0-amd64.tmp/stale", ".tools/wsl/openssh.tmp/stale"} {
+					writeFile(t, filepath.Join(s.root, filepath.FromSlash(stale)), "x")
+				}
 			}
 			out, err := s.run(t)
 			if (err == nil) != tt.wantOK || !strings.Contains(out, tt.want) {
@@ -73,19 +78,20 @@ func TestWSLScript(t *testing.T) {
 				s.root,
 				filepath.FromSlash(".tools/wsl/go1.99.0-amd64/go/bin/go"),
 			)
-			if _, err := os.Stat(installed); (err == nil) != tt.wantOK {
-				t.Errorf("Go installed: %v, want %v", err == nil, tt.wantOK)
+			if _, err := os.Stat(installed); (err == nil) != (tt.wantOK || tt.aptFails) {
+				t.Errorf("Go installed: %v, want %v", err == nil, tt.wantOK || tt.aptFails)
 			}
-			if _, err := os.Stat(
-				filepath.Join(s.root, filepath.FromSlash(".tools/wsl/go1.99.0-amd64.tmp")),
-			); err == nil {
-				t.Error("the temporary folder was left behind")
+			for _, left := range []string{".tools/wsl/go1.99.0-amd64.tmp", ".tools/wsl/openssh.tmp"} {
+				if _, err := os.Stat(filepath.Join(s.root, filepath.FromSlash(left))); err == nil {
+					t.Errorf("the temporary folder %s was left behind", left)
+				}
 			}
 			if !tt.wantOK {
 				return
 			}
-			before := s.curlCalls(t)
-			if _, err := s.run(t); err != nil || s.curlCalls(t) != before {
+			s.checkSSHD(t, out)
+			before := s.calls(t)
+			if _, err := s.run(t); err != nil || s.calls(t) != before {
 				t.Errorf("a second run fetched again or failed: %v", err)
 			}
 		})
@@ -100,7 +106,7 @@ type scriptWorkspace struct {
 func newScriptWorkspace(t *testing.T, arch, sum string) scriptWorkspace {
 	t.Helper()
 	s := scriptWorkspace{root: t.TempDir(), bin: t.TempDir()}
-	s.log = filepath.Join(s.bin, "curl.log")
+	s.log = filepath.Join(s.bin, "calls.log")
 	// A link, not a copy: the script finds its workspace from its own path.
 	if err := os.MkdirAll(filepath.Join(s.root, "scripts"), 0o750); err != nil {
 		t.Fatal(err)
@@ -124,7 +130,39 @@ func newScriptWorkspace(t *testing.T, arch, sum string) scriptWorkspace {
 		"out=\nurl=\nwhile [ $# -gt 0 ]; do case $1 in -o) out=$2; shift 2 ;; -*) shift ;; *) url=$1; shift ;; esac; done\n"+
 		"src="+served+"/$(basename \"$url\")\n"+
 		"if [ -n \"$out\" ]; then cp \"$src\" \"$out\"; else cat \"$src\"; fi\n")
+	writeExecutable(
+		t,
+		filepath.Join(s.bin, "apt-get"),
+		"#!/bin/sh\necho apt-get \"$*\" >> "+s.log+"\n"+
+			"if [ -n \"${REDIT_TEST_APT_FAILS:-}\" ]; then exit 100; fi\n"+
+			"for p in openssh-server libwrap0; do echo \"$p\" > \"${p}_1_amd64.deb\"; done\n",
+	)
+	writeExecutable(t, filepath.Join(s.bin, "dpkg"), "#!/bin/sh\n"+
+		"mkdir -p \"$3/usr/sbin\" && cat \"$2\" >> \"$3/usr/sbin/sshd\"\n")
 	return s
+}
+
+// checkSSHD checks the unpacked packages and the wrapper that runs sshd with
+// their library, which the tests find through REDIT_TEST_SSHD.
+func (s scriptWorkspace) checkSSHD(t *testing.T, out string) {
+	t.Helper()
+	dir := filepath.Join(s.root, filepath.FromSlash(".tools/wsl/openssh"))
+	wrapper := filepath.Join(dir, "sshd")
+	if !strings.Contains(out, "REDIT_TEST_SSHD="+wrapper+"\n") {
+		t.Errorf("the tests were not given the wrapper: %q", out)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close() //nolint:errcheck // only read.
+	unpacked, _ := root.ReadFile("root/usr/sbin/sshd")
+	script, _ := root.ReadFile("sshd")
+	want := "#!/bin/sh\ndir=$(dirname \"$0\")\n" +
+		"LD_LIBRARY_PATH=\"$dir/root/usr/lib/x86_64-linux-gnu\" exec \"$dir/root/usr/sbin/sshd\" \"$@\"\n"
+	if string(unpacked) != "libwrap0\nopenssh-server\n" || string(script) != want {
+		t.Errorf("unpacked %q, wrapper %q, want %q", unpacked, script, want)
+	}
 }
 
 func (s scriptWorkspace) run(t *testing.T) (string, error) {
@@ -137,7 +175,8 @@ func (s scriptWorkspace) run(t *testing.T) (string, error) {
 	return string(out), err
 }
 
-func (s scriptWorkspace) curlCalls(t *testing.T) int {
+// calls counts the fetches with curl and apt-get.
+func (s scriptWorkspace) calls(t *testing.T) int {
 	t.Helper()
 	data, err := os.ReadFile(s.log)
 	if err != nil {
@@ -146,14 +185,14 @@ func (s scriptWorkspace) curlCalls(t *testing.T) int {
 	return strings.Count(string(data), "\n")
 }
 
-// fakeGoArchive is a tar.gz with go/bin/go, a script that prints its arguments
-// and GOTOOLCHAIN.
+// fakeGoArchive is a tar.gz with go/bin/go, a script that prints its arguments,
+// GOTOOLCHAIN and REDIT_TEST_SSHD.
 func fakeGoArchive(t *testing.T) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
-	body := "#!/bin/sh\necho go \"$@\" GOTOOLCHAIN=$GOTOOLCHAIN\n"
+	body := "#!/bin/sh\necho go \"$@\" GOTOOLCHAIN=$GOTOOLCHAIN REDIT_TEST_SSHD=$REDIT_TEST_SSHD\n"
 	for _, h := range []*tar.Header{
 		{Name: "go/", Typeflag: tar.TypeDir, Mode: 0o755},
 		{Name: "go/bin/", Typeflag: tar.TypeDir, Mode: 0o755},

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
 )
 
@@ -71,22 +72,41 @@ func writeFiles(t *testing.T, files map[string]string) {
 	}
 }
 
-// writeSetup writes settings for the port with an editor command, and a key,
+// writeRunSettings writes settings for the port with the editor as its command,
 // where redit-local looks for them; placesIn must come first.
-func writeSetup(t *testing.T, port int) {
+func writeRunSettings(t *testing.T, port int, editor string) {
 	t.Helper()
 	settingsFile, err := SettingsFile()
 	if err != nil {
 		t.Fatal(err)
 	}
+	writeFiles(t, map[string]string{
+		settingsFile: "port = " + strconv.Itoa(port) + "\neditor_command = ['" + editor + "']\n",
+	})
+}
+
+// writeSetup writes settings for the port with an editor command, and a key,
+// where redit-local looks for them; placesIn must come first.
+func writeSetup(t *testing.T, port int) {
+	t.Helper()
+	writeRunSettings(t, port, "editor")
 	keyFile, err := KeyFile()
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFiles(t, map[string]string{
-		settingsFile: "port = " + strconv.Itoa(port) + "\neditor_command = ['editor']\n",
-		keyFile:      strings.Repeat("ab", proto.KeySize),
-	})
+	writeFiles(t, map[string]string{keyFile: strings.Repeat("ab", proto.KeySize)})
+}
+
+// startRun starts redit-local run until ctx ends, waits until it says it is
+// ready on the port, and gives its exit status once it ends.
+func startRun(ctx context.Context, t *testing.T, port int, out, errs lines) <-chan int {
+	t.Helper()
+	status := make(chan int, 1)
+	go func() { status <- Run(ctx, out, errs) }()
+	if line := out.next(t); line != output.HelperReady(port) {
+		t.Fatalf("redit-local run said %q", line)
+	}
+	return status
 }
 
 // freePort is a port on 127.0.0.1 that was free a moment ago.

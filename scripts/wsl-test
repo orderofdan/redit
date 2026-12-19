@@ -5,6 +5,14 @@
 # SHA-256, which comes from the same server over HTTPS: the check catches a
 # broken or cut-off download. It is extracted into a temporary folder and then
 # moved into place, so an interrupted download is fetched again.
+#
+# The end-to-end tests need sshd, which WSL does not have. Ubuntu's
+# openssh-server package, and libwrap0, which its sshd needs, are fetched with
+# apt-get download, which checks them against the signed package lists, and
+# unpacked into .tools/wsl/openssh with dpkg -x: nothing is installed and no
+# root is needed. A small wrapper there runs that sshd with its library, and
+# REDIT_TEST_SSHD names the wrapper for the tests, which fail rather than skip
+# when it is set.
 set -eu
 cd "$(dirname "$0")/.."
 version=$1
@@ -34,7 +42,27 @@ if [ ! -x "$dir/go/bin/go" ]; then
 	mv "$dir.tmp/go" "$dir/go"
 	rm -rf "$dir.tmp"
 fi
+ssh=.tools/wsl/openssh
+if [ ! -x "$ssh/sshd" ]; then
+	rm -rf "$ssh" "$ssh.tmp"
+	mkdir -p "$ssh.tmp"
+	if ! (cd "$ssh.tmp" && apt-get download -q openssh-server libwrap0 >/dev/null); then
+		rm -rf "$ssh.tmp"
+		echo "Problem: apt-get could not fetch openssh-server for the end-to-end tests. Run sudo apt-get update in WSL yourself, then run the command again." >&2
+		exit 1
+	fi
+	for deb in "$ssh.tmp"/*.deb; do
+		dpkg -x "$deb" "$ssh.tmp/root"
+	done
+	# The wrapper finds its own folder, so the clone can move. It is run by its
+	# full path, which sshd needs to start itself again for each connection.
+	printf '#!/bin/sh\ndir=$(dirname "$0")\nLD_LIBRARY_PATH="$dir/root/usr/lib/%s-linux-gnu" exec "$dir/root/usr/sbin/sshd" "$@"\n' \
+		"$(uname -m)" >"$ssh.tmp/sshd"
+	chmod 755 "$ssh.tmp/sshd"
+	mv "$ssh.tmp" "$ssh"
+fi
+REDIT_TEST_SSHD=$PWD/$ssh/sshd
 PATH="$PWD/$dir/go/bin:$PATH"
 GOTOOLCHAIN=local
-export PATH GOTOOLCHAIN
+export PATH GOTOOLCHAIN REDIT_TEST_SSHD
 exec go test "$@"
