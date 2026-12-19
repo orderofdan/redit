@@ -4,7 +4,7 @@ title: redit-local setup HOST
 status: To Do
 assignee: []
 created_date: '2026-12-19T18:51:21Z'
-updated_date: '2026-12-19T19:03:32Z'
+updated_date: '2026-12-19T19:13:42Z'
 labels: []
 dependencies: []
 parent_task_id: RD-2.5
@@ -34,3 +34,9 @@ Creates this computer's key when there is none (32 random bytes, 64 hexadecimal 
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From the RD-2.5.2 review: after writing the SSH config, run ssh -G HOST and check that the RemoteForward line is there, so a config ssh cannot read is reported, the earlier config is put back, and setup does not report success. Errors from core to word in output: ErrBadHost, ErrBadSocketPath, ErrLongSocketPath, ErrBrokenBlock, ErrConfigEncoding.
+<!-- SECTION:NOTES:END -->

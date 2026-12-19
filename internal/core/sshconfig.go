@@ -1,0 +1,189 @@
+package core
+
+import (
+	"errors"
+	"path"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// maxComputerName keeps the computer's name, and so the socket's path, short:
+// a Unix socket's path is limited to about 100 bytes.
+const maxComputerName = 32
+
+// ComputerName makes the computer's name for its socket and key from its host
+// name (decision 0008): the first label, in lower case, with anything but
+// letters and digits made a hyphen, so DESKTOP-AB12 is desktop-ab12 and
+// Dans-MacBook.local is dans-macbook; an IP address keeps all its numbers. A
+// name with nothing left is "computer".
+func ComputerName(hostname string) string {
+	label, _, _ := strings.Cut(strings.ToLower(hostname), ".")
+	if strings.Trim(hostname, "0123456789.") == "" {
+		label = hostname // an IP address keeps all its numbers: 10.0.0.5 is 10-0-0-5
+	}
+	var b strings.Builder
+	for _, r := range label {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case b.Len() > 0 && !strings.HasSuffix(b.String(), "-"):
+			b.WriteByte('-')
+		}
+	}
+	name := strings.TrimRight(b.String(), "-")
+	if len(name) > maxComputerName {
+		name = strings.TrimRight(name[:maxComputerName], "-")
+	}
+	if name == "" {
+		return "computer"
+	}
+	return name
+}
+
+// ErrBadHost is a host name setup cannot write into an SSH config's Host
+// line so that ssh HOST matches it: empty, starting with a dash, with spaces,
+// quotes, a backslash or control characters, with user@, brackets or an
+// ssh:// address, which ssh takes apart before matching, or with the pattern
+// characters * ? ! , that would match other hosts.
+var ErrBadHost = errors.New("is not a single host name")
+
+// CheckHost checks a host name as the user typed it after setup. Host lines
+// match with the case kept, so the user must type it the same way later.
+func CheckHost(host string) error {
+	if host == "" || strings.HasPrefix(host, "-") ||
+		strings.ContainsAny(host, " \t\"'\\*?!,#=@[]/") ||
+		strings.ContainsFunc(host, func(r rune) bool { return r < 0x20 || r == 0x7f }) ||
+		!utf8.ValidString(host) {
+		return ErrBadHost
+	}
+	return nil
+}
+
+// maxSocketPath is the longest socket path setup writes, as written, with
+// each % doubled: the client refuses the whole config over a path as long as
+// its own system's socket limit, 108 bytes on Linux and Windows and 104 on
+// macOS, and a Linux server only logs a warning for one over 107
+// (docs/research/ssh-socket-forwarding.md, Update 2026-12-19).
+const maxSocketPath = 103
+
+// ErrBadSocketPath is a socket path an SSH config line cannot hold: ssh
+// refuses the whole config, for every host, over a quote, a backslash, a
+// colon, a # or a $ in it (docs/research/ssh-socket-forwarding.md, Update
+// 2026-12-19), or it is not an absolute path of plain characters.
+var ErrBadSocketPath = errors.New("cannot be written into an SSH config")
+
+// ErrLongSocketPath is a socket path longer than every system allows.
+var ErrLongSocketPath = errors.New("is longer than the 103 bytes every system allows for a socket")
+
+// ForwardLine is the RemoteForward line that makes the server's socket in dir
+// reach the helper on 127.0.0.1, not localhost, which can mean ::1 first,
+// where the helper does not listen. The name must come from ComputerName.
+// The folder comes from the server, so anything that would break the user's
+// SSH config is refused: a % is written as %%, which ssh reads as one, and a
+// path with a space is quoted.
+func ForwardLine(dir, name string, port int) (string, error) {
+	socket := path.Join(dir, SocketFile(name))
+	written := strings.ReplaceAll(socket, "%", "%%")
+	switch {
+	case !path.IsAbs(dir) || !utf8.ValidString(socket) || strings.ContainsAny(socket, "\"'\\:#$") ||
+		strings.ContainsFunc(socket, func(r rune) bool { return r < 0x20 || r == 0x7f }):
+		return "", ErrBadSocketPath
+	case len(written) > maxSocketPath:
+		return "", ErrLongSocketPath
+	}
+	if strings.Contains(written, " ") {
+		written = `"` + written + `"`
+	}
+	return "RemoteForward " + written + " 127.0.0.1:" + strconv.Itoa(port), nil
+}
+
+// The lines that mark the block setup writes for a host, so it can find and
+// replace its own block and never touch the user's lines.
+const (
+	blockBegin = "# redit-local setup: begin "
+	blockNote  = "# Lines between these markers are replaced when redit-local setup runs again."
+	blockEnd   = "# redit-local setup: end "
+)
+
+// ErrBrokenBlock is a block of redit's in an SSH config that lacks its end,
+// or appears twice, which setup will not guess about.
+var ErrBrokenBlock = errors.New(
+	"has redit-local setup's begin and end lines for this host missing one, out of order, or twice",
+)
+
+// ErrConfigEncoding is an SSH config that is not plain text setup can add to:
+// it holds NUL bytes, as a UTF-16 file does, starts with a byte order mark,
+// which OpenSSH on Linux and Git for Windows refuse, or ends lines with a lone
+// carriage return.
+var ErrConfigEncoding = errors.New("is not saved as plain UTF-8 text without a byte order mark")
+
+// SetHostBlock gives the SSH config with redit's block for host holding
+// lines: the block replaced where it is, or added at the end, after a blank
+// line. Everything between the block's markers is setup's and is replaced,
+// lines a user added there included, as a comment in the block says. Every
+// line outside it stays as it was, and the config's line endings are kept.
+// It reports no change when the block was already there as it should be.
+func SetHostBlock(config, host string, lines []string) (result string, changed bool, err error) {
+	if hostErr := CheckHost(host); hostErr != nil {
+		return config, false, hostErr
+	}
+	if strings.ContainsRune(config, 0) || strings.HasPrefix(config, "\uFEFF") ||
+		strings.Count(config, "\r") != strings.Count(config, "\r\n") {
+		return config, false, ErrConfigEncoding
+	}
+	eol := "\n"
+	if strings.Contains(config, "\r\n") {
+		eol = "\r\n"
+	}
+	block := []string{blockBegin + host, blockNote, "Host " + host}
+	for _, line := range lines {
+		block = append(block, "    "+line)
+	}
+	block = append(block, blockEnd+host)
+	text := strings.Join(block, eol) + eol
+	start, end, err := findBlock(config, host)
+	switch {
+	case err != nil:
+		return config, false, err
+	case start < 0:
+		prefix := config
+		if prefix != "" && !strings.HasSuffix(prefix, "\n") {
+			prefix += eol
+		}
+		if prefix != "" {
+			prefix += eol
+		}
+		return prefix + text, true, nil
+	case config[start:end] == text:
+		return config, false, nil
+	default:
+		return config[:start] + text + config[end:], true, nil
+	}
+}
+
+// findBlock finds redit's block for host: from the start of its first line to
+// the end of its last, line ending included, or -1 when there is none.
+func findBlock(config, host string) (start, end int, err error) {
+	begin, finish := blockBegin+host, blockEnd+host
+	start, end = -1, -1
+	offset := 0
+	for line := range strings.Lines(config) {
+		trimmed := strings.TrimSpace(line) // an editor may have indented it
+		switch {
+		case trimmed == begin && start >= 0:
+			return 0, 0, ErrBrokenBlock
+		case trimmed == begin:
+			start = offset
+		case trimmed == finish && (start < 0 || end >= 0):
+			return 0, 0, ErrBrokenBlock
+		case trimmed == finish:
+			end = offset + len(line)
+		}
+		offset += len(line)
+	}
+	if start >= 0 && end < 0 {
+		return 0, 0, ErrBrokenBlock
+	}
+	return start, end, nil
+}
