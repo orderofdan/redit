@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-19T01:54:47Z'
-updated_date: '2026-12-19T13:41:41Z'
+updated_date: '2026-12-19T13:46:36Z'
 labels:
   - ci
 milestone: m-0
@@ -56,4 +56,6 @@ Research is in docs/research/github-actions.md: action versions pinned to commit
 The owner chose a GitHub repo for CI (orderofdan/redit). The first run on the private repo did not start because of the account's billing, so the owner made the repo public, where standard runners are free. At the owner's request, local details in docs, code comments and a task note (the Windows user name in paths, the computer name and the repo's folder) were replaced with placeholders in every commit, and the GitHub repo was deleted and recreated so that the old commits are gone from GitHub too; a check by commit ID confirmed it. The run on the clean history passed on ubuntu-latest (about 2.5 minutes), macos-latest (4 minutes) and windows-latest (4.5 minutes). A force push of main did not start a run, which the research notes record. AC2 is checked by pushing the commit that finishes this task, which only changes Markdown, docs/ and backlog/, and confirming no run starts. Docs updated: CLAUDE.md (a CI line under Commands), docs/research/github-actions.md (dated update with measured times), decision 0007 (dated update). CHANGELOG is not affected.
 
 Review by the code-reviewer agent: no blockers or bugs, 3 should-fix, 6 nice-to-have. Fixed: docs/DESIGN.md no longer lists GitHub hosting as undecided and says the repo is public while the license is still open; cancel-in-progress now applies to pull requests only, so every push to main gets a full result, with the reason corrected in the research note; the force-push observation is marked as seen once, cause unknown, unverified; the job has timeout-minutes 20; a new test checks that every action is pinned to a full commit with its version, and the workflow test is split so a failure names the property; CLAUDE.md says push or pull request, and lists the GitHub CLI 2.100.0 under Machines; the research note's Not tested section points to the update; the task description no longer waits for a repo decision. Skipped: one YAML anchor for the two paths-ignore lists, because the test already keeps both lists equal to each other and to isCode, and anchors in workflows were not researched. Drafts created: DRAFT-5 (keep the pinned actions current) and DRAFT-6 (pre-push skipping docs-only pushes, needs the owner's view). The license is a question for the owner.
+
+AC1: run 50494571509 on commit dfee1df passed on ubuntu-latest, windows-latest and macos-latest. AC2 is checked by the next commit, which changes only this task file.
 <!-- SECTION:NOTES:END -->
