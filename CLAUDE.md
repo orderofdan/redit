@@ -5,7 +5,7 @@ Edit files on Linux servers in a text editor on your own computer. Inside an SSH
 ## Commands
 
 - `scripts/backlog task list --plain` and `scripts/backlog task <id> --plain`: the work. The script runs the Backlog.md version pinned in `tools/backlog` and installs it there on first use; never install Backlog.md globally.
-- `go run ./internal/dev verify`: modules, format, lint for every OS, builds for every target, tests with coverage, race detector, dead code, vulnerabilities; the last line is the verdict. Must pass before a task is done. `--fast` skips the race detector, dead code and vulnerabilities. (From RD-1.2.)
+- `go run ./internal/dev verify`: modules, format, lint for every OS, builds for every target, tests with coverage, race detector, dead code, vulnerabilities; the last line is the verdict. Must pass before a task is done. `--fast` skips the race detector, dead code and vulnerabilities. Run it from the repo's root. It builds the pinned tools into `.tools/bin` when they are missing or the tool modules changed.
 - `go run ./internal/dev setup`: enables the git hooks (`core.hooksPath`) and builds the pinned tools into `.tools/bin`. Run once per clone. (From RD-1.3.)
 - `go test ./internal/<pkg>/ -run <TestName>`: one test. `go test -fuzz <FuzzName> ./internal/proto/`: fuzz one target.
 - Commits are checked fast (format and lint of what is staged); a push runs the full verify on the pushed commit and takes a few minutes, so give it a long timeout.
@@ -71,7 +71,7 @@ If unsure about OpenSSH, sudo, a program that calls an editor, an editor's comma
 - Start Claude Code from this folder, or project agents, skills and hooks do not load.
 - Lint for another OS by setting GOOS on the built linter binary only (`GOOS=linux .tools/bin/golangci-lint run ./...`). `GOOS=linux go tool golangci-lint` builds a Linux binary of the linter itself and fails.
 - In PowerShell, quote `-modfile=...` arguments (`"-modfile=tools/go.mod"`), or PowerShell splits them at the dot.
-- `go test -race` needs cgo and a C compiler; without one, Go turns cgo off and `-race` fails.
+- `go test -race` needs cgo and a C compiler on Windows and Linux; without one, Go turns cgo off and `-race` fails. verify checks for the compiler first. macOS needs none.
 - deadcode exits 0 even when it finds dead code, and its result holds for one GOOS only; the dev program runs it per OS and checks the output.
 - An untracked file that is not git-ignored marks builds `+dirty` and changes the stamped version; keep build output in git-ignored folders.
 - Hook and script files must keep LF endings (`.gitattributes`) and be committed executable: `git update-index --chmod=+x FILE`.

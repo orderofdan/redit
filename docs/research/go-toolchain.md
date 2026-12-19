@@ -26,6 +26,8 @@ The `go` line is the minimum Go version anyone needs to build redit, and it also
 
 ## Answer: verify steps, in order
 
+Update 2026-12-18: the dev program built in RD-1.2 differs from this list in four ways, recorded in decision 0007. Steps 5 and 6 are one `go test -race -coverprofile` run, and the coverage minimum is 90 percent, checked inside the dev program rather than by a separate `cover` command. It also runs `golangci-lint config verify` and checks that the three modules name the same go and toolchain versions and pin the right tools. deadcode reports a function only when every system that compiles its file reports it, because a function in a file such as `x_linux.go` is only seen on Linux. Short fuzzing (step 9) is left to the pre-push hook in RD-1.3.
+
 The dev program runs these and stops at the first failure. Commands are shown as the program runs them; `LINT` is `.tools/bin/golangci-lint`.
 
 1. Module hygiene: `go mod tidy -diff`, `go -C tools mod tidy -diff`, `go -C tools/golangci-lint mod tidy -diff`, then `go mod verify`.
