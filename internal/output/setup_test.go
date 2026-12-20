@@ -68,7 +68,7 @@ func TestSetup(t *testing.T) {
 		{
 			"not installed",
 			ServerNotInstalled("web1"),
-			"Problem: the key or redit on web1 did not match what setup " +
+			"Problem: a file setup wrote on web1 did not match what setup " +
 				"sent. Run setup again, and if it fails the same way, report it at " + issues,
 		},
 		{
@@ -100,8 +100,80 @@ func TestSetup(t *testing.T) {
 		{
 			"changed",
 			ServerChanged("web1"),
-			"Problem: the key or redit on web1 changed while setup was running, so " +
-				"setup did not replace it. Run setup again, so it can look and ask again.",
+			"Problem: a file setup changes on web1 changed while setup was running, so " +
+				"setup did not change it. Run setup again, so it can look and ask again.",
+		},
+		{
+			"startup, new lines",
+			ChangeStartup(
+				"web1",
+				".profile",
+				[]string{
+					"export VISUAL=/home/u/.local/bin/redit",
+					"export EDITOR=/home/u/.local/bin/redit",
+				},
+				false,
+			),
+			"Change: add these lines to ~/.profile on web1, between two comment lines that mark them as setup's, so git, " +
+				"crontab -e and sudoedit there open files on your computer: export VISUAL=/home/u/.local/bin/redit, then " +
+				"export EDITOR=/home/u/.local/bin/redit.",
+		},
+		{
+			"startup, replaced",
+			ChangeStartup(
+				"web1",
+				".zshenv",
+				[]string{"export VISUAL=/r", "export EDITOR=/r"},
+				true,
+			),
+			"Change: replace setup's lines in ~/.zshenv on web1, between two comment lines that mark them as setup's, " +
+				"so git, crontab -e and sudoedit there open files on your computer: export VISUAL=/r, then export EDITOR=/r.",
+		},
+		{
+			"startup, unknown shell",
+			StartupUnknownShell("web1", "/bin/tcsh", "/home/u/.local/bin/redit"),
+			"Skipped: setting VISUAL and EDITOR on web1, because your login shell there, /bin/tcsh, is one whose " +
+				"startup files setup does not know. To have git, crontab -e and sudoedit there use redit, set both to " +
+				"/home/u/.local/bin/redit in your shell's startup file yourself.",
+		},
+		{
+			"startup, no shell",
+			StartupUnknownShell("web1", "", "/r"),
+			"Skipped: setting VISUAL and EDITOR on web1, because setup could not see your login shell there. To have " +
+				"git, crontab -e and sudoedit there use redit, set both to /r in your shell's startup file yourself.",
+		},
+		{
+			"startup, path with a space",
+			StartupUnplainPath("web1", "/home/a b/.local/bin/redit"),
+			"Skipped: setting VISUAL and EDITOR on web1, because the path to redit there, /home/a b/.local/bin/redit, " +
+				"holds a space or another character that sudoedit and others split. Run redit there by its path instead.",
+		},
+		{
+			"startup unreadable",
+			StartupUnreadable("web1", ".profile", "/r"),
+			"Skipped: setting VISUAL and EDITOR on web1, because setup cannot read ~/.profile there, or it is not a " +
+				"file. To have git, crontab -e and sudoedit there use redit, set both to /r in your shell's startup file " +
+				"yourself.",
+		},
+		{
+			"startup too large",
+			StartupTooLarge("web1", ".profile", "/r"),
+			"Skipped: setting VISUAL and EDITOR on web1, because ~/.profile there is larger than 256 KiB. To have " +
+				"git, crontab -e and sudoedit there use redit, set both to /r in your shell's startup file yourself.",
+		},
+		{
+			"startup broken block",
+			StartupBrokenBlock("web1", ".profile", "/r"),
+			"Skipped: setting VISUAL and EDITOR on web1, because ~/.profile there has setup's begin and end lines " +
+				"missing one, out of order, or twice. To have git, crontab -e and sudoedit there use redit, set both to " +
+				"/r in your shell's startup file yourself.",
+		},
+		{
+			"startup not plain text",
+			StartupNotPlainText("web1", ".profile", "/r"),
+			"Skipped: setting VISUAL and EDITOR on web1, because ~/.profile there is not saved as plain UTF-8 text. " +
+				"To have git, crontab -e and sudoedit there use redit, set both to /r in your shell's startup file " +
+				"yourself.",
 		},
 		{
 			"cancelled",

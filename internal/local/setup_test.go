@@ -3,6 +3,7 @@ package local
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"os"
@@ -133,6 +134,128 @@ func TestSetupUnchanged(t *testing.T) {
 		len(s.server.scripts) != 1 {
 		t.Errorf("said %q, errors %q, %d scripts", s.out, s.err, len(s.server.scripts))
 	}
+}
+
+// setup sets VISUAL and EDITOR in the login shell's startup file when it
+// needs it and the user agrees: a new block, or setup's old one replaced,
+// written by the install script, which the probe after must show. Where it
+// cannot offer it, it says why, asks nothing about it, and goes on.
+func TestSetupStartup(t *testing.T) {
+	t.Parallel()
+	redit := "/home/bob/.local/bin/redit"
+	profile, _ := core.ProfileFor("/bin/bash", func(string) bool { return false }, redit)
+	block, _, _ := core.SetProfileBlock("", profile)
+	old := strings.Replace(block, "export EDITOR="+redit, "export EDITOR=/old", 1)
+	tests := []struct {
+		name, shell, text, answers string
+		want                       []string // what setup says, in order
+		wantInstall                bool
+	}{
+		{
+			"a new block",
+			"/bin/bash",
+			"",
+			"y\n",
+			[]string{
+				output.ChangeStartup(
+					"web1",
+					".profile",
+					profile.Lines,
+					false,
+				),
+				output.Ask(),
+				output.SetupDone("web1"),
+			},
+			true,
+		},
+		{"declined", "/bin/bash", "umask 022\n", "n\n", []string{
+			output.ChangeStartup("web1", ".profile", profile.Lines, false), output.Ask(),
+			output.SetupNothingAgreed("web1"),
+		}, false},
+		{
+			"setup's old block",
+			"/bin/bash",
+			"a\n\n" + old,
+			"y\n",
+			[]string{
+				output.ChangeStartup(
+					"web1",
+					".profile",
+					profile.Lines,
+					true,
+				),
+				output.Ask(),
+				output.SetupDone("web1"),
+			},
+			true,
+		},
+		{"an unknown shell", "/bin/tcsh", "", "", []string{
+			output.StartupUnknownShell("web1", "/bin/tcsh", redit), output.SetupUnchanged("web1"),
+		}, false},
+		{"unreadable", "/bin/bash", core.SumUnreadable, "", []string{
+			output.StartupUnreadable("web1", ".profile", redit), output.SetupUnchanged("web1"),
+		}, false},
+		{"too large", "/bin/bash", "toolarge", "", []string{
+			output.StartupTooLarge("web1", ".profile", redit), output.SetupUnchanged("web1"),
+		}, false},
+		{"a broken block", "/bin/bash", block + block, "", []string{
+			output.StartupBrokenBlock("web1", ".profile", redit), output.SetupUnchanged("web1"),
+		}, false},
+		{"not plain text", "/bin/bash", "a\x00b", "", []string{
+			output.StartupNotPlainText("web1", ".profile", redit), output.SetupUnchanged("web1"),
+		}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := newSetup(t, tt.answers, &scripted{})
+			key := s.keyText(t)
+			done := probeAnswer(core.Sum(key), core.Sum(testProgram), core.DirPrivate)
+			before := strings.Replace(done, startupLines("/home/bob"), profileAnswer(tt.text), 1)
+			before = strings.Replace(before, "shell=/bin/bash", "shell="+tt.shell, 1)
+			written, _, _ := core.SetProfileBlock(tt.text, profile)
+			after := strings.Replace(done, startupLines("/home/bob"), profileAnswer(written), 1)
+			s.server.answers = []string{before, after}
+			config, _, _ := core.SetHostBlock("", "web1", []string{forward})
+			s.config(t, config)
+			s.Run(t.Context())
+			if want := strings.Join(tt.want, "\n") + "\n"; s.out.String() != want {
+				t.Errorf("said %q, errors %q; want %q", s.out, s.err, want)
+			}
+			installed := len(s.server.scripts) == 2 &&
+				strings.Contains(
+					s.server.scripts[1],
+					`cat "$HOME/.redit/startup.new" > "$HOME/.profile"`,
+				)
+			if installed != tt.wantInstall {
+				t.Errorf("installed %v, %d scripts", installed, len(s.server.scripts))
+			}
+		})
+	}
+}
+
+// profileAnswer is the probe's answer on the startup files when .profile
+// holds text, or is unreadable or too large, and the others are missing.
+func profileAnswer(text string) string {
+	var lines strings.Builder
+	for _, file := range core.StartupFiles {
+		switch {
+		case file != ".profile" || text == "":
+			lines.WriteString("startup " + file + "=none\n")
+		case text == core.SumUnreadable:
+			lines.WriteString("startup " + file + "=" + core.SumUnreadable + "\n")
+		case text == "toolarge":
+			lines.WriteString(
+				"startup " + file + "=" + core.Sum(nil) + "\ntext " + file + "=toolarge\n",
+			)
+		default:
+			lines.WriteString("startup " + file + "=" + core.Sum([]byte(text)) + "\n")
+			lines.WriteString(
+				"text " + file + "=" + base64.StdEncoding.EncodeToString([]byte(text)) + "\n",
+			)
+		}
+	}
+	return lines.String()
 }
 
 // Each pattern of answers makes exactly the agreed changes: the install

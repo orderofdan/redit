@@ -223,6 +223,12 @@ func Sum(content []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// InstalledRedit is where setup installs redit on a server, given the
+// server's home folder.
+func InstalledRedit(home string) string {
+	return path.Join(home, serverProgram)
+}
+
 // SocketDir is the folder for the computer's socket on the server: the
 // user's runtime folder when it exists, which systemd empties when the last
 // session ends, and ~/.redit otherwise (decision 0008).

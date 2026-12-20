@@ -352,6 +352,7 @@ func checkSpoken(t *testing.T, line string) {
 		"Unchanged: ",
 		"Cancelled: ",
 		"Kept: ",
+		"Skipped: ",
 		"Change: ",
 		"Make this change? ",
 		"Done: ",

@@ -43,20 +43,22 @@ func runSetup(t *testing.T, s Setup, answers string, program []byte) setupRun {
 	return setupRun{status: status, out: out.String(), errors: errs.String()}
 }
 
-// wantAllDone fails the test unless setup made all four changes, this
-// computer's key, redit, the key on the server and the config's lines, and
-// said it was done.
-func wantAllDone(t *testing.T, host string, r setupRun) {
+// wantAllDone fails the test unless setup made all the changes it listed,
+// as many as given, and said it was done. A new server takes five: this
+// computer's key, redit, the key on the server, the startup file's lines and
+// the config's lines.
+func wantAllDone(t *testing.T, host string, changes int, r setupRun) {
 	t.Helper()
 	if r.status != exitOK || !strings.HasSuffix(r.out, output.SetupDone(host)+"\n") ||
-		strings.Count(r.out, "Change: ") != 4 {
+		strings.Count(r.out, "Change: ") != changes {
 		t.Fatalf("setup: status %d, said %q, errors %q", r.status, r.out, r.errors)
 	}
 }
 
 // Setup through ssh, with the real scripts in a server's home and the real
 // ssh -G reading the config it wrote: the first run asks four changes and
-// makes them; the second finds nothing to change and asks nothing.
+// makes them, skipping the startup file for a home whose name has a space;
+// the second finds nothing to change and asks nothing.
 func TestSetupThroughSSH(t *testing.T) {
 	local := t.TempDir()
 	config := filepath.Join(local, ".ssh", "config")
@@ -76,7 +78,7 @@ func TestSetupThroughSSH(t *testing.T) {
 		Server:     srv,
 		Resolve:    resolve,
 	}
-	wantAllDone(t, base.Host, runSetup(t, base, strings.Repeat("y\n", 4), testProgram))
+	wantAllDone(t, base.Host, 4, runSetup(t, base, strings.Repeat("y\n", 4), testProgram))
 	if info, statErr := os.Stat(
 		filepath.Join(local, "key"),
 	); statErr != nil ||
@@ -93,8 +95,12 @@ func TestSetupThroughSSH(t *testing.T) {
 	if !bytes.Equal(onServer, key) || !bytes.Equal(program, testProgram) {
 		t.Errorf("the server holds key %q and redit %q", onServer, program)
 	}
+	if _, err := os.Stat(filepath.Join(home, ".profile")); err == nil {
+		t.Error("a .profile was written for a home whose name has a space")
+	}
+	skipped := output.StartupUnplainPath("web1", filepath.Join(home, ".local", "bin", "redit"))
 	if r := runSetup(t, base, "", testProgram); r.status != exitOK ||
-		r.out != output.SetupUnchanged("web1")+"\n" {
+		r.out != skipped+"\n"+output.SetupUnchanged("web1")+"\n" {
 		t.Errorf("second run: status %d, said %q, errors %q", r.status, r.out, r.errors)
 	}
 }
