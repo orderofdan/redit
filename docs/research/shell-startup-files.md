@@ -39,7 +39,7 @@ dash: "A login shell first reads commands from the files /etc/profile and .profi
 
 ## fish
 
-fish reads every `*.fish` file in `~/.config/fish/conf.d/`, then `~/.config/fish/config.fish`, on the start of every shell, interactive or not ([configuration files](https://fishshell.com/docs/current/language.html)), and does not read `~/.profile`. A file of setup's own there, `redit.fish`, needs no markers inside another file; rustup does the same with `conf.d/rustup.fish`.
+fish reads every `*.fish` file in `~/.config/fish/conf.d/`, then `~/.config/fish/config.fish`, on the start of every shell, interactive or not ([configuration files](https://fishshell.com/docs/current/language.html)), and does not read `~/.profile`. A file of setup's own there, `redit.fish`, keeps the user's `config.fish` untouched; rustup does the same with `conf.d/rustup.fish`. setup writes its usual markers into it, so the same code finds and replaces its lines.
 
 ## What installers do
 
@@ -57,3 +57,5 @@ nvm, SDKMAN and conda write at the end of `.bashrc`, so on Debian and Ubuntu the
 - Fedora, CentOS Stream, RHEL, Arch and Alpine were not run; their files are from packaging sources.
 - Whether Alpine's `/etc/skel` holds a `.profile` was not found.
 - A user whose login shell sources a file that resets `VISUAL` or `EDITOR` after setup's block would override it; setup cannot see that.
+- A startup file that ends early, with `exec zsh` or `return` before its end, as some users do where `chsh` is not allowed, never reaches setup's block at the end.
+- zsh with `ZDOTDIR` set reads `$ZDOTDIR/.zshenv`, and fish with `XDG_CONFIG_HOME` set reads its config there; setup writes `~/.zshenv` and `~/.config/fish`.

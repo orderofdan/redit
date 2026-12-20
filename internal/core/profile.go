@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path"
 	"regexp"
+	"strings"
 )
 
 // The startup files setup may write VISUAL and EDITOR into, relative to the
@@ -75,8 +76,13 @@ func ProfileFor(shell string, exists func(string) bool, redit string) (Profile, 
 
 // SetProfileBlock gives the startup file's text with setup's block holding
 // the profile's lines, as SetHostBlock does for the SSH config, and whether
-// that changed anything.
+// that changed anything. Unlike an SSH config, a startup file with Windows
+// line endings is refused: the shell would keep the carriage return as part
+// of the path to redit.
 func SetProfileBlock(text string, p Profile) (result string, changed bool, err error) {
+	if strings.Contains(text, "\r") {
+		return text, false, ErrConfigEncoding
+	}
 	return setBlock(text, profileBlock, p.Lines)
 }
 

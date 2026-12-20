@@ -44,6 +44,10 @@ func TestEditThroughSSHD(t *testing.T) {
 	}
 	wantAllDone(t, testHost, 5, runSetup(t, setup, strings.Repeat("y\n", 5), redit))
 	loginEditor(t, srv)
+	again := runSetup(t, setup, "", redit)
+	if again.status != exitOK || again.out != output.SetupUnchanged(testHost)+"\n" {
+		t.Errorf("a second setup: %d, said %q, errors %q", again.status, again.out, again.errors)
+	}
 	master := masterPID(t)
 	fallBack(t, srv)
 	editorRan := filepath.Join(t.TempDir(), "args")

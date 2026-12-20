@@ -172,6 +172,10 @@ func InstallOnServer(ctx context.Context, srv Server, in core.Install) error {
 			return ErrChanged
 		case core.NotFolder:
 			return ErrReditDirLink
+		case core.StartupKept:
+			if in.Startup != nil {
+				return &StartupKeptError{File: in.Startup.File, Copy: keptCopy(sshErr.Said)}
+			}
 		}
 		sshErr.Install = true
 	}
@@ -190,6 +194,27 @@ func InstallOnServer(ctx context.Context, srv Server, in core.Install) error {
 	return nil
 }
 
+// A StartupKeptError is a startup file the install script could not finish
+// writing nor put back: File, relative to home, may be incomplete, and Copy
+// on the server holds its old text.
+type StartupKeptError struct {
+	File, Copy string
+}
+
+func (e *StartupKeptError) Error() string {
+	return "~/" + e.File + " may be incomplete; its old text is kept in " + e.Copy
+}
+
+// keptCopy finds the path of the kept old text in the last line the install
+// script said, or "" when that line is not the one that names it.
+func keptCopy(said string) string {
+	kept, found := strings.CutPrefix(said, core.KeptMarker)
+	if !found {
+		return ""
+	}
+	return kept
+}
+
 // ServerProblem is the line for a probe or an install that failed on host,
 // or was stopped.
 func ServerProblem(host string, err error) string {
@@ -201,6 +226,9 @@ func ServerProblem(host string, err error) string {
 	}
 	if unreadable, ok := errors.AsType[*UnreadableError](err); ok {
 		return output.ServerFileUnreadable(host, unreadable.File)
+	}
+	if kept, ok := errors.AsType[*StartupKeptError](err); ok {
+		return output.StartupNotRestored(host, kept.File, kept.Copy)
 	}
 	switch {
 	case errors.Is(err, context.Canceled):

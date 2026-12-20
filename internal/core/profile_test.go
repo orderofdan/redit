@@ -3,7 +3,6 @@ package core
 import (
 	"errors"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -86,7 +85,7 @@ func TestProfileForUnplainPath(t *testing.T) {
 }
 
 // The block goes at the end of a startup file after a blank line, keeps the
-// file's own lines and line endings, is replaced where it is when it changes,
+// file's own lines, is replaced where it is when it changes,
 // and changes nothing when it is already right. A new file holds the block
 // alone.
 func TestSetProfileBlock(t *testing.T) {
@@ -111,7 +110,6 @@ func TestSetProfileBlock(t *testing.T) {
 		},
 		{"already there", "umask 022\n\n" + block, "umask 022\n\n" + block, false},
 		{"replaced where it is", "a\n\n" + old + "b\n", "a\n\n" + block + "b\n", true},
-		{"CRLF kept", "a\r\n", "a\r\n\r\n" + strings.ReplaceAll(block, "\n", "\r\n"), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -124,6 +122,9 @@ func TestSetProfileBlock(t *testing.T) {
 	}
 	if !HasProfileBlock("a\n"+block) || HasProfileBlock("a\n") || HasProfileBlock(block+block) {
 		t.Error("HasProfileBlock is wrong")
+	}
+	if _, _, err := SetProfileBlock("a\r\n", p); !errors.Is(err, ErrConfigEncoding) {
+		t.Errorf("Windows line endings: %v", err)
 	}
 	if _, _, err := SetProfileBlock("a\x00b", p); !errors.Is(err, ErrConfigEncoding) {
 		t.Errorf("a NUL byte: %v", err)

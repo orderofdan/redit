@@ -192,16 +192,34 @@ func (s *Setup) planServer(
 	if p.KeySum != core.Sum(keyText) && s.ask(ctx, keyChange, true) {
 		in.Key = keyText
 	}
-	in.Startup = s.planStartup(ctx, p)
+	reditThere := p.ReditSum == core.Sum(program) || in.Redit != nil
+	private := p.ReditDir != core.DirOpen || in.MakeDir
+	in.Startup = s.planStartup(ctx, p, reditThere, private)
 	return in
 }
 
 // planStartup works out setup's lines that set VISUAL and EDITOR in the
 // login shell's startup file, and asks about them when they need a change.
-// When setup cannot offer it, for a shell it does not know, a path to redit
-// that callers would split, or a file it cannot change safely, it says why
-// and how to do it by hand, and setup goes on without it.
-func (s *Setup) planStartup(ctx context.Context, p core.Probe) *core.StartupChange {
+// When setup cannot offer it, it says why and what to do instead, and goes
+// on without it: when redit will not be there, or not this one with its
+// fallback, so the editor would be missing; when ~/.redit, where the file is
+// prepared, stays open to others; for a shell it does not know, a path to
+// redit that callers would split, or a file it cannot change safely.
+func (s *Setup) planStartup(
+	ctx context.Context,
+	p core.Probe,
+	reditThere, private bool,
+) *core.StartupChange {
+	switch {
+	case s.cancelled:
+		return nil
+	case !reditThere:
+		s.say(output.StartupNoRedit(s.Host))
+		return nil
+	case !private:
+		s.say(output.StartupDirOpen(s.Host))
+		return nil
+	}
 	redit := core.InstalledRedit(p.Home)
 	exists := func(file string) bool { return p.Startup[file].Sum != "" }
 	profile, err := core.ProfileFor(p.Shell, exists, redit)
@@ -237,15 +255,22 @@ func (s *Setup) startupText(
 	switch {
 	case f.Sum == core.SumUnreadable:
 		return "", false, output.StartupUnreadable(s.Host, profile.File, redit)
+	case f.Sum == core.SumUnwritable:
+		return "", false, output.StartupUnwritable(s.Host, profile.File, redit)
 	case f.TooLarge:
-		return "", false, output.StartupTooLarge(s.Host, profile.File, redit)
+		return "", false, output.StartupTooLarge(
+			s.Host,
+			profile.File,
+			proto.SizeText(core.MaxStartupFile),
+			redit,
+		)
 	}
 	updated, changed, err := core.SetProfileBlock(string(f.Text), profile)
 	switch {
 	case errors.Is(err, core.ErrBrokenBlock):
-		return "", false, output.StartupBrokenBlock(s.Host, profile.File, redit)
+		return "", false, output.StartupBrokenBlock(s.Host, profile.File)
 	case err != nil:
-		return "", false, output.StartupNotPlainText(s.Host, profile.File, redit)
+		return "", false, output.StartupNotPlainText(s.Host, profile.File)
 	}
 	return updated, changed, ""
 }

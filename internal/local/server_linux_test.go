@@ -17,7 +17,8 @@ import (
 
 // fakeSSH puts an ssh first on PATH that records its arguments and plays the
 // server: sh -s in REDIT_TEST_HOME, a home whose name holds a space and a
-// quote, with bash as the login shell. It gives the server and its home.
+// quote, with bash as the login shell. REDIT_TEST_SH, when set, runs another
+// sh in its place, as servers have (serverShells). It gives the server and its home.
 func fakeSSH(t *testing.T) (SSH, string) {
 	t.Helper()
 	bin := t.TempDir()
@@ -27,7 +28,7 @@ func fakeSSH(t *testing.T) (SSH, string) {
 	}
 	fake := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$REDIT_TEST_ARGS\"\n" +
 		"if [ -n \"${REDIT_TEST_FAIL:-}\" ]; then echo 'ssh: connect to host web1: Connection refused.' >&2; exit 255; fi\n" +
-		"HOME=\"$REDIT_TEST_HOME\" SHELL=/bin/bash exec sh -s\n"
+		"HOME=\"$REDIT_TEST_HOME\" SHELL=/bin/bash exec ${REDIT_TEST_SH:-sh} -s\n"
 	//nolint:gosec // G306: a program.
 	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(fake), 0o700); err != nil {
 		t.Fatal(err)
@@ -289,14 +290,25 @@ func TestSSHFailures(t *testing.T) {
 	}
 }
 
-// The real scripts write a startup file in place: an existing .profile keeps
-// its inode and mode, a missing .zshenv is made, fish's folders are made, and
-// no private file is left in ~/.redit. The probe after sees the new text.
-func TestInstallStartupThroughSSH(t *testing.T) {
+// installStartupThroughSSH checks that the real scripts write a startup file
+// in place: an existing .profile keeps
+// its inode and mode, a .bash_profile that is a link stays a link and its
+// target gets the text, a missing .zshenv is made, fish's folders are made,
+// and nothing is left in ~/.redit. The probe after sees the new text.
+func installStartupThroughSSH(t *testing.T) {
+	t.Helper()
 	srv, home := fakeSSH(t)
 	profile := filepath.Join(home, ".profile")
 	//nolint:gosec // G306: a startup file with a mode of its own, which the write must keep.
 	if err := os.WriteFile(profile, []byte("umask 022\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	dotfiles := filepath.Join(home, "dotfiles")
+	writeFiles(t, map[string]string{filepath.Join(dotfiles, "bash_profile"): "# mine\n"})
+	if err := os.Symlink(
+		filepath.Join(dotfiles, "bash_profile"),
+		filepath.Join(home, ".bash_profile"),
+	); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := os.Stat(profile)
@@ -305,14 +317,9 @@ func TestInstallStartupThroughSSH(t *testing.T) {
 		p.Startup[".zshenv"].Sum != "" {
 		t.Fatalf("probe %+v, %v", p.Startup, err)
 	}
-	for _, file := range []string{".profile", ".zshenv", ".config/fish/conf.d/redit.fish"} {
+	for _, file := range []string{".profile", ".bash_profile", ".zshenv", ".config/fish/conf.d/redit.fish"} {
 		text := []byte("export EDITOR=/x # " + file + "\n")
-		was := p.Startup[file].Sum
-		if err := InstallOnServer(t.Context(), srv, core.Install{
-			Name: "pc", Startup: &core.StartupChange{File: file, Text: text, Was: was},
-		}); err != nil {
-			t.Fatalf("%s: %v", file, err)
-		}
+		installStartup(t, srv, file, text, p.Startup[file].Sum)
 		if got, _ := readTestFile(
 			filepath.Join(home, filepath.FromSlash(file)),
 		); !bytes.Equal(
@@ -326,46 +333,215 @@ func TestInstallStartupThroughSSH(t *testing.T) {
 	if !os.SameFile(before, after) || after.Mode().Perm() != 0o640 {
 		t.Errorf(".profile was replaced, or its mode changed to %v", after.Mode())
 	}
+	if link, err := os.Readlink(filepath.Join(home, ".bash_profile")); err != nil ||
+		link != filepath.Join(dotfiles, "bash_profile") {
+		t.Errorf(".bash_profile is no longer the link: %q, %v", link, err)
+	}
 	if left, _ := filepath.Glob(filepath.Join(home, ".redit", "startup.*")); len(left) != 0 {
 		t.Errorf("left behind: %q", left)
 	}
 }
 
-// A write over a startup file that fails half way, here by a cat that writes
-// three bytes and fails, puts the old text back, and the install fails.
-func TestInstallStartupFails(t *testing.T) {
-	srv, home := fakeSSH(t)
-	profile := filepath.Join(home, ".profile")
-	if err := os.WriteFile(profile, []byte("umask 022\n"), 0o600); err != nil {
-		t.Fatal(err)
+// installStartup writes text to the startup file through the real scripts,
+// as the probe saw it with the checksum was.
+func installStartup(t *testing.T, srv SSH, file string, text []byte, was string) {
+	t.Helper()
+	if err := InstallOnServer(t.Context(), srv, core.Install{
+		Name: "pc", Startup: &core.StartupChange{File: file, Text: text, Was: was},
+	}); err != nil {
+		t.Fatalf("%s: %v", file, err)
 	}
+}
+
+// failingCat puts a cat first on PATH that, for the files whose path ends in
+// one of the endings, writes three bytes and fails, as a full disk would.
+func failingCat(t *testing.T, endings ...string) {
+	t.Helper()
 	bin := t.TempDir()
 	cat, err := exec.LookPath("cat")
 	if err != nil {
 		t.Fatal(err)
 	}
-	failing := "#!/bin/sh\ncase \"$1\" in *startup.new) head -c 3 \"$1\"; exit 1 ;; esac\nexec " + cat + " \"$@\"\n"
+	var script strings.Builder
+	script.WriteString("#!/bin/sh\n")
+	for _, ending := range endings {
+		script.WriteString("case \"$1\" in *" + ending + ") head -c 3 \"$1\"; exit 1 ;; esac\n")
+	}
 	//nolint:gosec // G306: a program for the test's PATH.
-	if writeErr := os.WriteFile(
+	if err := os.WriteFile(
 		filepath.Join(bin, "cat"),
-		[]byte(failing),
+		[]byte(script.String()+"exec "+cat+" \"$@\"\n"),
 		0o700,
-	); writeErr != nil {
-		t.Fatal(writeErr)
+	); err != nil {
+		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	err = InstallOnServer(t.Context(), srv, core.Install{
-		Name: "pc",
-		Startup: &core.StartupChange{
-			File: ".profile",
-			Text: []byte("export EDITOR=/x\n"),
-			Was:  core.Sum([]byte("umask 022\n")),
-		},
+}
+
+// installStartupFails checks that a write over a startup file that fails half
+// way puts the old text back, a
+// new file that fails half way is removed, and when putting the old text
+// back fails too, the copy is kept and named; each install fails.
+func installStartupFails(t *testing.T) {
+	t.Helper()
+	newText := []byte("export EDITOR=/x\n")
+	t.Run("put back", func(t *testing.T) {
+		srv, home := fakeSSH(t)
+		writeFiles(t, map[string]string{filepath.Join(home, ".profile"): "umask 022\n"})
+		failingCat(t, "/new")
+		err := InstallOnServer(
+			t.Context(),
+			srv,
+			core.Install{Name: "pc", Startup: &core.StartupChange{
+				File: ".profile", Text: newText, Was: core.Sum([]byte("umask 022\n")),
+			}},
+		)
+		if sshErr, ok := errors.AsType[*SSHError](err); !ok || !sshErr.Install {
+			t.Errorf("the install gave %v", err)
+		}
+		if got, _ := readTestFile(filepath.Join(home, ".profile")); string(got) != "umask 022\n" {
+			t.Errorf(".profile holds %q after the failed write", got)
+		}
+		if left, _ := filepath.Glob(filepath.Join(home, ".redit", "startup.*")); len(left) != 0 {
+			t.Errorf("left behind: %q", left)
+		}
 	})
-	if sshErr, ok := errors.AsType[*SSHError](err); !ok || !sshErr.Install {
+	t.Run("a new file removed", func(t *testing.T) {
+		srv, home := fakeSSH(t)
+		failingCat(t, "/new")
+		err := InstallOnServer(
+			t.Context(),
+			srv,
+			core.Install{Name: "pc", Startup: &core.StartupChange{
+				File: ".zshenv", Text: newText,
+			}},
+		)
+		if _, statErr := os.Stat(filepath.Join(home, ".zshenv")); err == nil || statErr == nil {
+			t.Errorf("the install gave %v, and .zshenv is there: %v", err, statErr)
+		}
+	})
+	t.Run("kept", func(t *testing.T) {
+		srv, home := fakeSSH(t)
+		writeFiles(t, map[string]string{filepath.Join(home, ".profile"): "umask 022\n"})
+		failingCat(t, "/new", "/old")
+		err := InstallOnServer(
+			t.Context(),
+			srv,
+			core.Install{Name: "pc", Startup: &core.StartupChange{
+				File: ".profile", Text: newText, Was: core.Sum([]byte("umask 022\n")),
+			}},
+		)
+		kept, ok := errors.AsType[*StartupKeptError](err)
+		if !ok || kept.File != ".profile" {
+			t.Fatalf("the install gave %v", err)
+		}
+		if old, _ := readTestFile(kept.Copy); string(old) != "umask 022\n" {
+			t.Errorf("the kept copy %s holds %q", kept.Copy, old)
+		}
+		if got := ServerProblem(
+			"web1",
+			err,
+		); got != output.StartupNotRestored(
+			"web1",
+			".profile",
+			kept.Copy,
+		) {
+			t.Errorf("said %q", got)
+		}
+	})
+}
+
+// A startup file that changed after the probe is left as it is, and the
+// install changes nothing.
+func TestInstallStartupChanged(t *testing.T) {
+	srv, home := fakeSSH(t)
+	p, err := ProbeServer(t.Context(), srv, "pc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, map[string]string{filepath.Join(home, ".profile"): "written meanwhile\n"})
+	err = InstallOnServer(t.Context(), srv, core.Install{Name: "pc", Startup: &core.StartupChange{
+		File: ".profile", Text: []byte("export EDITOR=/x\n"), Was: p.Startup[".profile"].Sum,
+	}})
+	if !errors.Is(err, ErrChanged) {
 		t.Errorf("the install gave %v", err)
 	}
-	if got, _ := readTestFile(profile); string(got) != "umask 022\n" {
-		t.Errorf(".profile holds %q after the failed write", got)
+	if got, _ := readTestFile(
+		filepath.Join(home, ".profile"),
+	); string(
+		got,
+	) != "written meanwhile\n" {
+		t.Errorf(".profile holds %q", got)
+	}
+}
+
+// The real probe sends a startup file up to 256 KiB whole, on one line, the
+// limit included, and only says that a larger one is too large; one the user cannot write is
+// said to be so.
+func TestProbeStartupFiles(t *testing.T) {
+	srv, home := fakeSSH(t)
+	large := bytes.Repeat([]byte("# a long comment line\n"), 9000) // about 198 KiB
+	writeFiles(t, map[string]string{
+		filepath.Join(home, ".profile"): string(large),
+		filepath.Join(home, ".zshenv"): strings.Repeat(
+			"x",
+			core.MaxStartupFile+1,
+		),
+		filepath.Join(home, ".config", "fish", "conf.d", "redit.fish"): strings.Repeat(
+			"y",
+			core.MaxStartupFile,
+		),
+	})
+	unwritable := os.Getuid() != 0
+	if unwritable {
+		writeFiles(t, map[string]string{filepath.Join(home, ".bash_login"): "umask 022\n"})
+		if err := os.Chmod(filepath.Join(home, ".bash_login"), 0o400); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := ProbeServer(t.Context(), srv, "pc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Startup[".profile"]; !bytes.Equal(got.Text, large) || got.TooLarge {
+		t.Errorf(".profile: %d bytes, too large %v", len(got.Text), got.TooLarge)
+	}
+	if got := p.Startup[".zshenv"]; !got.TooLarge || got.Text != nil {
+		t.Errorf(".zshenv: %+v", got)
+	}
+	if got := p.Startup[".config/fish/conf.d/redit.fish"]; len(got.Text) != core.MaxStartupFile ||
+		got.TooLarge {
+		t.Errorf("a file of exactly the limit: %d bytes, too large %v", len(got.Text), got.TooLarge)
+	}
+	if got := p.Startup[".bash_login"].Sum; unwritable && got != core.SumUnwritable {
+		t.Errorf(".bash_login: %q", got)
+	}
+}
+
+// serverShells are the shells a server runs setup's scripts with that are
+// on this computer: dash as Debian's sh, bash in POSIX mode as Fedora's and
+// RHEL's sh, and busybox's as Alpine's.
+func serverShells(t *testing.T) []string {
+	t.Helper()
+	shells := []string{"sh"}
+	if _, err := exec.LookPath("bash"); err == nil {
+		shells = append(shells, "bash --posix")
+	}
+	if exec.CommandContext(t.Context(), "busybox", "sh", "-c", "true").Run() == nil {
+		shells = append(shells, "busybox sh")
+	}
+	return shells
+}
+
+// Each server shell writes a startup file in place, and puts back, removes or
+// keeps when the write fails, the same way: the cleanup in an EXIT trap,
+// set -e inside it, and its exit status all behave alike.
+func TestInstallStartupInEachShell(t *testing.T) {
+	for _, sh := range serverShells(t) {
+		t.Run(sh, func(t *testing.T) {
+			t.Setenv("REDIT_TEST_SH", sh)
+			t.Run("written", installStartupThroughSSH)
+			t.Run("failed", installStartupFails)
+		})
 	}
 }

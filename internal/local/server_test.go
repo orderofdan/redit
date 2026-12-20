@@ -184,3 +184,18 @@ func TestLastLine(t *testing.T) {
 		t.Errorf("SSHError %v", err)
 	}
 }
+
+// The kept copy's path comes from the install script's last line, and is
+// unknown when that line is something else.
+func TestKeptCopy(t *testing.T) {
+	t.Parallel()
+	for said, want := range map[string]string{
+		core.KeptMarker + "/home/u/.redit/startup.Ab12Cd/old": "/home/u/.redit/startup.Ab12Cd/old",
+		"cat: write error: No space left on device":           "",
+		"": "",
+	} {
+		if got := keptCopy(said); got != want {
+			t.Errorf("keptCopy(%q) = %q, want %q", said, got, want)
+		}
+	}
+}

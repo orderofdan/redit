@@ -58,7 +58,7 @@ set -u
 echo
 echo '` + probeMarker + `'
 ` + sumFunction + `missing=
-for tool in uname id sha256sum base64 cut stat wc tr; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done
+for tool in uname id sha256sum base64 cut stat wc tr mktemp; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done
 printf 'missing=%s\n' "$missing"
 printf 'system=%s\n' "$(uname -s)"
 printf 'machine=%s\n' "$(uname -m)"
@@ -76,9 +76,10 @@ printf 'redit=%s\n' "$(sum "$HOME/` + serverProgram + `")"
 printf 'shell=%s\n' "${SHELL:-}"
 for file in ` + strings.Join(StartupFiles, " ") + `; do
 s=$(sum "$HOME/$file")
+if [ "$s" != none ] && [ "$s" != ` + SumUnreadable + ` ] && [ ! -w "$HOME/$file" ]; then s=` + SumUnwritable + `; fi
 printf 'startup %s=%s\n' "$file" "$s"
-if [ "$s" = none ] || [ "$s" = ` + SumUnreadable + ` ]; then :
-elif [ "$(wc -c < "$HOME/$file")" -gt ` + strconv.Itoa(maxStartupFile) + ` ]; then printf 'text %s=` + tooLarge + `\n' "$file"
+if [ "$s" = none ] || [ "$s" = ` + SumUnreadable + ` ] || [ "$s" = ` + SumUnwritable + ` ]; then :
+elif [ "$(wc -c < "$HOME/$file")" -gt ` + strconv.Itoa(MaxStartupFile) + ` ]; then printf 'text %s=` + tooLarge + `\n' "$file"
 else printf 'text %s=%s\n' "$file" "$(base64 < "$HOME/$file" | tr -d '\n')"; fi
 done
 }
@@ -99,16 +100,21 @@ else echo ` + SumUnreadable + `; fi; }
 // cannot be read, or is not a file.
 const SumUnreadable = "unreadable"
 
-// maxStartupFile is the largest startup file the probe sends whole, and
-// tooLarge what it sends for a larger one.
+// MaxStartupFile is the largest startup file the probe sends whole, and
+// tooLarge what it sends for a larger one, which is not base64.
 const (
-	maxStartupFile = 256 << 10
-	tooLarge       = "toolarge"
+	MaxStartupFile = 256 << 10
+	tooLarge       = "too-large"
 )
 
+// SumUnwritable is the probe's checksum for a startup file the user can read
+// but not write, such as a .profile that root owns.
+const SumUnwritable = "unwritable"
+
 // A StartupFile is what the probe found of a startup file: its SHA-256, ""
-// for none, or SumUnreadable, and its text, unless it is larger than setup
-// takes.
+// for none, SumUnreadable or SumUnwritable, and its text, unless it is larger
+// than setup takes. A file that changed while the probe read it, so its text
+// does not match its checksum, counts as unreadable.
 type StartupFile struct {
 	Sum      string
 	Text     []byte
@@ -173,9 +179,12 @@ func ParseProbe(answer string) (Probe, error) {
 func parseStartup(values map[string]string) (map[string]StartupFile, bool) {
 	files := map[string]StartupFile{}
 	for _, name := range StartupFiles {
-		f := StartupFile{Sum: sumOrNone(values["startup "+name])}
+		raw := values["startup "+name]
+		f := StartupFile{Sum: sumOrNone(raw)}
 		text, hasText := values["text "+name]
 		switch {
+		case raw == SumUnwritable:
+			f.Sum = SumUnwritable
 		case f.Sum == "?":
 			return nil, false
 		case f.Sum == "" || f.Sum == SumUnreadable:
@@ -183,10 +192,14 @@ func parseStartup(values map[string]string) (map[string]StartupFile, bool) {
 			f.TooLarge = true
 		default:
 			decoded, err := base64.StdEncoding.DecodeString(text)
-			if !hasText || err != nil || Sum(decoded) != f.Sum {
+			switch {
+			case !hasText || err != nil:
 				return nil, false
+			case Sum(decoded) != f.Sum:
+				f.Sum = SumUnreadable
+			default:
+				f.Text = decoded
 			}
-			f.Text = decoded
 		}
 		files[name] = f
 	}
@@ -260,19 +273,18 @@ type StartupChange struct {
 	Was  string
 }
 
-// The private files the install script writes a startup file through: the
-// new text, and a copy of the old one, put back if the write fails.
-const (
-	startupNew = serverReditDir + "/startup.new"
-	startupOld = serverReditDir + "/startup.old"
-)
-
-// The install script's exit statuses for what changed since the probe, which
-// setup reports in its own words.
+// The install script's exit statuses for what changed since the probe, and
+// for a startup file it could not write or put back, which setup reports in
+// its own words.
 const (
 	ChangedSinceProbe = 3 // a file's checksum is not what the probe found
 	NotFolder         = 4 // ~/.redit became a link
+	StartupKept       = 5 // the startup file may be incomplete; its old text is kept
 )
+
+// KeptMarker starts the line the install script writes on standard error
+// with the path of a startup file's kept old text.
+const KeptMarker = "redit-local setup: kept "
 
 // InstallScript is the shell script that makes the agreed changes. It is
 // read whole before it runs, so a connection cut in the middle runs nothing.
@@ -342,14 +354,20 @@ func orNone(sum string) string {
 // the new names on any failure or signal, check a file is as the probe saw
 // it, and refuse a ~/.redit or keys folder that became a link.
 func installStart(b *strings.Builder, key, program string) {
-	b.WriteString("{\nset -eu\nwriting=\n")
+	b.WriteString("{\nset -eu\nwriting=\ncopied=\nstage=\n")
 	b.WriteString("cleanup() {\nrm -f " + home(partial(key)) + " " + home(partial(program)) + "\n")
 	b.WriteString(
-		`if [ -n "$writing" ] && [ -e ` + home(startupOld) + ` ]; then cat ` + home(startupOld) +
-			` > "$writing"; elif [ -n "$writing" ]; then rm -f "$writing"; fi` + "\n",
+		`if [ -n "$writing" ] && [ -n "$copied" ] && cat "$stage/old" > "$writing"; then rm -rf "$stage"
+elif [ -n "$writing" ] && [ -n "$copied" ]; then echo "` + KeptMarker + `$stage/old" >&2; exit ` +
+			strconv.Itoa(
+				StartupKept,
+			) + `
+elif [ -n "$writing" ]; then rm -f "$writing"; rm -rf "$stage"
+elif [ -n "$stage" ]; then rm -rf "$stage"; fi
+}
+trap cleanup EXIT
+`,
 	)
-	b.WriteString("rm -f " + home(startupNew) + " " + home(startupOld) + "\n}\n")
-	b.WriteString("trap cleanup EXIT\n")
 	b.WriteString("trap 'exit 1' HUP INT TERM\n")
 	b.WriteString(sumFunction)
 	b.WriteString(
@@ -376,7 +394,7 @@ const installEnd = "REDIT_END_OF_FILE"
 // writeFile adds the steps that write content under a new name with mode and
 // rename it over file, a path relative to home.
 func writeFile(b *strings.Builder, file string, content []byte, mode string) {
-	decode(b, partial(file), content)
+	decode(b, home(partial(file)), content)
 	b.WriteString(
 		"chmod " + mode + " " + home(
 			partial(file),
@@ -389,9 +407,15 @@ func writeFile(b *strings.Builder, file string, content []byte, mode string) {
 }
 
 // decode adds the steps that write content, carried as base64 lines, into
-// file, a path relative to home, readable only by the user.
-func decode(b *strings.Builder, file string, content []byte) {
-	b.WriteString("(umask 077; base64 -d > " + home(file) + ") <<'" + installEnd + "'\n")
+// target, already quoted for the shell, readable only by the user.
+func decode(b *strings.Builder, target string, content []byte) {
+	b.WriteString("(umask 077; base64 -d > " + target + ") <<'" + installEnd + "'\n")
+	writeBase64(b, content)
+}
+
+// writeBase64 adds content as base64 lines of 76 characters, then the end
+// of the text that installEnd marks.
+func writeBase64(b *strings.Builder, content []byte) {
 	text := base64.StdEncoding.EncodeToString(content)
 	for len(text) > 76 {
 		b.WriteString(text[:76] + "\n")
@@ -400,27 +424,28 @@ func decode(b *strings.Builder, file string, content []byte) {
 	b.WriteString(text + "\n" + installEnd + "\n")
 }
 
-// writeStartup adds the steps that write a startup file in place: decode the
-// new text privately in ~/.redit and check it, keep a private copy of the old
-// text, then write over the file with cat, which keeps its inode, mode and
-// links. While it writes, the cleanup puts the old text back, or removes a
-// file that was not there, should the write fail.
+// writeStartup adds the steps that write a startup file in place: in a
+// private folder of this run's own in ~/.redit, decode the new text and check
+// it, and keep a copy of the old text; then write over the file with cat,
+// which keeps its inode, mode and links, and sync it. Should the write fail,
+// the cleanup puts the old text back, or removes a file that was not there;
+// should that fail too, it keeps the copy and names it.
 func writeStartup(b *strings.Builder, c StartupChange) {
 	target := home(c.File)
 	b.WriteString("(umask 077; mkdir -p " + home(serverReditDir) + ")\n")
+	b.WriteString("stage=$(mktemp -d " + home(serverReditDir+"/startup.XXXXXX") + ")\n")
 	if dir := path.Dir(c.File); dir != "." {
 		b.WriteString("mkdir -p " + home(dir) + "\n")
 	}
-	decode(b, startupNew, c.Text)
-	b.WriteString(`if [ "$(sum ` + home(startupNew) + `)" != ` + Sum(c.Text) +
+	decode(b, `"$stage/new"`, c.Text)
+	b.WriteString(`if [ "$(sum "$stage/new")" != ` + Sum(c.Text) +
 		` ]; then echo "redit-local setup: the new ` + c.File + ` did not arrive whole" >&2; exit 1; fi` + "\n")
 	b.WriteString(
-		"if [ -e " + target + " ]; then (umask 077; cat " + target + " > " + home(
-			startupOld,
-		) + "); fi\n",
+		"if [ -e " + target + " ]; then cat " + target + " > \"$stage/old\"; copied=yes; fi\n",
 	)
-	b.WriteString(
-		"writing=" + target + "\ncat " + home(startupNew) + " > " + target + "\nwriting=\n",
-	)
-	b.WriteString("rm -f " + home(startupNew) + " " + home(startupOld) + "\n")
+	if c.Was != "" { // what would be put back must be what the probe saw
+		b.WriteString(`unchanged "$stage/old" ` + c.Was + "\n")
+	}
+	b.WriteString("writing=" + target + "\ncat \"$stage/new\" > " + target + "\n")
+	b.WriteString("sync " + target + " 2>/dev/null || sync\nwriting=\nrm -rf \"$stage\"\nstage=\n")
 }
