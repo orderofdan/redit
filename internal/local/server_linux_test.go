@@ -535,13 +535,19 @@ func serverShells(t *testing.T) []string {
 
 // Each server shell writes a startup file in place, and puts back, removes or
 // keeps when the write fails, the same way: the cleanup in an EXIT trap,
-// set -e inside it, and its exit status all behave alike.
+// set -e inside it, and its exit status all behave alike. The failures are
+// made with a cat on PATH that fails, which busybox's sh does not run.
 func TestInstallStartupInEachShell(t *testing.T) {
 	for _, sh := range serverShells(t) {
 		t.Run(sh, func(t *testing.T) {
 			t.Setenv("REDIT_TEST_SH", sh)
 			t.Run("written", installStartupThroughSSH)
-			t.Run("failed", installStartupFails)
+			t.Run("failed", func(t *testing.T) {
+				if sh == "busybox sh" {
+					t.Skip("busybox's sh runs its own cat, not the failing one on PATH")
+				}
+				installStartupFails(t)
+			})
 		})
 	}
 }

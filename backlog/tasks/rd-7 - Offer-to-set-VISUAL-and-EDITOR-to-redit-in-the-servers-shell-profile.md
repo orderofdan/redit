@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-19T20:01:18Z'
-updated_date: '2026-12-20T00:42:33Z'
+updated_date: '2026-12-20T00:50:45Z'
 labels: []
 milestone: m-1
 dependencies:
@@ -74,6 +74,8 @@ Second review of RD-7 (2026-12-19): no blockers or bugs. Fixed:
 - TestKeptCopy is new, and the probe test has a file of exactly 256 KiB.
 - The RD-7.2 and RD-7.3 notes are corrected.
 Accepted: the folders made for a new fish file stay when its write fails, and the script's own kept line on standard error has no status word, as its other lines do.
+
+CI on 9dd4cce failed on Linux: under busybox sh, which the Ubuntu runner has and WSL does not, the startup failure cases saw a successful write. busybox's sh runs its own cat applet rather than the failing cat the test puts on PATH, so no failure was made. The write case passed under busybox. The failure cases now skip under busybox with that reason; dash and bash --posix still run them.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
