@@ -1,9 +1,13 @@
 package local
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 // The built-in rules are the commands docs/research/local-editors.md names.
@@ -41,5 +45,45 @@ func TestRulesOnWindows(t *testing.T) {
 	t.Setenv("SystemRoot", `D:\Win`)
 	if got := Rule("notepad").Program; got != `D:\Win\System32\notepad.exe` {
 		t.Errorf("notepad with SystemRoot set: %q", got)
+	}
+}
+
+// Notepad is installed on every Windows, so it is always among the editors
+// found, at the System32 path.
+func TestInstalledEditorsOnWindows(t *testing.T) {
+	found := InstalledEditors()
+	if len(found) == 0 || found[0].Name != "notepad" ||
+		!strings.HasSuffix(strings.ToLower(found[0].Program), `\system32\notepad.exe`) {
+		t.Errorf("found %+v", found)
+	}
+	for _, path := range listedPrograms("notepad++.exe") {
+		if !filepath.IsAbs(path) || strings.Contains(path, `"`) {
+			t.Errorf("App Paths gave %q", path)
+		}
+	}
+}
+
+// The registry is read through its 64-bit view, with %VARIABLES% expanded:
+// every Windows has its Program Files folder there.
+func TestRegistryString(t *testing.T) {
+	got, err := registryString(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion`,
+		"ProgramFilesDir", registry.WOW64_64KEY)
+	if err != nil ||
+		!strings.EqualFold(got, os.Getenv("ProgramW6432")) &&
+			!strings.EqualFold(got, os.Getenv("ProgramFiles")) {
+		t.Errorf("got %q, %v", got, err)
+	}
+	if _, err := registryString(
+		registry.CURRENT_USER,
+		`SOFTWARE\redit-no-such-key`,
+		"",
+		0,
+	); err == nil {
+		t.Error("a key that is not there was read")
+	}
+	for in, want := range map[string]string{`"C:\A b\ed.exe"`: `C:\A b\ed.exe`, `C:\ed.exe`: `C:\ed.exe`, `"`: `"`} {
+		if got := unquote(in); got != want {
+			t.Errorf("unquote(%q) = %q", in, got)
+		}
 	}
 }

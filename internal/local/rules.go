@@ -1,26 +1,71 @@
 package local
 
-import "github.com/orderofdan/redit/internal/output"
+import (
+	"os"
+	"slices"
+
+	"github.com/orderofdan/redit/internal/output"
+)
 
 // An EditorRule is a built-in way to start an editor (docs/research/local-editors.md):
 // its name in the settings, the name the user hears, the program, and the
 // arguments before the file's path. Whether an editor waits for its window
-// comes with wait mode in M3.
+// comes with wait mode in M3. A rule finds its program where it is
+// installed: exe is the program's file name, which the system's list of
+// installed programs may hold, and places are the usual paths, tried after.
 type EditorRule struct {
 	Name    string
 	Display string
 	Program string
 	Args    []string
+	exe     string
+	places  []string
 }
 
-// Rule gives the built-in rule of that name, or nil.
+// Rule gives the built-in rule of that name, with its program found where it
+// is installed, or at its first usual place when it is not; or nil.
 func Rule(name string) *EditorRule {
 	for _, r := range rules() {
 		if r.Name == name {
+			r.Program, _ = r.find(listedPrograms, isFile)
 			return &r
 		}
 	}
 	return nil
+}
+
+// InstalledEditors are the built-in rules whose program is installed here,
+// each with the program as found, in the order of the rules.
+func InstalledEditors() []EditorRule {
+	var found []EditorRule
+	for _, r := range rules() {
+		if program, ok := r.find(listedPrograms, isFile); ok {
+			r.Program = program
+			found = append(found, r)
+		}
+	}
+	return found
+}
+
+// find gives where the rule's program is: the first that is a file of the
+// paths listed gives for its file name, then of its usual places; or, with
+// false, its first usual place, for a message that names it.
+func (r EditorRule) find(
+	listed func(exe string) []string,
+	isFile func(string) bool,
+) (string, bool) {
+	for _, candidate := range slices.Concat(listed(r.exe), r.places) {
+		if isFile(candidate) {
+			return candidate, true
+		}
+	}
+	return r.places[0], false
+}
+
+// isFile says whether a path is a file, following links.
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 // RuleNames are the names of the built-in rules, for a message that lists them.
