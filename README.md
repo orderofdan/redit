@@ -11,7 +11,7 @@ Status: the first milestone, the first edit, is being built. `redit`, `redit-loc
 ## Trying it
 
 1. Build `redit-local` with `redit` for Linux inside it: `go run ./internal/dev dist`. The program is `dist/redit-local.exe` on Windows and `dist/redit-local` elsewhere.
-2. On Windows, Notepad is the editor by default; on macOS and Linux, set `editor_command` in the settings file first (`docs/SETTINGS.md`).
+2. On Windows, Notepad is the editor when there is no settings file. To use another editor, and on macOS and Linux, where there is no default, make the settings file yourself; neither it nor its folder exists until you do (`docs/SETTINGS.md`). For Notepad++ on Windows, in PowerShell: `New-Item -ItemType Directory -Force "$env:APPDATA\redit"`, then `Set-Content "$env:APPDATA\redit\settings.toml" 'editor = "notepad++"'`.
 3. Prepare a server: `dist/redit-local setup HOST`, where HOST is the name you type after `ssh`, with the same capital letters. setup lists each change, one at a time, and asks; type `y` and press Enter for each you want. It makes this computer's key, installs `redit` as `~/.local/bin/redit` on the server, copies the key there, sets `VISUAL` and `EDITOR` to it in your shell's startup file there, such as `~/.profile`, and adds a few lines for HOST to your SSH config, each set of lines between two comment lines that mark them as setup's.
 4. Start the helper and leave it running: `dist/redit-local run`.
 5. Connect with `ssh HOST` and edit: `~/.local/bin/redit FILE`, or `redit FILE` when `~/.local/bin` is on your PATH there; `git commit`, `crontab -e` and `sudoedit FILE` use redit too. Press Enter in the SSH terminal to save the changes to the server, or C to cancel.
