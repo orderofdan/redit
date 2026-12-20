@@ -3,7 +3,6 @@ package local
 import (
 	"bufio"
 	"context"
-	"encoding/base64"
 	"errors"
 	"io"
 	"os"
@@ -139,82 +138,98 @@ func TestSetupUnchanged(t *testing.T) {
 // setup sets VISUAL and EDITOR in the login shell's startup file when it
 // needs it and the user agrees: a new block, or setup's old one replaced,
 // written by the install script, which the probe after must show. Where it
-// cannot offer it, it says why, asks nothing about it, and goes on.
+// cannot offer it, it says why, asks nothing about it, and goes on: also
+// when redit will not be there, or ~/.redit stays open to others.
 func TestSetupStartup(t *testing.T) {
 	t.Parallel()
 	redit := "/home/bob/.local/bin/redit"
 	profile, _ := core.ProfileFor("/bin/bash", func(string) bool { return false }, redit)
 	block, _, _ := core.SetProfileBlock("", profile)
 	old := strings.Replace(block, "export EDITOR="+redit, "export EDITOR=/old", 1)
+	ask := func(change string) []string { return []string{change, output.Ask()} }
+	newBlock := ask(output.ChangeStartup("web1", ".profile", profile.Lines, false))
+	unchanged := output.SetupUnchanged("web1")
 	tests := []struct {
 		name, shell, text, answers string
+		noRedit, open              bool
 		want                       []string // what setup says, in order
 		wantInstall                bool
 	}{
 		{
-			"a new block",
-			"/bin/bash",
-			"",
-			"y\n",
-			[]string{
-				output.ChangeStartup(
-					"web1",
-					".profile",
-					profile.Lines,
-					false,
-				),
-				output.Ask(),
-				output.SetupDone("web1"),
-			},
-			true,
+			name: "a new block", shell: "/bin/bash", answers: "y\n", wantInstall: true,
+			want: append(newBlock, output.SetupDone("web1")),
 		},
-		{"declined", "/bin/bash", "umask 022\n", "n\n", []string{
-			output.ChangeStartup("web1", ".profile", profile.Lines, false), output.Ask(),
-			output.SetupNothingAgreed("web1"),
-		}, false},
 		{
-			"setup's old block",
-			"/bin/bash",
-			"a\n\n" + old,
-			"y\n",
-			[]string{
-				output.ChangeStartup(
-					"web1",
-					".profile",
-					profile.Lines,
-					true,
-				),
-				output.Ask(),
-				output.SetupDone("web1"),
-			},
-			true,
+			name: "declined", shell: "/bin/bash", text: "umask 022\n", answers: "n\n",
+			want: append(newBlock, output.SetupNothingAgreed("web1")),
 		},
-		{"an unknown shell", "/bin/tcsh", "", "", []string{
-			output.StartupUnknownShell("web1", "/bin/tcsh", redit), output.SetupUnchanged("web1"),
-		}, false},
-		{"unreadable", "/bin/bash", core.SumUnreadable, "", []string{
-			output.StartupUnreadable("web1", ".profile", redit), output.SetupUnchanged("web1"),
-		}, false},
-		{"too large", "/bin/bash", "toolarge", "", []string{
-			output.StartupTooLarge("web1", ".profile", redit), output.SetupUnchanged("web1"),
-		}, false},
-		{"a broken block", "/bin/bash", block + block, "", []string{
-			output.StartupBrokenBlock("web1", ".profile", redit), output.SetupUnchanged("web1"),
-		}, false},
-		{"not plain text", "/bin/bash", "a\x00b", "", []string{
-			output.StartupNotPlainText("web1", ".profile", redit), output.SetupUnchanged("web1"),
-		}, false},
+		{
+			name:        "setup's old block",
+			shell:       "/bin/bash",
+			text:        "a\n\n" + old,
+			answers:     "y\n",
+			wantInstall: true,
+			want: append(
+				ask(output.ChangeStartup("web1", ".profile", profile.Lines, true)),
+				output.SetupDone("web1"),
+			),
+		},
+		{name: "redit declined", shell: "/bin/bash", noRedit: true, answers: "n\n", want: append(
+			ask(output.ChangeInstallRedit("web1", "x86_64", false)),
+			output.StartupNoRedit("web1"), output.SetupNothingAgreed("web1"))},
+		{name: "~/.redit left open", shell: "/bin/bash", open: true, answers: "n\n", want: append(
+			ask(
+				output.ChangePrivateDir("web1"),
+			),
+			output.StartupDirOpen("web1"),
+			output.SetupNothingAgreed("web1"),
+		)},
+		{
+			name: "an unknown shell", shell: "/bin/tcsh",
+			want: []string{output.StartupUnknownShell("web1", "/bin/tcsh", redit), unchanged},
+		},
+		{
+			name: "unreadable", shell: "/bin/bash", text: unreadableProfile,
+			want: []string{output.StartupUnreadable("web1", ".profile", redit), unchanged},
+		},
+		{
+			name: "unwritable", shell: "/bin/bash", text: unwritableProfile,
+			want: []string{output.StartupUnwritable("web1", ".profile", redit), unchanged},
+		},
+		{
+			name: "too large", shell: "/bin/bash", text: tooLargeProfile,
+			want: []string{output.StartupTooLarge("web1", ".profile", "256 KiB", redit), unchanged},
+		},
+		{
+			name: "a broken block", shell: "/bin/bash", text: block + block,
+			want: []string{output.StartupBrokenBlock("web1", ".profile"), unchanged},
+		},
+		{
+			name: "a NUL byte", shell: "/bin/bash", text: "a\x00b",
+			want: []string{output.StartupNotPlainText("web1", ".profile"), unchanged},
+		},
+		{
+			name: "Windows line endings", shell: "/bin/bash", text: "umask 022\r\n",
+			want: []string{output.StartupNotPlainText("web1", ".profile"), unchanged},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			s := newSetup(t, tt.answers, &scripted{})
 			key := s.keyText(t)
-			done := probeAnswer(core.Sum(key), core.Sum(testProgram), core.DirPrivate)
-			before := strings.Replace(done, startupLines("/home/bob"), profileAnswer(tt.text), 1)
+			reditSum, dir := core.Sum(testProgram), core.DirPrivate
+			if tt.noRedit {
+				reditSum = ""
+			}
+			if tt.open {
+				dir = core.DirOpen
+			}
+			done := probeAnswer(core.Sum(key), reditSum, dir)
+			before := strings.Replace(done, startupLines("/home/bob"), startupAnswer(tt.text), 1)
 			before = strings.Replace(before, "shell=/bin/bash", "shell="+tt.shell, 1)
 			written, _, _ := core.SetProfileBlock(tt.text, profile)
-			after := strings.Replace(done, startupLines("/home/bob"), profileAnswer(written), 1)
+			after := strings.Replace(done, startupLines("/home/bob"), startupAnswer(written), 1)
 			s.server.answers = []string{before, after}
 			config, _, _ := core.SetHostBlock("", "web1", []string{forward})
 			s.config(t, config)
@@ -222,40 +237,22 @@ func TestSetupStartup(t *testing.T) {
 			if want := strings.Join(tt.want, "\n") + "\n"; s.out.String() != want {
 				t.Errorf("said %q, errors %q; want %q", s.out, s.err, want)
 			}
+			was := "none"
+			if tt.text != "" {
+				was = core.Sum([]byte(tt.text))
+			}
 			installed := len(s.server.scripts) == 2 &&
-				strings.Contains(
-					s.server.scripts[1],
-					`cat "$HOME/.redit/startup.new" > "$HOME/.profile"`,
-				)
+				strings.Contains(s.server.scripts[1], `cat "$stage/new" > "$HOME/.profile"`) &&
+				strings.Contains(s.server.scripts[1], `unchanged "$HOME/.profile" `+was+"\n")
 			if installed != tt.wantInstall {
-				t.Errorf("installed %v, %d scripts", installed, len(s.server.scripts))
+				t.Errorf(
+					"installed %v as the probe saw it, %d scripts",
+					installed,
+					len(s.server.scripts),
+				)
 			}
 		})
 	}
-}
-
-// profileAnswer is the probe's answer on the startup files when .profile
-// holds text, or is unreadable or too large, and the others are missing.
-func profileAnswer(text string) string {
-	var lines strings.Builder
-	for _, file := range core.StartupFiles {
-		switch {
-		case file != ".profile" || text == "":
-			lines.WriteString("startup " + file + "=none\n")
-		case text == core.SumUnreadable:
-			lines.WriteString("startup " + file + "=" + core.SumUnreadable + "\n")
-		case text == "toolarge":
-			lines.WriteString(
-				"startup " + file + "=" + core.Sum(nil) + "\ntext " + file + "=toolarge\n",
-			)
-		default:
-			lines.WriteString("startup " + file + "=" + core.Sum([]byte(text)) + "\n")
-			lines.WriteString(
-				"text " + file + "=" + base64.StdEncoding.EncodeToString([]byte(text)) + "\n",
-			)
-		}
-	}
-	return lines.String()
 }
 
 // Each pattern of answers makes exactly the agreed changes: the install
@@ -367,7 +364,15 @@ func TestSetupStoppedAtQuestion(t *testing.T) {
 	for _, stopAt := range []int{1, 2} {
 		t.Run("at question "+strconv.Itoa(stopAt), func(t *testing.T) {
 			t.Parallel()
-			s := newSetup(t, "", &scripted{answers: []string{probeAnswer("", "", core.DirMissing)}})
+			// With a login shell setup does not know, a Skipped line would follow
+			// a stop if setup went on looking.
+			probe := strings.Replace(
+				probeAnswer("", "", core.DirMissing),
+				"shell=/bin/bash",
+				"shell=/bin/tcsh",
+				1,
+			)
+			s := newSetup(t, "", &scripted{answers: []string{probe}})
 			answers, typed := io.Pipe()
 			t.Cleanup(func() { _ = typed.Close() })
 			s.Answers = bufio.NewReader(answers)
@@ -385,7 +390,8 @@ func TestSetupStoppedAtQuestion(t *testing.T) {
 				return s.out.Write(p)
 			})
 			if s.Run(ctx) != exitFailed ||
-				!strings.HasSuffix(s.out.String(), output.SetupStoppedAtQuestion("web1")+"\n") {
+				!strings.HasSuffix(s.out.String(), output.SetupStoppedAtQuestion("web1")+"\n") ||
+				strings.Contains(s.out.String(), "Skipped: ") {
 				t.Errorf("said %q, errors %q", s.out, s.err)
 			}
 			if stopAt == 1 {

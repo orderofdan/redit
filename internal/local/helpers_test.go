@@ -169,6 +169,41 @@ func probeAnswer(keySum, reditSum, dir string) string {
 	)
 }
 
+// The texts startupAnswer takes for a .profile the probe could not send.
+const (
+	unreadableProfile = "\x00unreadable"
+	unwritableProfile = "\x00unwritable"
+	tooLargeProfile   = "\x00too large"
+)
+
+// startupAnswer is the probe's answer on the startup files when .profile
+// holds text, "" for none, or is one of the texts above, and the others are
+// missing.
+func startupAnswer(text string) string {
+	var lines strings.Builder
+	for _, file := range core.StartupFiles {
+		switch {
+		case file != ".profile" || text == "":
+			lines.WriteString("startup " + file + "=none\n")
+		case text == unreadableProfile:
+			lines.WriteString("startup " + file + "=" + core.SumUnreadable + "\n")
+		case text == unwritableProfile:
+			lines.WriteString("startup " + file + "=" + core.SumUnwritable + "\n")
+		case text == tooLargeProfile:
+			// The probe's word for a file larger than it sends, which is not base64.
+			lines.WriteString(
+				"startup " + file + "=" + core.Sum(nil) + "\ntext " + file + "=too-large\n",
+			)
+		default:
+			lines.WriteString("startup " + file + "=" + core.Sum([]byte(text)) + "\n")
+			lines.WriteString(
+				"text " + file + "=" + base64.StdEncoding.EncodeToString([]byte(text)) + "\n",
+			)
+		}
+	}
+	return lines.String()
+}
+
 // startupLines is the probe's answer on the startup files for a bash user
 // whose .profile already holds setup's lines for redit in home, so setup
 // asks nothing about them; for a home setup cannot offer them in, none.
@@ -178,22 +213,11 @@ func startupLines(home string) string {
 		func(string) bool { return false },
 		core.InstalledRedit(home),
 	)
-	text := ""
-	if err == nil {
-		text, _, _ = core.SetProfileBlock("", profile)
+	if err != nil {
+		return startupAnswer("")
 	}
-	var lines strings.Builder
-	for _, file := range core.StartupFiles {
-		if file != profile.File || text == "" {
-			lines.WriteString("startup " + file + "=none\n")
-			continue
-		}
-		lines.WriteString("startup " + file + "=" + core.Sum([]byte(text)) + "\n")
-		lines.WriteString(
-			"text " + file + "=" + base64.StdEncoding.EncodeToString([]byte(text)) + "\n",
-		)
-	}
-	return lines.String()
+	text, _, _ := core.SetProfileBlock("", profile)
+	return startupAnswer(text)
 }
 
 // readTestFile reads a file of the test's.

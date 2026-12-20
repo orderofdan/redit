@@ -57,8 +57,7 @@ func ServerProbeFailed(host, said string) string {
 func ServerScriptFailed(host, said string) string {
 	return problem(
 		"setup's changes failed on "+host+saying(said),
-		"Every file setup changes there is either unchanged or fully replaced. Fix what it says, then run "+
-			"setup again.",
+		"Each file setup was changing there is as it was or fully written. Fix what it says, then run setup again.",
 	)
 }
 
@@ -85,8 +84,8 @@ func SetupStoppedBeforeConfig(host string) string {
 
 // SetupCancelled says setup was stopped while it worked on the server.
 func SetupCancelled(host string) string {
-	return "Cancelled: setup for " + host + " stopped. Each file it was changing there is either unchanged or " +
-		"fully replaced."
+	return "Cancelled: setup for " + host + " stopped. Each file it was changing there is as it was or fully " +
+		"written."
 }
 
 // SetupFailed says setup failed for a reason with no line of its own.
@@ -116,7 +115,8 @@ func ServerMissingTools(host string, tools []string) string {
 // changing it, so setup left it.
 func ServerChanged(host string) string {
 	return problem(
-		"a file setup changes on "+host+" changed while setup was running, so setup did not change it",
+		"a file on "+host+" that setup was about to change changed while setup was running, so setup changed "+
+			"nothing there",
 		"Run setup again, so it can look and ask again.",
 	)
 }
@@ -222,57 +222,111 @@ func ChangeStartup(host, file string, lines []string, replace bool) string {
 }
 
 // startupSkipped says setup does not offer to set VISUAL and EDITOR on host,
-// why, and how to do it by hand.
-func startupSkipped(host, why, redit string) string {
-	return "Skipped: setting VISUAL and EDITOR on " + host + ", because " + why + ". To have git, crontab -e and " +
-		"sudoedit there use redit, set both to " + redit + " in your shell's startup file yourself."
+// why, and what to do instead.
+func startupSkipped(host, why, next string) string {
+	return "Skipped: setting VISUAL and EDITOR on " + host + ", because " + why + ". " + next
+}
+
+// byHand is the next step when setup cannot set VISUAL and EDITOR itself.
+func byHand(redit string) string {
+	return "To have git, crontab -e and sudoedit there use redit, set both to " + redit +
+		" in your shell's startup file yourself."
 }
 
 // StartupUnknownShell says setup does not know the login shell on host, or
 // could not see it.
 func StartupUnknownShell(host, shell, redit string) string {
 	if shell == "" {
-		return startupSkipped(host, "setup could not see your login shell there", redit)
+		return startupSkipped(host, "setup could not see your login shell there", byHand(redit))
 	}
 	return startupSkipped(
 		host,
 		"your login shell there, "+shell+", is one whose startup files setup does not know",
-		redit,
+		byHand(redit),
 	)
 }
 
 // StartupUnplainPath says redit's path on host holds a character callers of
 // EDITOR would split, so redit cannot be the editor there.
 func StartupUnplainPath(host, redit string) string {
-	return "Skipped: setting VISUAL and EDITOR on " + host + ", because the path to redit there, " + redit +
-		", holds a space or another character that sudoedit and others split. Run redit there by its path instead."
+	return startupSkipped(
+		host,
+		"the path to redit there, "+redit+", holds a space or another character that "+
+			"sudoedit and others split",
+		"Run redit there by its path instead.",
+	)
+}
+
+// StartupNoRedit says redit will not be on host after setup, or not the one
+// with the fallback this redit-local installs, so it cannot be the editor.
+func StartupNoRedit(host string) string {
+	return startupSkipped(host, "redit there is missing or not the one this redit-local installs",
+		"Run setup again and agree to install redit there; then it can set VISUAL and EDITOR.")
+}
+
+// StartupDirOpen says ~/.redit on host stays open to others, and setup
+// stages the startup file there.
+func StartupDirOpen(host string) string {
+	return startupSkipped(
+		host,
+		"~/.redit there, where setup prepares the file, stays open to other users",
+		"Run setup again and agree to make it readable only by you; then it can set VISUAL and EDITOR.",
+	)
 }
 
 // StartupUnreadable says setup cannot read the startup file on host.
 func StartupUnreadable(host, file, redit string) string {
-	return startupSkipped(host, "setup cannot read ~/"+file+" there, or it is not a file", redit)
+	return startupSkipped(
+		host,
+		"setup cannot read ~/"+file+" there, or it is not a file",
+		byHand(redit),
+	)
+}
+
+// StartupUnwritable says the user cannot write the startup file on host.
+func StartupUnwritable(host, file, redit string) string {
+	return startupSkipped(host, "you cannot write ~/"+file+" there", byHand(redit))
 }
 
 // StartupTooLarge says the startup file on host is larger than setup takes.
-func StartupTooLarge(host, file, redit string) string {
-	return startupSkipped(host, "~/"+file+" there is larger than 256 KiB", redit)
+func StartupTooLarge(host, file, limit, redit string) string {
+	return startupSkipped(host, "~/"+file+" there is larger than "+limit, byHand(redit))
 }
 
 // StartupBrokenBlock says setup's lines in the startup file on host lack a
 // marker or appear twice.
-func StartupBrokenBlock(host, file, redit string) string {
+func StartupBrokenBlock(host, file string) string {
+	return startupSkipped(host, "setup's comment lines in ~/"+file+" there "+brokenMarkers,
+		"Remove setup's lines from it, then run setup again.")
+}
+
+// brokenMarkers says what is wrong with setup's comment lines in a file.
+const brokenMarkers = "lack their end line, are out of order, or appear twice"
+
+// StartupNotPlainText says the startup file on host is not plain text with
+// Unix line endings, which a shell reads as setup writes it.
+func StartupNotPlainText(host, file string) string {
 	return startupSkipped(
 		host,
-		"~/"+file+" there has setup's begin and end lines missing one, out of order, or "+
-			"twice",
-		redit,
+		"~/"+file+" there is not saved as plain UTF-8 text with Unix line endings and no "+
+			"byte order mark",
+		"Save it that way, then run setup again.",
 	)
 }
 
-// StartupNotPlainText says the startup file on host is not plain text setup
-// can add to.
-func StartupNotPlainText(host, file, redit string) string {
-	return startupSkipped(host, "~/"+file+" there is not saved as plain UTF-8 text", redit)
+// StartupNotRestored says writing the startup file on host failed, and so
+// did putting its old text back, which is kept there in the file kept, or,
+// when setup could not learn its path, "", in a file named old in a folder
+// of setup's in ~/.redit.
+func StartupNotRestored(host, file, kept string) string {
+	where := "in " + kept
+	if kept == "" {
+		where = "in the file old, in a folder in ~/.redit whose name starts with startup"
+	}
+	return problem(
+		"setup could not finish writing ~/"+file+" on "+host+", nor put its old text back, so it may be incomplete",
+		"Its old text is kept there "+where+"; copy it over ~/"+file+", then delete that folder and run setup again.",
+	)
 }
 
 // Ask asks whether to make the change just listed.
@@ -336,11 +390,11 @@ func SocketPathTooLong(host, dir string) string {
 	)
 }
 
-// ConfigBrokenBlock says setup's markers in the config are broken.
+// ConfigBrokenBlock says setup's block for host in the config lacks its end,
+// or appears twice.
 func ConfigBrokenBlock(file, host string) string {
 	return problem(
-		"setup did not change "+file+", because its comment lines for "+host+" are there without their end line, "+
-			"out of order, or twice",
+		"setup did not change "+file+", because its comment lines for "+host+" "+brokenMarkers,
 		"Remove setup's lines for "+host+" from it, then run setup again.",
 	)
 }

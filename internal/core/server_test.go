@@ -14,7 +14,7 @@ const goodSum = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a0
 const goodAnswer = "\nredit-local setup probe\nmissing=\nsystem=Linux\nmachine=x86_64\nuid=1000\nhome=/home/bob\n" +
 	"runuser=yes\nreditdir=private\nkey=none\nredit=" + goodSum + "\nshell=/bin/bash\n" +
 	"startup .bash_profile=none\nstartup .bash_login=unreadable\nstartup .profile=" + goodSum + "\n" +
-	"text .profile=dGVzdA==\nstartup .zshenv=" + goodSum + "\ntext .zshenv=toolarge\n" +
+	"text .profile=dGVzdA==\nstartup .zshenv=" + goodSum + "\ntext .zshenv=too-large\n" +
 	"startup .config/fish/conf.d/redit.fish=none\n"
 
 func TestParseProbe(t *testing.T) {
@@ -61,6 +61,26 @@ func TestParseProbe(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(missing, wantMissing) {
 		t.Errorf("missing commands: %+v, %v", missing, err)
 	}
+	changed, err := ParseProbe(strings.Replace(goodAnswer, "dGVzdA==", "dGVzdHM=", 1))
+	if err != nil || changed.Startup[".profile"].Sum != SumUnreadable ||
+		changed.Startup[".profile"].Text != nil {
+		t.Errorf(
+			"a startup file that changed while the probe read it: %+v, %v",
+			changed.Startup[".profile"],
+			err,
+		)
+	}
+	unwritable, err := ParseProbe(
+		strings.Replace(
+			goodAnswer,
+			"startup .bash_profile=none",
+			"startup .bash_profile=unwritable",
+			1,
+		),
+	)
+	if err != nil || unwritable.Startup[".bash_profile"].Sum != SumUnwritable {
+		t.Errorf("an unwritable startup file: %+v, %v", unwritable.Startup[".bash_profile"], err)
+	}
 	unreadable, err := ParseProbe(strings.Replace(goodAnswer, "key=none", "key=unreadable", 1))
 	if err != nil || unreadable.KeySum != SumUnreadable {
 		t.Errorf("an unreadable key: %+v, %v", unreadable, err)
@@ -70,19 +90,18 @@ func TestParseProbe(t *testing.T) {
 func TestParseProbeRefuses(t *testing.T) {
 	t.Parallel()
 	for name, broken := range map[string]string{
-		"no marker":        strings.Replace(goodAnswer, "redit-local setup probe", "", 1),
-		"no uid":           strings.Replace(goodAnswer, "uid=1000", "uid=", 1),
-		"relative home":    strings.Replace(goodAnswer, "home=/home/bob", "home=bob", 1),
-		"no system":        strings.Replace(goodAnswer, "system=Linux", "", 1),
-		"bad runuser":      strings.Replace(goodAnswer, "runuser=yes", "runuser=maybe", 1),
-		"bad reditdir":     strings.Replace(goodAnswer, "reditdir=private", "reditdir=", 1),
-		"bad checksum":     strings.Replace(goodAnswer, "key=none", "key=", 1),
-		"short checksum":   strings.Replace(goodAnswer, goodSum, "abc", 1),
-		"no startup line":  strings.Replace(goodAnswer, "startup .bash_profile=none\n", "", 1),
-		"text not base64":  strings.Replace(goodAnswer, "dGVzdA==", "!", 1),
-		"text not its sum": strings.Replace(goodAnswer, "dGVzdA==", "dGVzdHM=", 1),
-		"no text":          strings.Replace(goodAnswer, "text .profile=dGVzdA==\n", "", 1),
-		"empty":            "",
+		"no marker":       strings.Replace(goodAnswer, "redit-local setup probe", "", 1),
+		"no uid":          strings.Replace(goodAnswer, "uid=1000", "uid=", 1),
+		"relative home":   strings.Replace(goodAnswer, "home=/home/bob", "home=bob", 1),
+		"no system":       strings.Replace(goodAnswer, "system=Linux", "", 1),
+		"bad runuser":     strings.Replace(goodAnswer, "runuser=yes", "runuser=maybe", 1),
+		"bad reditdir":    strings.Replace(goodAnswer, "reditdir=private", "reditdir=", 1),
+		"bad checksum":    strings.Replace(goodAnswer, "key=none", "key=", 1),
+		"short checksum":  strings.Replace(goodAnswer, goodSum, "abc", 1),
+		"no startup line": strings.Replace(goodAnswer, "startup .bash_profile=none\n", "", 1),
+		"text not base64": strings.Replace(goodAnswer, "dGVzdA==", "!", 1),
+		"no text":         strings.Replace(goodAnswer, "text .profile=dGVzdA==\n", "", 1),
+		"empty":           "",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -139,7 +158,7 @@ func TestInstallScript(t *testing.T) {
 	}
 	probe, _ := ProbeScript("pc")
 	for _, want := range []string{
-		"set -eu\nwriting=\ncleanup() {\n" + `rm -f "$HOME/.redit/keys/pc.key.new" "$HOME/.local/bin/redit.new"`,
+		"set -eu\nwriting=\ncopied=\nstage=\ncleanup() {\n" + `rm -f "$HOME/.redit/keys/pc.key.new" "$HOME/.local/bin/redit.new"`,
 		"trap cleanup EXIT",
 		"trap 'exit 1' HUP INT TERM",
 		`unchanged "$HOME/.redit/keys/pc.key" none` + "\n" + `unchanged "$HOME/.local/bin/redit" ` + goodSum + "\n" +
@@ -174,9 +193,10 @@ func TestInstallScript(t *testing.T) {
 	}
 }
 
-// A startup file is checked as the probe saw it, decoded privately in
-// ~/.redit and checked, copied there, and written over in place with cat,
-// with its folder made first for fish.
+// A startup file is checked as the probe saw it, decoded and checked in a
+// private folder of the run's own in ~/.redit, copied there, written over in
+// place with cat and synced, with its folder made first for fish; the
+// cleanup puts the copy back or keeps and names it.
 func TestInstallScriptStartup(t *testing.T) {
 	t.Parallel()
 	text := []byte("export EDITOR=/home/u/.local/bin/redit\n")
@@ -190,12 +210,15 @@ func TestInstallScriptStartup(t *testing.T) {
 	file := `"$HOME/.config/fish/conf.d/redit.fish"`
 	for _, want := range []string{
 		`unchanged ` + file + ` ` + goodSum,
+		`stage=$(mktemp -d "$HOME/.redit/startup.XXXXXX")`,
 		`mkdir -p "$HOME/.config/fish/conf.d"`,
-		`(umask 077; base64 -d > "$HOME/.redit/startup.new") <<'REDIT_END_OF_FILE'` + "\n" +
+		`(umask 077; base64 -d > "$stage/new") <<'REDIT_END_OF_FILE'` + "\n" +
 			base64.StdEncoding.EncodeToString(text) + "\nREDIT_END_OF_FILE\n",
-		`if [ "$(sum "$HOME/.redit/startup.new")" != ` + Sum(text) + ` ]`,
-		`(umask 077; cat ` + file + ` > "$HOME/.redit/startup.old")`,
-		"writing=" + file + "\ncat \"$HOME/.redit/startup.new\" > " + file + "\nwriting=\n",
+		`if [ "$(sum "$stage/new")" != ` + Sum(text) + ` ]`,
+		`if [ -e ` + file + ` ]; then cat ` + file + ` > "$stage/old"; copied=yes; fi` + "\n" +
+			`unchanged "$stage/old" ` + goodSum + "\n",
+		"writing=" + file + "\ncat \"$stage/new\" > " + file + "\nsync " + file + " 2>/dev/null || sync\nwriting=\n",
+		`echo "redit-local setup: kept $stage/old" >&2; exit 5`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("the script lacks %q", want)

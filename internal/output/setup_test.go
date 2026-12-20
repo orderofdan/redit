@@ -87,7 +87,7 @@ func TestSetup(t *testing.T) {
 			"script failed",
 			ServerScriptFailed("web1", "sh: base64: not found"),
 			"Problem: setup's changes failed on " +
-				"web1: sh: base64: not found. Every file setup changes there is either unchanged or fully replaced. Fix " +
+				"web1: sh: base64: not found. Each file setup was changing there is as it was or fully written. Fix " +
 				"what it says, then run setup again.",
 		},
 		{
@@ -100,8 +100,8 @@ func TestSetup(t *testing.T) {
 		{
 			"changed",
 			ServerChanged("web1"),
-			"Problem: a file setup changes on web1 changed while setup was running, so " +
-				"setup did not change it. Run setup again, so it can look and ask again.",
+			"Problem: a file on web1 that setup was about to change changed while setup was running, so setup " +
+				"changed nothing there. Run setup again, so it can look and ask again.",
 		},
 		{
 			"startup, new lines",
@@ -149,6 +149,19 @@ func TestSetup(t *testing.T) {
 				"holds a space or another character that sudoedit and others split. Run redit there by its path instead.",
 		},
 		{
+			"startup, no redit",
+			StartupNoRedit("web1"),
+			"Skipped: setting VISUAL and EDITOR on web1, because redit there is missing or not the one this " +
+				"redit-local installs. Run setup again and agree to install redit there; then it can set VISUAL and EDITOR.",
+		},
+		{
+			"startup, ~/.redit open",
+			StartupDirOpen("web1"),
+			"Skipped: setting VISUAL and EDITOR on web1, because ~/.redit there, where setup prepares the file, stays " +
+				"open to other users. Run setup again and agree to make it readable only by you; then it can set VISUAL " +
+				"and EDITOR.",
+		},
+		{
 			"startup unreadable",
 			StartupUnreadable("web1", ".profile", "/r"),
 			"Skipped: setting VISUAL and EDITOR on web1, because setup cannot read ~/.profile there, or it is not a " +
@@ -156,30 +169,48 @@ func TestSetup(t *testing.T) {
 				"yourself.",
 		},
 		{
+			"startup unwritable",
+			StartupUnwritable("web1", ".profile", "/r"),
+			"Skipped: setting VISUAL and EDITOR on web1, because you cannot write ~/.profile there. To have git, " +
+				"crontab -e and sudoedit there use redit, set both to /r in your shell's startup file yourself.",
+		},
+		{
 			"startup too large",
-			StartupTooLarge("web1", ".profile", "/r"),
+			StartupTooLarge("web1", ".profile", "256 KiB", "/r"),
 			"Skipped: setting VISUAL and EDITOR on web1, because ~/.profile there is larger than 256 KiB. To have " +
 				"git, crontab -e and sudoedit there use redit, set both to /r in your shell's startup file yourself.",
 		},
 		{
 			"startup broken block",
-			StartupBrokenBlock("web1", ".profile", "/r"),
-			"Skipped: setting VISUAL and EDITOR on web1, because ~/.profile there has setup's begin and end lines " +
-				"missing one, out of order, or twice. To have git, crontab -e and sudoedit there use redit, set both to " +
-				"/r in your shell's startup file yourself.",
+			StartupBrokenBlock("web1", ".profile"),
+			"Skipped: setting VISUAL and EDITOR on web1, because setup's comment lines in ~/.profile there lack " +
+				"their end line, are out of order, or appear twice. Remove setup's lines from it, then run setup again.",
 		},
 		{
 			"startup not plain text",
-			StartupNotPlainText("web1", ".profile", "/r"),
-			"Skipped: setting VISUAL and EDITOR on web1, because ~/.profile there is not saved as plain UTF-8 text. " +
-				"To have git, crontab -e and sudoedit there use redit, set both to /r in your shell's startup file " +
-				"yourself.",
+			StartupNotPlainText("web1", ".profile"),
+			"Skipped: setting VISUAL and EDITOR on web1, because ~/.profile there is not saved as plain UTF-8 text " +
+				"with Unix line endings and no byte order mark. Save it that way, then run setup again.",
+		},
+		{
+			"startup not restored",
+			StartupNotRestored("web1", ".profile", "/home/u/.redit/startup.Ab12Cd/old"),
+			"Problem: setup could not finish writing ~/.profile on web1, nor put its old text back, so it may be " +
+				"incomplete. Its old text is kept there in /home/u/.redit/startup.Ab12Cd/old; copy it over ~/.profile, " +
+				"then delete that folder and run setup again.",
+		},
+		{
+			"startup not restored, the copy's path unknown",
+			StartupNotRestored("web1", ".profile", ""),
+			"Problem: setup could not finish writing ~/.profile on web1, nor put its old text back, so it may be " +
+				"incomplete. Its old text is kept there in the file old, in a folder in ~/.redit whose name starts with " +
+				"startup; copy it over ~/.profile, then delete that folder and run setup again.",
 		},
 		{
 			"cancelled",
 			SetupCancelled("web1"),
 			"Cancelled: setup for web1 stopped. Each file it was changing there " +
-				"is either unchanged or fully replaced.",
+				"is as it was or fully written.",
 		},
 		{
 			"failed",
@@ -282,9 +313,8 @@ func TestSetup(t *testing.T) {
 		{
 			"broken block",
 			ConfigBrokenBlock("/c", "web1"),
-			"Problem: setup did not change /c, because its comment " +
-				"lines for web1 are there without their end line, out of order, or twice. Remove setup's lines for web1 " +
-				"from it, then run setup again.",
+			"Problem: setup did not change /c, because its comment lines for web1 lack their end line, are out of " +
+				"order, or appear twice. Remove setup's lines for web1 from it, then run setup again.",
 		},
 		{
 			"not plain text",
