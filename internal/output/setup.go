@@ -73,7 +73,7 @@ func ServerFileUnreadable(host, file string) string {
 // SetupStoppedAtQuestion says setup was stopped at a question, before it
 // changed anything.
 func SetupStoppedAtQuestion(host string) string {
-	return "Cancelled: setup for " + host + " stopped; nothing was changed."
+	return "Cancelled: setup for " + host + " stopped; nothing was changed on " + host + " or in your SSH config."
 }
 
 // SetupStoppedBeforeConfig says setup was stopped after the server's changes

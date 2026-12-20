@@ -215,8 +215,8 @@ func LocalUsage(args []string) string {
 	}
 	return problem(
 		what,
-		"Run redit-local setup HOST, which prepares a server for redit, or redit-local run, "+
-			"which waits for redit and opens files in your editor.",
+		"Run redit-local setup HOST, which prepares a server for redit, redit-local editor, which chooses "+
+			"your editor, or redit-local run, which waits for redit and opens files in your editor.",
 	)
 }
 

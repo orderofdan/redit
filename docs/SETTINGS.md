@@ -1,6 +1,6 @@
 # redit-local's settings
 
-redit-local reads one file, `settings.toml`, in a `redit` folder in your config folder. Neither the file nor the folder exists until you make them; without the file, redit-local uses the defaults below.
+redit-local reads one file, `settings.toml`, in a `redit` folder in your config folder. You do not need to make it: `redit-local editor` lists the editors it finds on this computer and saves the one you pick, and `redit-local setup HOST` asks the same first when no editor is chosen and it finds more than one. They write the whole file, keeping the port, so comments in it are not kept. Without the file, redit-local uses the defaults below. You can also write it yourself.
 
 - Windows: `%APPDATA%\redit\settings.toml`, for example `C:\Users\you\AppData\Roaming\redit\settings.toml`.
 - macOS: `~/Library/Application Support/redit/settings.toml`.
@@ -21,7 +21,7 @@ The file is TOML, read strictly. Keys are lower case and exact: a key redit-loca
 ## Built-in editor rules
 
 - `notepad`: Windows Notepad, started as `C:\Windows\System32\notepad.exe FILE`. Where the Notepad from the Microsoft Store is installed, Windows opens that one instead of classic Notepad.
-- `notepad++`: Notepad++, started as `"C:\Program Files\Notepad++\notepad++.exe" -multiInst -nosession -notabbar FILE`, so each file gets its own plain window. A Notepad++ installed elsewhere, such as a 32-bit or portable copy, needs `editor_command` with its path instead.
+- `notepad++`: Notepad++, started as `notepad++.exe -multiInst -nosession -notabbar FILE`, so each file gets its own plain window. redit-local finds it where it is installed: where Windows lists it in App Paths, for you or for the computer, then in `Program Files`, `Program Files (x86)` and your own `AppData\Local\Programs`. A portable copy elsewhere needs `editor_command` with its path instead.
 
 ## Examples
 

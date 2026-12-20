@@ -2,6 +2,7 @@ package output
 
 import (
 	"errors"
+	"io/fs"
 	"testing"
 
 	"github.com/orderofdan/redit/internal/core"
@@ -166,16 +167,86 @@ func TestHelper(t *testing.T) {
 		{
 			"no command",
 			LocalUsage(nil),
-			"Problem: redit-local needs a command. Run redit-local setup HOST, which " +
-				"prepares a server for redit, or redit-local run, which waits for redit and opens files in your editor.",
+			"Problem: redit-local needs a command. Run redit-local setup HOST, which prepares a server for redit, " +
+				"redit-local editor, which chooses your editor, or redit-local run, which waits for redit and opens files " +
+				"in your editor.",
 		},
 		{
 			"unknown command",
 			LocalUsage([]string{"doctor"}),
-			"Problem: redit-local does not know the command doctor. " +
-				"Run redit-local setup HOST, which prepares a server for redit, or redit-local run, which waits for redit " +
-				"and opens files in your editor.",
+			"Problem: redit-local does not know the command doctor. Run redit-local setup HOST, which prepares a " +
+				"server for redit, redit-local editor, which chooses your editor, or redit-local run, which waits for " +
+				"redit and opens files in your editor.",
 		},
 	}
 	checkLines(t, tests)
+}
+
+// The choice of editor: the editors found by number, with the one used now
+// marked, whether chosen or by default, or the user's own command, or a choice
+// no longer installed; the question; and what happened.
+func TestEditorChoice(t *testing.T) {
+	t.Parallel()
+	both := []string{"Notepad", "Notepad++"}
+	settings := `C:\Users\u\AppData\Roaming\redit\settings.toml`
+	checkLines(t, []lineTest{
+		{
+			"none chosen",
+			ChooseEditor(both, EditorNow{}),
+			"Choose: the editor redit-local opens files in. 1, Notepad. 2, Notepad++.",
+		},
+		{
+			"one chosen", ChooseEditor(both, EditorNow{Chosen: "Notepad++"}),
+			"Choose: the editor redit-local opens files in. 1, Notepad. 2, Notepad++, chosen now.",
+		},
+		{
+			"the default",
+			ChooseEditor(both, EditorNow{Default: "Notepad"}),
+			"Choose: the editor redit-local opens files in. 1, Notepad, used now by default. 2, Notepad++.",
+		},
+		{
+			"own command",
+			ChooseEditor(both[:1], EditorNow{Own: "MyEditor"}),
+			"Choose: the editor redit-local opens files in. 1, Notepad. Your own command, MyEditor, is chosen now.",
+		},
+		{
+			"a choice not installed",
+			ChooseEditor(both[:1], EditorNow{Missing: "Notepad++"}),
+			"Choose: the editor redit-local opens files in. 1, Notepad. Your choice, Notepad++, is not installed on " +
+				"this computer.",
+		},
+		{
+			"ask",
+			AskEditor(),
+			"Which editor? Type its number and press Enter; anything else keeps the editor as it is.",
+		},
+		{
+			"saved",
+			EditorSaved("Notepad++", settings),
+			"Saved Notepad++ as your editor, in " + settings + ". If redit-local run is running, stop it and start it again.",
+		},
+		{"kept", EditorKept(), "Kept: the editor is as it was."},
+		{"cancelled", EditorCancelled(), "Cancelled: the editor is as it was."},
+		{
+			"own only",
+			EditorOwnOnly("gedit"),
+			"Kept: your own command, gedit, is the editor; redit-local knows no other editor on this computer.",
+		},
+		{
+			"not saved",
+			EditorNotSaved(
+				settings,
+				&fs.PathError{Op: "open", Path: settings, Err: fs.ErrPermission},
+			),
+			"Problem: redit-local could not save your editor in " + settings + ": permission denied. Check that you " +
+				"can write to that folder, then choose again with redit-local editor.",
+		},
+		{
+			"none found",
+			NoEditorsFound("/home/u/.config/redit/settings.toml"),
+			"Problem: redit-local found no editor it knows how to start on this computer. Set editor_command in " +
+				"/home/u/.config/redit/settings.toml to your editor's command, for example: editor_command = ['gedit']. " +
+				"The settings are described at https://github.com/orderofdan/redit/blob/main/docs/SETTINGS.md",
+		},
+	})
 }

@@ -37,6 +37,10 @@ const (
 	keyEditorCommand = "editor_command"
 )
 
+// settingsKeys are all the keys a settings file may hold; SaveEditor writes
+// each that it keeps.
+var settingsKeys = []string{keyPort, keyEditor, keyEditorCommand}
+
 // A SettingsKind is what is wrong with a settings file.
 type SettingsKind int
 
@@ -111,7 +115,7 @@ func LoadSettings(file string) (Settings, error) {
 	s, problem := fromRaw(raw)
 	if problem != nil {
 		problem.File = file
-		return s, problem // with what was read; only a missing editor leaves anything in it
+		return s, problem // with the port when the problem is only with the editor
 	}
 	return s, nil
 }
@@ -120,7 +124,7 @@ func LoadSettings(file string) (Settings, error) {
 func fromRaw(raw map[string]any) (Settings, *SettingsError) {
 	var unknown []string
 	for key := range raw {
-		if !slices.Contains([]string{keyPort, keyEditor, keyEditorCommand}, key) {
+		if !slices.Contains(settingsKeys, key) {
 			unknown = append(unknown, key)
 		}
 	}
@@ -192,8 +196,9 @@ func readCommand(raw map[string]any, s *Settings) *SettingsError {
 	return nil
 }
 
-// checkEditor refuses both editor keys together, and fills in the default
-// rule when neither is set; where there is no default, that is a problem.
+// checkEditor refuses both editor keys together. When neither is set, the
+// settings say so, and ChosenEditor uses the default rule; where there is no
+// default, that is a problem.
 func checkEditor(s Settings) (Settings, *SettingsError) {
 	hasRule, hasCommand := s.Editor != "", s.EditorCommand != nil
 	switch {
@@ -204,8 +209,7 @@ func checkEditor(s Settings) (Settings, *SettingsError) {
 	case defaultEditor == "":
 		return s, &SettingsError{Kind: SettingsNoEditor} // the port is still good, for setup
 	default:
-		s.Editor = defaultEditor
-		return s, nil
+		return s, nil // ChosenEditor uses the default; setup can see nothing was chosen
 	}
 }
 
@@ -246,6 +250,17 @@ func valueKind(value any) string {
 	}
 }
 
+// loadForChoice reads the settings for a choice of editor: a problem only
+// with the editor is no problem, since the choice replaces it, and the port
+// comes back with it.
+func loadForChoice(file string) (Settings, error) {
+	s, err := LoadSettings(file)
+	if settingsErr, ok := errors.AsType[*SettingsError](err); ok && settingsErr.editorOnly() {
+		err = nil
+	}
+	return s, err
+}
+
 // editorOnly says whether the problem is only with the editor, which a new
 // choice of editor replaces.
 func (e *SettingsError) editorOnly() bool {
@@ -260,21 +275,26 @@ func (e *SettingsError) editorOnly() bool {
 }
 
 // settingsHeader starts a settings file redit-local writes.
-const settingsHeader = "# redit-local's settings (docs/SETTINGS.md). redit-local editor rewrites this file.\n"
+const settingsHeader = "# redit-local's settings (docs/SETTINGS.md). redit-local editor and setup rewrite " +
+	"this file when you choose an editor.\n"
 
 // SaveEditor writes the settings file with the built-in editor rule chosen,
 // making its folder when missing. It keeps the port; any editor or
 // editor_command is replaced, and comments are not kept. A file with any
 // other problem is left as it is, and its problem returned, so nothing in it
 // is lost. The file is written whole under a new name and renamed into
-// place, so redit-local never reads half of it.
+// place, so redit-local never reads half of it; it is redit-local's own file,
+// not one the user edits, so the safety rules for those do not apply. Its
+// keys are port and the editor's two (settingsKeys), so nothing else is lost.
 func SaveEditor(file, rule string) error {
-	s, err := LoadSettings(file)
-	if settingsErr, ok := errors.AsType[*SettingsError](err); ok && settingsErr.editorOnly() {
-		err = nil
-	}
+	s, err := loadForChoice(file)
 	if err != nil {
 		return err
+	}
+	// A settings file that is a link, as with dotfiles, stays one: its
+	// target is written.
+	if target, linkErr := filepath.EvalSymlinks(file); linkErr == nil {
+		file = target
 	}
 	text := settingsHeader
 	if s.Port != DefaultPort {

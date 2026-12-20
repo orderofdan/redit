@@ -39,3 +39,30 @@ func TestRuleFind(t *testing.T) {
 		})
 	}
 }
+
+// Only the rules whose program is found are listed, in their order, each
+// with its program as found.
+func TestInstalled(t *testing.T) {
+	t.Parallel()
+	all := []EditorRule{
+		{Name: "a", exe: "a.exe", places: []string{"/usual/a"}},
+		{Name: "b", exe: "b.exe", places: []string{"/usual/b"}},
+		{Name: "c", places: []string{"/usual/c"}},
+	}
+	listed := func(exe string) []string {
+		if exe == "a.exe" {
+			return []string{"/listed/a"}
+		}
+		return nil
+	}
+	files := []string{"/listed/a", "/usual/c"}
+	got := installedRules(
+		all,
+		listed,
+		func(path string) bool { return slices.Contains(files, path) },
+	)
+	if len(got) != 2 || got[0].Name != "a" || got[0].Program != "/listed/a" || got[1].Name != "c" ||
+		got[1].Program != "/usual/c" {
+		t.Errorf("found %+v", got)
+	}
+}

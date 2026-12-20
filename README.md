@@ -6,12 +6,12 @@ Inside an SSH session, `redit /etc/nginx/nginx.conf` opens the file in your edit
 
 redit is made for screen reader users, who find terminal editors such as nano hard to use. Everything it says is short, starts with a status word, and is worded the same way each time.
 
-Status: the first milestone, the first edit, is being built. `redit`, `redit-local run` and `redit-local setup` exist and are tested, each against a stand-in for the other side; the first test of all of them together through a real SSH server comes next, then your first edit.
+Status: the first milestone, the first edit, is nearly done. `redit`, `redit-local run`, `redit-local setup` and `redit-local editor` exist, and are tested together through a real SSH server; your first edit on a real server comes next.
 
 ## Trying it
 
 1. Build `redit-local` with `redit` for Linux inside it: `go run ./internal/dev dist`. The program is `dist/redit-local.exe` on Windows and `dist/redit-local` elsewhere.
-2. On Windows, Notepad is the editor when there is no settings file. To use another editor, and on macOS and Linux, where there is no default, make the settings file yourself; neither it nor its folder exists until you do (`docs/SETTINGS.md`). For Notepad++ on Windows, in PowerShell: `New-Item -ItemType Directory -Force "$env:APPDATA\redit"`, then `Set-Content "$env:APPDATA\redit\settings.toml" 'editor = "notepad++"'`.
+2. Choose your editor: `dist/redit-local editor` lists the editors it finds on this computer, such as Notepad++ and Notepad on Windows; type the number of yours and press Enter. Setup also asks this first when no editor is chosen yet. On macOS and Linux, where redit-local knows no editors yet, set `editor_command` in the settings file instead (`docs/SETTINGS.md`).
 3. Prepare a server: `dist/redit-local setup HOST`, where HOST is the name you type after `ssh`, with the same capital letters. setup lists each change, one at a time, and asks; type `y` and press Enter for each you want. It makes this computer's key, installs `redit` as `~/.local/bin/redit` on the server, copies the key there, sets `VISUAL` and `EDITOR` to it in your shell's startup file there, such as `~/.profile`, and adds a few lines for HOST to your SSH config, each set of lines between two comment lines that mark them as setup's.
 4. Start the helper and leave it running: `dist/redit-local run`.
 5. Connect with `ssh HOST` and edit: `~/.local/bin/redit FILE`, or `redit FILE` when `~/.local/bin` is on your PATH there; `git commit`, `crontab -e` and `sudoedit FILE` use redit too. Press Enter in the SSH terminal to save the changes to the server, or C to cancel.

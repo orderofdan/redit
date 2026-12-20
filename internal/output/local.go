@@ -60,7 +60,10 @@ func SettingsBothEditors(file string) string {
 func SettingsUnknownRule(file, value string, rules []string) string {
 	next := "There are no editor rules on this computer yet; set editor_command to your editor's command instead."
 	if len(rules) > 0 {
-		next = "The rules are " + list(rules) + "; for another editor, set editor_command instead."
+		next = "The rules are " + list(
+			rules,
+		) + "; run redit-local editor to choose an installed one, or set " +
+			"editor_command for another editor."
 	}
 	return problem(
 		"the settings file "+file+" names the editor rule "+quoteName(
@@ -78,17 +81,21 @@ func SettingsEmptyCommand(file string) string {
 
 // SettingsNoEditor says no editor is set where redit-local has no default.
 func SettingsNoEditor(file string) string {
-	return problem(
-		"redit-local does not know which editor to start",
-		"Set editor_command in "+file+" to your editor's command, for example: editor_command = ['gedit']",
-	)
+	return problem("redit-local does not know which editor to start", setCommand(file))
+}
+
+// setCommand is the next step when redit-local has no editor of its own to
+// offer: the user's own command, with an example and where it is described.
+func setCommand(file string) string {
+	return "Set editor_command in " + file + " to your editor's command, for example: editor_command = ['gedit']. " +
+		"The settings are described at " + settingsDoc
 }
 
 // EditorNotFound says the editor's program is not where the settings say.
 func EditorNotFound(editor, program, settingsFile string) string {
 	return problem(
 		"redit-local could not start "+editor+", because it cannot find "+program,
-		"Install it there, or "+otherEditor(settingsFile),
+		"Install it there, "+otherEditor(settingsFile),
 	)
 }
 
@@ -107,7 +114,7 @@ func EditorNotStarted(editor, program, settingsFile string, err error) string {
 	cause := strings.ReplaceAll(strings.TrimSuffix(reason(err), "."), "%1", program)
 	return problem(
 		"redit-local could not start "+editor+" from "+program+": "+cause,
-		"Check that program, or "+otherEditor(settingsFile),
+		"Check that program, "+otherEditor(settingsFile),
 	)
 }
 
@@ -123,7 +130,7 @@ func EditorNotProgram(program, settingsFile string) string {
 
 // otherEditor is the end of every line about an editor that did not start.
 func otherEditor(settingsFile string) string {
-	return "set editor or editor_command in " + settingsFile + " to another editor."
+	return "choose another with redit-local editor, or set editor_command in " + settingsFile + "."
 }
 
 func quoteName(value string) string {

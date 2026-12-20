@@ -203,3 +203,7 @@ On macOS and Linux the editor is started in a session of its own (`Setsid`), so 
 - fsnotify behaviour with each editor's save style.
 - Waiting on a terminal editor started in a new Windows console when Windows Terminal is the default terminal.
 - The Stack Overflow question on the Store Notepad and Java's `waitFor` was read only through a third-party mirror, because Stack Overflow could not be fetched; the mirror was rate-limited when rechecked.
+
+## Update 2026-12-19, finding where an editor is installed
+
+On Windows, an installer records where its program is under `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\NAME.exe`, the list the Run box and ShellExecute use to start a program by name ([App Paths](https://learn.microsoft.com/en-us/windows/win32/shell/app-registration)). On this PC, Notepad++ 8.9's 64-bit installer wrote `C:\Program Files\Notepad++\notepad++.exe` there under HKLM, `C:\Program Files\Notepad++` as the default value of `HKLM\SOFTWARE\Notepad++`, and an uninstall entry whose `DisplayIcon` is the program (read with PowerShell). redit-local reads App Paths for the user, then for the machine in the 64-bit and 32-bit registry views, then tries the usual folders (RD-10.1). Not tested: a 32-bit or per-user Notepad++ install, and which App Paths entries other editors write.

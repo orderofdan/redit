@@ -62,7 +62,7 @@ func TestLocal(t *testing.T) {
 			SettingsUnknownRule(file, "vi", []string{"notepad", "notepad++"}),
 			"Problem: the settings file " +
 				file + " names the editor rule vi, which redit-local does not have. The rules are notepad and notepad++; " +
-				"for another editor, set editor_command instead.",
+				"run redit-local editor to choose an installed one, or set editor_command for another editor.",
 		},
 		{
 			"no rules",
@@ -77,8 +77,8 @@ func TestLocal(t *testing.T) {
 			"editor not found",
 			EditorNotFound("Notepad++", `C:\Program Files\Notepad++\notepad++.exe`, file),
 			"Problem: redit-local could not start Notepad++, because it cannot find " +
-				`C:\Program Files\Notepad++\notepad++.exe. Install it there, or set editor or editor_command in ` +
-				file + " to another editor.",
+				`C:\Program Files\Notepad++\notepad++.exe. Install it there, choose another with redit-local editor, ` +
+				"or set editor_command in " + file + ".",
 		},
 		{
 			"not on PATH",
@@ -93,7 +93,7 @@ func TestLocal(t *testing.T) {
 				Err: errors.New("permission denied"),
 			}),
 			"Problem: redit-local could not start gedit from /usr/bin/gedit: permission denied. Check that program, " +
-				"or set editor or editor_command in " + file + " to another editor.",
+				"choose another with redit-local editor, or set editor_command in " + file + ".",
 		},
 		{
 			"windows reason",
@@ -104,7 +104,8 @@ func TestLocal(t *testing.T) {
 				errWin32,
 			),
 			`Problem: redit-local could not start ed from C:\Tools\ed.exe: C:\Tools\ed.exe is not a valid Win32 ` +
-				"application. Check that program, or set editor or editor_command in " + file + " to another editor.",
+				"application. Check that program, choose another with redit-local editor, or set editor_command in " +
+				file + ".",
 		},
 		{
 			"not a program",
@@ -118,7 +119,8 @@ func TestLocal(t *testing.T) {
 			SettingsNoEditor("/home/u/.config/redit/settings.toml"),
 			"Problem: redit-local does not know which " +
 				"editor to start. Set editor_command in /home/u/.config/redit/settings.toml to your editor's command, " +
-				"for example: editor_command = ['gedit']",
+				"for example: editor_command = ['gedit']. The settings are described at " +
+				"https://github.com/orderofdan/redit/blob/main/docs/SETTINGS.md",
 		},
 	}
 	checkLines(t, tests)
