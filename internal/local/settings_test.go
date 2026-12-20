@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BurntSushi/toml"
+
 	"github.com/orderofdan/redit/internal/output"
 )
 
@@ -192,5 +194,72 @@ func TestSettingsProblem(t *testing.T) {
 		"s.toml",
 	) {
 		t.Errorf("Error() = %q", text)
+	}
+}
+
+// The chosen editor is written to a new settings file in a new folder, or
+// over an old one: the port is kept when it is not the default, and any
+// editor or editor_command, even one that was wrong, is replaced. A file with
+// another problem is left as it was. What is written reads back as chosen.
+func TestSaveEditor(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, old, want string
+		wantErr         bool
+	}{
+		{"no file", "", settingsHeader + "editor = \"notepad++\"\n", false},
+		{
+			"the default port",
+			"port = 23348\neditor = 'notepad'\n",
+			settingsHeader + "editor = \"notepad++\"\n",
+			false,
+		},
+		{
+			"another port and a command", "port = 2345\neditor_command = ['C:\\ed.exe']\n",
+			settingsHeader + "port = 2345\neditor = \"notepad++\"\n", false,
+		},
+		{
+			"an unknown rule",
+			"port = 2345\neditor = 'vim'\n",
+			settingsHeader + "port = 2345\neditor = \"notepad++\"\n",
+			false,
+		},
+		{
+			"both editors",
+			"editor = 'notepad'\neditor_command = ['ed']\n",
+			settingsHeader + "editor = \"notepad++\"\n",
+			false,
+		},
+		{"not TOML", "port = \n", "port = \n", true},
+		{"an unknown key", "colour = 'blue'\n", "colour = 'blue'\n", true},
+		{"a bad port", "port = 0\neditor = 'notepad'\n", "port = 0\neditor = 'notepad'\n", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			file := filepath.Join(t.TempDir(), "redit", "settings.toml")
+			if tt.old != "" {
+				writeFiles(t, map[string]string{file: tt.old})
+			}
+			err := SaveEditor(file, "notepad++")
+			got, _ := readTestFile(file)
+			if (err != nil) != tt.wantErr || string(got) != tt.want {
+				t.Errorf("error %v, the file holds %q; want %q", err, got, tt.want)
+			}
+			if left, _ := filepath.Glob(
+				filepath.Join(filepath.Dir(file), "*.new"),
+			); len(
+				left,
+			) != 0 {
+				t.Errorf("left behind: %q", left)
+			}
+			if tt.wantErr {
+				return
+			}
+			raw := map[string]any{}
+			if _, err := toml.DecodeFile(file, &raw); err != nil || raw["editor"] != "notepad++" {
+				t.Errorf("the file reads back as %v, %v", raw, err)
+			}
+		})
 	}
 }
