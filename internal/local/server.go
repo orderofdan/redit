@@ -183,7 +183,8 @@ func InstallOnServer(ctx context.Context, srv Server, in core.Install) error {
 		return err
 	}
 	if in.Key != nil && p.KeySum != core.Sum(in.Key) ||
-		in.Redit != nil && p.ReditSum != core.Sum(in.Redit) {
+		in.Redit != nil && p.ReditSum != core.Sum(in.Redit) ||
+		in.Startup != nil && p.Startup[in.Startup.File].Sum != core.Sum(in.Startup.Text) {
 		return ErrNotInstalled
 	}
 	return nil
