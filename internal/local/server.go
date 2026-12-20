@@ -215,6 +215,14 @@ func keptCopy(said string) string {
 	return kept
 }
 
+// sshSaid is the last line ssh said for an SSHError, or "".
+func sshSaid(err error) string {
+	if sshErr, ok := errors.AsType[*SSHError](err); ok {
+		return sshErr.Said
+	}
+	return ""
+}
+
 // ServerProblem is the line for a probe or an install that failed on host,
 // or was stopped.
 func ServerProblem(host string, err error) string {

@@ -77,6 +77,20 @@ func startHelperWith(t *testing.T, settings Settings) aHelper {
 	return h
 }
 
+// port is the port the helper listens on.
+func (h aHelper) port(t *testing.T) int {
+	t.Helper()
+	_, port, err := net.SplitHostPort(h.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 // connect connects as redit with the key and passes the handshake.
 func (h aHelper) connect(t *testing.T, key []byte) (*proto.Conn, net.Conn, error) {
 	t.Helper()

@@ -122,14 +122,19 @@ func TestRun(t *testing.T) {
 
 func TestMainUsage(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{nil, {"setup"}, {"run", "extra"}, {"setup", "a", "b"}, {"doctor"}, {"editor", "x"}} {
+	for _, args := range [][]string{
+		nil, {"setup"}, {"run", "extra"}, {"setup", "a", "b"}, {"doctor", "a", "b"}, {"check"}, {"editor", "x"},
+	} {
 		errs := make(lines, 1)
 		if got := Main(args, strings.NewReader(""), io.Discard, errs); got != exitFailed {
 			t.Errorf("Main(%q) = %d, want %d", args, got, exitFailed)
 		}
 		want := output.LocalUsage(args)
-		if len(args) > 0 && args[0] == "setup" {
+		switch {
+		case len(args) > 0 && args[0] == "setup":
 			want = output.SetupUsage()
+		case len(args) > 0 && args[0] == "doctor":
+			want = output.DoctorUsage()
 		}
 		if line := errs.next(t); line != want {
 			t.Errorf("Main(%q) said %q", args, line)

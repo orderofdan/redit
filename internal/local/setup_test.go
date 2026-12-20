@@ -121,17 +121,32 @@ func TestSetupBrokenKey(t *testing.T) {
 	}
 }
 
-// A server and config already set up need nothing, and nothing is asked.
+// A server and config already set up need nothing, and nothing is asked;
+// a check, redit-local doctor HOST, says the server is ready.
 func TestSetupUnchanged(t *testing.T) {
 	t.Parallel()
-	s := newSetup(t, "", &scripted{})
-	key := s.keyText(t)
-	s.server.answers = []string{probeAnswer(core.Sum(key), core.Sum(testProgram), core.DirPrivate)}
-	config, _, _ := core.SetHostBlock("", "web1", []string{forward})
-	s.config(t, config)
-	if s.Run(t.Context()) != exitOK || s.out.String() != output.SetupUnchanged("web1")+"\n" ||
-		len(s.server.scripts) != 1 {
-		t.Errorf("said %q, errors %q, %d scripts", s.out, s.err, len(s.server.scripts))
+	for check, want := range map[bool]string{
+		false: output.SetupUnchanged("web1"),
+		true:  output.DoctorServerReady("web1"),
+	} {
+		s := newSetup(t, "", &scripted{})
+		s.Check = check
+		key := s.keyText(t)
+		s.server.answers = []string{
+			probeAnswer(core.Sum(key), core.Sum(testProgram), core.DirPrivate),
+		}
+		config, _, _ := core.SetHostBlock("", "web1", []string{forward})
+		s.config(t, config)
+		if s.Run(t.Context()) != exitOK || s.out.String() != want+"\n" ||
+			len(s.server.scripts) != 1 {
+			t.Errorf(
+				"check %v: said %q, errors %q, %d scripts",
+				check,
+				s.out,
+				s.err,
+				len(s.server.scripts),
+			)
+		}
 	}
 }
 
@@ -679,4 +694,104 @@ func TestSetupStoppedAtCheck(t *testing.T) {
 	if got, _ := readTestFile(s.ConfigFile); string(got) != "Host a\n" {
 		t.Errorf("the config holds %q", got)
 	}
+}
+
+// A check, redit-local doctor HOST, says each change setup would offer, asks
+// nothing, changes nothing, and ends with whether the server needs setup;
+// TestSetupUnchanged has a server that is ready.
+func TestSetupCheck(t *testing.T) {
+	t.Parallel()
+	t.Run("needs setup", func(t *testing.T) {
+		t.Parallel()
+		s := newSetup(t, "", &scripted{})
+		s.Check = true
+		s.keyText(t)
+		s.server.answers = []string{probeAnswer("", "", core.DirPrivate)}
+		if s.Run(t.Context()) != exitFailed || len(s.server.scripts) != 1 {
+			t.Errorf("errors %q, %d scripts; want the probe only", s.err, len(s.server.scripts))
+		}
+		for _, change := range []string{
+			output.ChangeInstallRedit("web1", "x86_64", false),
+			output.ChangeCopyKey("web1", core.ServerKey("pc")),
+		} {
+			if !strings.Contains(s.out.String(), change+"\n") {
+				t.Errorf("said %q; want %q", s.out, change)
+			}
+		}
+		if strings.Contains(s.out.String(), output.Ask()) ||
+			s.err.String() != output.DoctorNeedsSetup("web1")+"\n" {
+			t.Errorf("said %q, errors %q", s.out, s.err)
+		}
+		if _, err := os.Stat(s.ConfigFile); err == nil {
+			t.Error("the SSH config was written")
+		}
+	})
+	t.Run("cannot set up the startup file", func(t *testing.T) {
+		t.Parallel()
+		s := newSetup(t, "", &scripted{})
+		s.Check = true
+		key := s.keyText(t)
+		answer := strings.Replace(
+			probeAnswer(core.Sum(key), core.Sum(testProgram), core.DirPrivate),
+			"shell=/bin/bash",
+			"shell=/bin/tcsh",
+			1,
+		)
+		s.server.answers = []string{answer}
+		config, _, _ := core.SetHostBlock("", "web1", []string{forward})
+		s.config(t, config)
+		if s.Run(t.Context()) != exitFailed ||
+			s.err.String() != output.DoctorCannotSetUp("web1")+"\n" ||
+			!strings.Contains(s.out.String(), "Skipped: ") {
+			t.Errorf("said %q, errors %q", s.out, s.err)
+		}
+	})
+	t.Run("a broken key and the config stay as they are", func(t *testing.T) {
+		t.Parallel()
+		s := newSetup(t, "", &scripted{})
+		s.Check = true
+		writeFiles(t, map[string]string{s.KeyFile: "not a key"})
+		s.config(t, "Host other\n")
+		s.Run(t.Context())
+		if s.out.String() != output.ChangeReplaceLocalKey(s.KeyFile)+"\n" ||
+			s.err.String() != output.DoctorNeedsSetup("web1")+"\n" {
+			t.Errorf("said %q, errors %q", s.out, s.err)
+		}
+		if text, err := readTestFile(s.KeyFile); err != nil || string(text) != "not a key" {
+			t.Errorf("the key file holds %q, %v", text, err)
+		}
+		if text, err := readTestFile(s.ConfigFile); err != nil || string(text) != "Host other\n" {
+			t.Errorf("the config holds %q, %v", text, err)
+		}
+	})
+	t.Run("an open folder", func(t *testing.T) {
+		t.Parallel()
+		s := newSetup(t, "", &scripted{})
+		s.Check = true
+		key := s.keyText(t)
+		s.server.answers = []string{probeAnswer(core.Sum(key), core.Sum(testProgram), core.DirOpen)}
+		s.config(t, "Host other\n")
+		s.Run(t.Context())
+		if !strings.Contains(s.out.String(), output.ChangePrivateDir("web1")+"\n") ||
+			len(s.server.scripts) != 1 {
+			t.Errorf("said %q, %d scripts", s.out, len(s.server.scripts))
+		}
+		if text, err := readTestFile(s.ConfigFile); err != nil || string(text) != "Host other\n" {
+			t.Errorf("the config holds %q, %v", text, err)
+		}
+	})
+	t.Run("no key", func(t *testing.T) {
+		t.Parallel()
+		s := newSetup(t, "", &scripted{})
+		s.Check = true
+		if s.Run(t.Context()) != exitFailed ||
+			s.out.String() != output.ChangeCreateKey(s.KeyFile)+"\n" ||
+			s.err.String() != output.DoctorNeedsSetup("web1")+"\n" ||
+			len(s.server.scripts) != 0 {
+			t.Errorf("said %q, errors %q, %d scripts", s.out, s.err, len(s.server.scripts))
+		}
+		if _, err := os.Stat(s.KeyFile); err == nil {
+			t.Error("a key was made")
+		}
+	})
 }

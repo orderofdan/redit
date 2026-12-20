@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- `redit-local doctor` checks this computer, one line for each check: the settings, the editor, the key, whether `redit-local run` answers, and each server's lines in your SSH config, and says how to fix each problem; `redit-local doctor HOST` checks that server too, without changing anything.
 - With sudoedit and `systemctl edit`, redit and your editor name the real file, such as override.conf, rather than the program's temporary copy, and redit says once whose copy of which file it is.
 - Programs run with sudo whose editor is redit, such as `sudo visudo` and `sudo systemctl edit`, open the file on your computer through your own connection and key.
 - redit opens files on the computer you are connected from when several computers' redit-local could answer. Inside tmux, where it cannot tell, it uses the computer whose redit-local answers and names it, and asks which one you are at when several do, or always with `REDIT_CHOOSE_COMPUTER=ask`.

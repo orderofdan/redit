@@ -35,12 +35,17 @@ type Setup struct {
 	Answers    *bufio.Reader
 	Out        io.Writer
 	Errors     io.Writer
+	// Check makes it redit-local doctor HOST: each change setup would offer
+	// is said, nothing is asked or changed, and the last line says whether
+	// the server is ready or setup is needed.
+	Check bool
 
 	editor    *editorChoice                                         // asked first when set
 	reditFor  func(machine string) ([]byte, error)                  // ReditFor; tests replace it
 	putConfig func(file string, content []byte, existed bool) error // putConfig; tests replace it
 	reader    *answerReader
 	cancelled bool // the user stopped setup at a question
+	skipped   int  // in a check, changes setup cannot make, said as Skipped lines
 	needed    int  // changes to the server and the config listed
 	agreed    int  // of those, the ones agreed to
 }
@@ -60,6 +65,9 @@ func (s *Setup) Run(ctx context.Context) int {
 		return exitFailed
 	}
 	probe, err := ProbeServer(ctx, s.Server, s.Name)
+	if err != nil && s.Check && ctx.Err() != nil {
+		return exitFailed // doctor says it was stopped
+	}
 	if err != nil {
 		return s.problem(ServerProblem(s.Host, err))
 	}
@@ -171,9 +179,12 @@ func (s *Setup) newKey(ctx context.Context, missing bool) ([]byte, error) {
 		change = output.ChangeCreateKey(s.KeyFile)
 	}
 	if !s.ask(ctx, change, false) {
-		if s.cancelled {
+		switch {
+		case s.Check:
+			s.problem(output.DoctorNeedsSetup(s.Host))
+		case s.cancelled:
 			s.say(output.SetupStoppedAtQuestion(s.Host))
-		} else {
+		default:
 			s.say(output.SetupNothingAgreed(s.Host))
 		}
 		return nil, nil
@@ -214,8 +225,10 @@ func (s *Setup) planServer(
 	if p.KeySum != core.Sum(keyText) && s.ask(ctx, keyChange, true) {
 		in.Key = keyText
 	}
-	reditThere := p.ReditSum == core.Sum(program) || in.Redit != nil
-	private := p.ReditDir != core.DirOpen || in.MakeDir
+	// A check takes the changes it listed as made, so it judges the startup
+	// file as setup would after them.
+	reditThere := p.ReditSum == core.Sum(program) || in.Redit != nil || s.Check
+	private := p.ReditDir != core.DirOpen || in.MakeDir || s.Check
 	in.Startup = s.planStartup(ctx, p, reditThere, private)
 	return in
 }
@@ -236,10 +249,10 @@ func (s *Setup) planStartup(
 	case s.cancelled:
 		return nil
 	case !reditThere:
-		s.say(output.StartupNoRedit(s.Host))
+		s.skip(output.StartupNoRedit(s.Host))
 		return nil
 	case !private:
-		s.say(output.StartupDirOpen(s.Host))
+		s.skip(output.StartupDirOpen(s.Host))
 		return nil
 	}
 	redit := core.InstalledRedit(p.Home)
@@ -247,16 +260,16 @@ func (s *Setup) planStartup(
 	profile, err := core.ProfileFor(p.Shell, exists, redit)
 	switch {
 	case errors.Is(err, core.ErrUnplainPath):
-		s.say(output.StartupUnplainPath(s.Host, redit))
+		s.skip(output.StartupUnplainPath(s.Host, redit))
 		return nil
 	case err != nil:
-		s.say(output.StartupUnknownShell(s.Host, p.Shell, redit))
+		s.skip(output.StartupUnknownShell(s.Host, p.Shell, redit))
 		return nil
 	}
 	file := p.Startup[profile.File]
 	updated, changed, skip := s.startupText(file, profile, redit)
 	if skip != "" {
-		s.say(skip)
+		s.skip(skip)
 		return nil
 	}
 	replace := core.HasProfileBlock(string(file.Text))
@@ -350,6 +363,13 @@ func (s *Setup) planConfig(p core.Probe) (configChange, bool) {
 // apply makes the agreed changes, the server's first, then says what was done.
 func (s *Setup) apply(ctx context.Context, in core.Install, config configChange) int {
 	switch {
+	case s.Check && s.needed > 0:
+		return s.problem(output.DoctorNeedsSetup(s.Host))
+	case s.Check && s.skipped > 0:
+		return s.problem(output.DoctorCannotSetUp(s.Host))
+	case s.Check:
+		s.say(output.DoctorServerReady(s.Host))
+		return exitOK
 	case s.needed == 0:
 		s.say(output.SetupUnchanged(s.Host))
 		return exitOK
@@ -384,6 +404,9 @@ func (s *Setup) ask(ctx context.Context, change string, counts bool) bool {
 		s.needed++
 	}
 	s.say(change)
+	if s.Check {
+		return false
+	}
 	s.say(output.Ask())
 	answer, ok := s.reader.read(ctx)
 	if !ok {
@@ -398,6 +421,15 @@ func (s *Setup) ask(ctx context.Context, change string, counts bool) bool {
 		s.agreed++
 	}
 	return true
+}
+
+// skip says a change setup cannot make, which a check counts as a problem:
+// without it, git, crontab and sudoedit do not use redit on the server.
+func (s *Setup) skip(line string) {
+	if s.Check {
+		s.skipped++
+	}
+	s.say(line)
 }
 
 func (s *Setup) say(line string) {
@@ -452,11 +484,13 @@ func (s *Setup) writeConfig(ctx context.Context, c configChange) bool {
 	case resolveErr == nil:
 		return s.putBack(c, backup, madeDir, output.ConfigNotUsed(s.ConfigFile, s.Host), false)
 	}
-	said := ""
-	if sshErr, ok := errors.AsType[*SSHError](resolveErr); ok {
-		said = sshErr.Said
-	}
-	return s.putBack(c, backup, madeDir, output.ConfigRestored(s.ConfigFile, said), false)
+	return s.putBack(
+		c,
+		backup,
+		madeDir,
+		output.ConfigRestored(s.ConfigFile, sshSaid(resolveErr)),
+		false,
+	)
 }
 
 // prepareConfig keeps a private copy of the config beside the key before it

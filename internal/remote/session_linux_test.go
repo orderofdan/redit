@@ -3,7 +3,6 @@ package remote
 import (
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"errors"
 	"io"
 	"net"
@@ -544,7 +543,12 @@ func TestEditCannotConnect(t *testing.T) {
 	t.Run("another version", func(t *testing.T) {
 		t.Parallel()
 		e := newEditTest(t, nil)
-		serveSocket(t, e.ed.Places.SocketDirs[0], "pc", answerVersion2)
+		serveSocket(
+			t,
+			e.ed.Places.SocketDirs[0],
+			"pc",
+			func(c net.Conn) { testutil.AnswerVersion2(c) },
+		)
 		e.start(e.file)
 		want := output.Problem("", &proto.VersionError{Ours: proto.Version, Theirs: 2})
 		if status := e.finish(
@@ -560,21 +564,6 @@ func TestEditCannotConnect(t *testing.T) {
 			)
 		}
 	})
-}
-
-// answerVersion2 reads redit's hello and answers as a helper of protocol
-// version 2 would: with a version error.
-func answerVersion2(c net.Conn) {
-	var size [4]byte
-	if _, err := io.ReadFull(c, size[:]); err != nil {
-		return
-	}
-	if _, err := io.CopyN(io.Discard, c, int64(binary.BigEndian.Uint32(size[:]))); err != nil {
-		return
-	}
-	const body = `{"type":"error","code":"version","version":2}`
-	_, _ = c.Write(binary.BigEndian.AppendUint32(nil, uint32(len(body))))
-	_, _ = c.Write([]byte(body))
 }
 
 // SIGHUP, SIGTERM and SIGINT sent to the process arrive on the stop channel

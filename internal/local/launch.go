@@ -67,6 +67,21 @@ func (e *LaunchError) Problem(settingsFile string) string {
 	return output.EditorNotStarted(e.Editor.Display, e.Program, settingsFile, cause)
 }
 
+// Locate finds the editor's program as Windows would find it, and checks
+// that it starts directly, without starting it; a LaunchError says why not.
+func (r EditorRule) Locate() (string, error) {
+	program, err := exec.LookPath(r.Program)
+	if err != nil {
+		notFound := errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) ||
+			errors.Is(err, exec.ErrDot)
+		return "", &LaunchError{Editor: r, Program: r.Program, NotFound: notFound, Err: err}
+	}
+	if !startsDirectly(program) {
+		return "", &LaunchError{Editor: r, Program: program, Err: errNotProgram}
+	}
+	return program, nil
+}
+
 // Start starts the editor on the files: its exact program and arguments, then
 // each file's real path, never "open with the default app", which on Windows
 // shows a "Pick an app" dialog for .conf and files without an extension. With
@@ -79,14 +94,9 @@ func (e *LaunchError) Problem(settingsFile string) string {
 // be. When a later start fails, wait still collects the ones that started,
 // and is nil only when none did.
 func (r EditorRule) Start(files []string, perFile bool) (wait func() error, err error) {
-	program, err := exec.LookPath(r.Program)
+	program, err := r.Locate()
 	if err != nil {
-		notFound := errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) ||
-			errors.Is(err, exec.ErrDot)
-		return nil, &LaunchError{Editor: r, Program: r.Program, NotFound: notFound, Err: err}
-	}
-	if !startsDirectly(program) {
-		return nil, &LaunchError{Editor: r, Program: program, Err: errNotProgram}
+		return nil, err
 	}
 	groups := [][]string{files}
 	if perFile || r.oneFile {
