@@ -4,7 +4,7 @@ title: Everyday editor
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:54:53Z'
-updated_date: '2026-12-19T23:38:21Z'
+updated_date: '2026-12-20T18:45:58Z'
 labels:
   - remote
 milestone: m-2
@@ -33,4 +33,6 @@ redit as the server's EDITOR for git, crontab, systemctl edit and visudo; severa
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-19: the terminal-editor fallback is done in RD-9, brought forward by the owner. For root-run programs through SUDO_UID: Connect reports a key problem before ErrNoHelper, so when redit runs as root and reads the SUDO_UID user's key, a key it cannot use as root (KeyNotYours) would stop sudo visudo instead of falling back. Decide how that case falls back when building it (from the RD-9 review).
+
+2026-12-20: broken into RD-3.1 to RD-3.8. The line-ending repair messages were built in M1 (output.Saved names each repair), so no subtask is needed for them.
 <!-- SECTION:NOTES:END -->

@@ -5,10 +5,14 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -32,18 +36,25 @@ type aHelper struct {
 
 func startHelper(t *testing.T, command ...string) aHelper {
 	t.Helper()
+	return startHelperWith(t, Settings{EditorCommand: command})
+}
+
+// startHelperWith starts a helper with the settings, whose editor is the test
+// binary when they name none.
+func startHelperWith(t *testing.T, settings Settings) aHelper {
+	t.Helper()
 	h := aHelper{
 		out: make(lines, 10), errs: make(lines, 10), argsFile: filepath.Join(t.TempDir(), "args"),
 		exited: make(chan error, 10),
 	}
 	t.Setenv(fakeEditorOut, h.argsFile)
-	if len(command) == 0 {
-		command = []string{os.Args[0]}
+	if len(settings.EditorCommand) == 0 {
+		settings.EditorCommand = []string{os.Args[0]}
 	}
 	key := make([]byte, proto.KeySize)
 	_, _ = rand.Read(key)
 	h.Helper = &Helper{
-		Settings: Settings{EditorCommand: command}, SettingsFile: "s.toml", Sessions: t.TempDir(),
+		Settings: settings, SettingsFile: "s.toml", Sessions: t.TempDir(),
 		Key: key, Out: h.out, Errors: h.errs, editorExited: func(err error) { h.exited <- err },
 	}
 	ln, err := Listen(t.Context(), 0)
@@ -107,17 +118,10 @@ func (h aHelper) open(t *testing.T) (*proto.Conn, net.Conn, string) {
 	if len(copies) != 1 {
 		t.Fatalf("copies %q", copies)
 	}
-	select {
-	case exitErr := <-h.exited:
-		if exitErr != nil {
-			t.Fatalf("the fake editor failed: %v", exitErr)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the fake editor did not run")
-	}
-	args, err := os.ReadFile(h.argsFile)
-	if err != nil || string(args) != copies[0] {
-		t.Fatalf("the editor was started with %q, want the copy %s", args, copies[0])
+	h.waitForEditor(t)
+	if starts := readStarts(t, h.argsFile); len(starts) != 1 ||
+		!slices.Equal(starts[0], []string{copies[0]}) {
+		t.Fatalf("the editor was started with %q, want the copy %s", starts, copies[0])
 	}
 	return conn, raw, copies[0]
 }
@@ -187,6 +191,113 @@ func TestHelperSession(t *testing.T) {
 				t.Errorf("the copy is there: %v, want %v", err == nil, tt.kept)
 			}
 		})
+	}
+}
+
+// waitForEditor waits until the session's editors have ended, which the
+// helper hears once for all of a session's starts, and fails the test if they
+// failed.
+func (h aHelper) waitForEditor(t *testing.T) {
+	t.Helper()
+	select {
+	case exitErr := <-h.exited:
+		if exitErr != nil {
+			t.Fatalf("the fake editor failed: %v", exitErr)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the fake editor did not run")
+	}
+}
+
+// openSeveral opens the files, with the content "a\n" except the last, which
+// the fake editor edits, and gives the copies in the order sent.
+func (h aHelper) openSeveral(t *testing.T, paths ...string) (*proto.Conn, []string) {
+	t.Helper()
+	conn, _, err := h.connect(t, h.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := proto.Message{Type: proto.TypeOpen, Host: "web1"}
+	for i, p := range paths {
+		content := "a\n"
+		if i == len(paths)-1 {
+			content = editMe
+		}
+		open.Files = append(open.Files, proto.File{Path: p, Content: []byte(content)})
+	}
+	if opened := exchange(t, conn, open); opened.Type != proto.TypeOpened {
+		t.Fatalf("opened %+v", opened)
+	}
+	h.waitForEditor(t)
+	copies := make([]string, len(paths))
+	for i, p := range paths {
+		found, _ := filepath.Glob(filepath.Join(h.Sessions, "*", strconv.Itoa(i+1), path.Base(p)))
+		if len(found) != 1 {
+			t.Fatalf("copies of %s: %q", p, found)
+		}
+		copies[i] = found[0]
+	}
+	return conn, copies
+}
+
+// Several files open in one editor, or in one editor each with a window per
+// file, and come back together, named as redit names them.
+func TestHelperSeveralFiles(t *testing.T) {
+	for _, perFile := range []bool{false, true} {
+		t.Run(fmt.Sprintf("window per file %v", perFile), func(t *testing.T) {
+			h := startHelperWith(t, Settings{WindowPerFile: perFile})
+			conn, copies := h.openSeveral(t, "/etc/a.d/x.conf", "/etc/b.d/x.conf")
+			want := [][]string{copies}
+			if perFile {
+				want = [][]string{{copies[0]}, {copies[1]}}
+			}
+			if starts := readStarts(t, h.argsFile); !slices.EqualFunc(starts, want, slices.Equal) {
+				t.Errorf("the editor was started with %q, want %q", starts, want)
+			}
+			names := []string{"/etc/a.d/x.conf", "/etc/b.d/x.conf"}
+			if line := h.out.next(
+				t,
+			); line != output.HelperOpened(
+				names,
+				"web1",
+				programName(os.Args[0]),
+			) {
+				t.Errorf("said %q", line)
+			}
+			content := exchange(t, conn, proto.Message{Type: proto.TypeFetch})
+			if len(content.Files) != 2 || string(content.Files[0].Content) != "a\n" ||
+				string(content.Files[1].Content) != edited || content.Files[1].Path != names[1] {
+				t.Errorf("content %+v", content)
+			}
+		})
+	}
+}
+
+// Edited copies that are each small enough, but together larger than one
+// message holds, are not sent: the helper says so, and redit asks again.
+func TestHelperTooMuchTogether(t *testing.T) {
+	h := startHelper(t)
+	var paths []string
+	for i := range proto.MaxTotalSize/proto.MaxFileSize + 1 {
+		paths = append(paths, "/etc/"+strconv.Itoa(i))
+	}
+	conn, copies := h.openSeveral(t, paths...)
+	h.out.next(t) // Opened
+	large := bytes.Repeat([]byte("a"), proto.MaxTotalSize/len(copies)+1)
+	for _, c := range copies {
+		if err := os.WriteFile(c, large, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := conn.Send(proto.Message{Type: proto.TypeFetch}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Receive(); !proto.Reported(err, proto.CodeNotRead) {
+		t.Errorf("reply %v, want not-read", err)
+	}
+	names := core.DisplayNames(paths)
+	if line := h.errs.next(t); line != output.HelperTooMuch(names) {
+		t.Errorf("said %q, want %q", line, output.HelperTooMuch(names))
 	}
 }
 

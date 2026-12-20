@@ -16,21 +16,24 @@ const defaultEditor = "notepad"
 // rules are the built-in editors on Windows, with the paths their installers
 // use (docs/research/local-editors.md). Where Store Notepad is installed, the
 // System32 path opens it instead of classic Notepad; only that path is taken,
-// never another program listed as notepad.exe. Notepad++ gets its own
-// window, with no session or tab bar; its 64-bit and 32-bit installers and a
-// per-user install each have their own folder.
+// never another program listed as notepad.exe. Classic Notepad takes the
+// rest of its command line as one file name, so it opens one file per start.
+// Notepad++ gets its own window, without the last session, with a tab for
+// each file; its 64-bit and 32-bit installers and a per-user install each
+// have their own folder.
 func rules() []EditorRule {
 	return []EditorRule{
 		{
 			Name:    "notepad",
 			Display: "Notepad",
+			oneFile: true,
 			places: []string{
 				filepath.Join(envOr("SystemRoot", `C:\Windows`), "System32", "notepad.exe"),
 			},
 		},
 		{
 			Name: "notepad++", Display: "Notepad++", exe: "notepad++.exe",
-			Args:   []string{"-multiInst", "-nosession", "-notabbar"},
+			Args:   []string{"-multiInst", "-nosession"},
 			places: nppPlaces(),
 		},
 	}

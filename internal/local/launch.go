@@ -69,12 +69,16 @@ func (e *LaunchError) Problem(settingsFile string) string {
 
 // Start starts the editor on the files: its exact program and arguments, then
 // each file's real path, never "open with the default app", which on Windows
-// shows a "Pick an app" dialog for .conf and files without an extension. The
-// program is found first, as Windows would find it, so the check that it
-// starts directly sees what really runs. Start does not wait for the window;
-// it returns wait, which collects the editor when it ends and must be called
-// once, in the background if need be.
-func (r EditorRule) Start(files []string) (wait func() error, err error) {
+// shows a "Pick an app" dialog for .conf and files without an extension. With
+// perFile, or for an editor that takes one file, such as classic Notepad, it
+// starts the editor once for each file, so each gets a window of its own;
+// otherwise once with every file. The program is found first, as Windows
+// would find it, so the check that it starts directly sees what really runs.
+// Start does not wait for the windows; it returns wait, which collects the
+// editors when they end and must be called once, in the background if need
+// be. When a later start fails, wait still collects the ones that started,
+// and is nil only when none did.
+func (r EditorRule) Start(files []string, perFile bool) (wait func() error, err error) {
 	program, err := exec.LookPath(r.Program)
 	if err != nil {
 		notFound := errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) ||
@@ -84,13 +88,34 @@ func (r EditorRule) Start(files []string) (wait func() error, err error) {
 	if !startsDirectly(program) {
 		return nil, &LaunchError{Editor: r, Program: program, Err: errNotProgram}
 	}
-	// No context: stopping the helper must never kill the editor, which may
-	// hold the user's unsaved text.
-	//nolint:gosec,noctx // G204: it runs the editor the user configured.
-	cmd := exec.Command(startPath(program), slices.Concat(r.Args, files)...)
-	cmd.SysProcAttr = detached()
-	if err := cmd.Start(); err != nil {
-		return nil, &LaunchError{Editor: r, Program: program, Err: err}
+	groups := [][]string{files}
+	if perFile || r.oneFile {
+		groups = nil
+		for _, file := range files {
+			groups = append(groups, []string{file})
+		}
 	}
-	return cmd.Wait, nil
+	var started []*exec.Cmd
+	for _, group := range groups {
+		// No context: stopping the helper must never kill the editor, which
+		// may hold the user's unsaved text.
+		//nolint:gosec,noctx // G204: it runs the editor the user configured.
+		cmd := exec.Command(startPath(program), slices.Concat(r.Args, group)...)
+		cmd.SysProcAttr = detached()
+		if err = cmd.Start(); err != nil {
+			err = &LaunchError{Editor: r, Program: program, Err: err}
+			break
+		}
+		started = append(started, cmd)
+	}
+	if len(started) == 0 {
+		return nil, err
+	}
+	return func() error {
+		var errs []error
+		for _, cmd := range started {
+			errs = append(errs, cmd.Wait())
+		}
+		return errors.Join(errs...)
+	}, err
 }

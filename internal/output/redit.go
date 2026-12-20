@@ -17,7 +17,7 @@ import (
 
 // Opened says the files are open and how to finish.
 func Opened(names []string, editor string) string {
-	return "Opened " + list(names) + " in " + editor + ". Press Enter to apply, or C to cancel."
+	return "Opened " + List(names) + " in " + editor + ". Press Enter to apply, or C to cancel."
 }
 
 // NothingChanged asks whether the user saved, because an editor can still hold
@@ -27,7 +27,7 @@ func NothingChanged(names []string) string {
 	if len(names) > 1 {
 		leave = "leave them as they are"
 	}
-	return "Unchanged: " + list(names) + ". If you have not saved yet, save in your editor " +
+	return "Unchanged: " + List(names) + ". If you have not saved yet, save in your editor " +
 		"and press Enter again; press C to " + leave + "."
 }
 
@@ -48,7 +48,19 @@ func Saved(name string, repairs core.Repairs) string {
 
 // Unchanged says a session ended with nothing to write.
 func Unchanged(names []string) string {
-	return "Unchanged: " + list(names) + ". Nothing was written."
+	return "Unchanged: " + List(names) + ". Nothing was written."
+}
+
+// NoneWritten names the files left untouched because another could not be
+// written: redit writes all of a session's files or none (owner, 2026-12-20).
+func NoneWritten(names []string) string {
+	return "Unchanged: " + List(names) + ". redit writes all the files or none."
+}
+
+// AlsoUnchanged names the files that did not change in a session that wrote
+// others.
+func AlsoUnchanged(names []string) string {
+	return "Unchanged: " + List(names) + "."
 }
 
 // Cancelled says a session ended without writing, by the user's choice or a
@@ -58,7 +70,7 @@ func Cancelled(names []string) string {
 	if len(names) > 1 {
 		verb = "are"
 	}
-	return "Cancelled: " + list(names) + " " + verb + " untouched."
+	return "Cancelled: " + List(names) + " " + verb + " untouched."
 }
 
 // The problems redit meets, each with what to do next. A problem that comes
@@ -67,6 +79,17 @@ func Cancelled(names []string) string {
 
 // CopyStays says where the user's edits are once a session failed.
 const CopyStays = "Your edited copy stays on your computer."
+
+// CopiesStay is CopyStays for a session of several files.
+const CopiesStay = "Your edited copies stay on your computer."
+
+// CopiesStayFor is CopyStays or CopiesStay, for the files named.
+func CopiesStayFor(names []string) string {
+	if len(names) > 1 {
+		return CopiesStay
+	}
+	return CopyStays
+}
 
 // problem builds a line: what happened, any extra sentences, then the next step.
 func problem(what, next string, extra ...string) string {
@@ -161,6 +184,19 @@ func WriteUndone(file string, err error) string {
 	)
 }
 
+// NotPutBack says a file written before another failed could not be given its
+// original back, so it may be incomplete, since putting it back truncates it
+// first, and how to put the original back.
+func NotPutBack(file, kept string, err error) string {
+	why := reason(err)
+	return problem(
+		"redit could not put the original of "+file+" back ("+why+"), so it may be incomplete, "+
+			"while the other files are unchanged",
+		"The original is kept; put it back with: cp "+shellQuote(kept)+" "+shellQuote(file),
+		CopyStays,
+	)
+}
+
 // CopyFailed says redit could not keep a copy of the original, so it left the
 // file as it was.
 func CopyFailed(file, folder string, err error) string {
@@ -174,9 +210,18 @@ func CopyFailed(file, folder string, err error) string {
 	)
 }
 
-// OneFileOnly says redit edits one file per run, until several are supported.
-func OneFileOnly() string {
-	return problem("redit edits one file at a time for now", "Run it once for each file.")
+// NamedTwice says a file was named twice on the command line, perhaps through
+// a link, which redit cannot write twice from two edited copies.
+func NamedTwice(file string) string {
+	return problem(file+" is named more than once", "Name each file once.")
+}
+
+// TooMuch says the files together are more than one session carries.
+func TooMuch() string {
+	return problem(
+		"the files together are larger than "+proto.SizeText(proto.MaxTotalSize),
+		"Edit fewer files at a time.",
+	)
 }
 
 // KeyMissing says this server has no key for the computer a socket leads to.
@@ -202,28 +247,29 @@ func KeyUnusable(file string, err error) string {
 	return problem("the key "+file+" cannot be used ("+reason(err)+")", setupAgain)
 }
 
-// OpenTimedOut says redit-local did not open the file in time; no editor
+// OpenTimedOut says redit-local did not open the files in time; no editor
 // opened, so there is no edited copy.
-func OpenTimedOut(name string) string {
-	return problem("redit-local did not open "+name+" in time", lookAtHelper)
+func OpenTimedOut(names []string) string {
+	return problem("redit-local did not open "+List(names)+" in time", lookAtHelper)
 }
 
-// HelperStopped says redit-local stopped answering after the file was opened.
-func HelperStopped(name string) string {
+// HelperStopped says redit-local stopped answering after the files were
+// opened.
+func HelperStopped(names []string) string {
 	return problem(
-		"redit-local stopped answering, so nothing was written to "+name,
+		"redit-local stopped answering, so nothing was written to "+List(names),
 		lookAtHelper,
-		CopyStays,
+		CopiesStayFor(names),
 	)
 }
 
-// ConnectionClosed says redit-local closed the connection after the file was
-// opened.
-func ConnectionClosed(name string) string {
+// ConnectionClosed says redit-local closed the connection after the files
+// were opened.
+func ConnectionClosed(names []string) string {
 	return problem(
-		"redit-local closed the connection, so nothing was written to "+name,
+		"redit-local closed the connection, so nothing was written to "+List(names),
 		lookAtHelper,
-		CopyStays,
+		CopiesStayFor(names),
 	)
 }
 
@@ -240,7 +286,7 @@ func Fallback(names []string, editor string) string {
 	if len(names) > 1 {
 		verb = " open in "
 	}
-	return "Fallback: " + list(names) + verb + editor + " on this server, because " + noAnswer + "."
+	return "Fallback: " + List(names) + verb + editor + " on this server, because " + noAnswer + "."
 }
 
 // FallbackMissing says the fallback editor REDIT_FALLBACK names is not there.
@@ -283,17 +329,21 @@ func FallbackNotStarted(program string, err error) string {
 	)
 }
 
-// NotOpened says the helper could not open the file in the editor; it says
+// NotOpened says the helper could not open the files in the editor; it says
 // why on its own side.
-func NotOpened(name string) string {
-	return problem("redit-local could not open "+name+" in your editor", lookAtHelper)
+func NotOpened(names []string) string {
+	return problem("redit-local could not open "+List(names)+" in your editor", lookAtHelper)
 }
 
-// CopyNotRead says the helper could not read the edited copy, and how to go
-// on: it says why on its own side.
-func CopyNotRead(name string) string {
+// CopyNotRead says the helper could not read an edited copy, and how to go
+// on: it says which, and why, on its own side.
+func CopyNotRead(names []string) string {
+	copies := "your edited copy of " + List(names)
+	if len(names) > 1 {
+		copies = "one of your edited copies"
+	}
 	return problem(
-		"redit-local could not read your edited copy of "+name,
+		"redit-local could not read "+copies,
 		lookWhy+", then press Enter to apply again, or C to cancel.",
 	)
 }
@@ -407,8 +457,8 @@ func reason(err error) string {
 	return err.Error()
 }
 
-// list names files the way they are read aloud: "a", "a and b", "a, b and c".
-func list(names []string) string {
+// List names files the way they are read aloud: "a", "a and b", "a, b and c".
+func List(names []string) string {
 	if len(names) < 2 {
 		return strings.Join(names, "")
 	}

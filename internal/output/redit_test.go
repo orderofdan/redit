@@ -27,14 +27,20 @@ func TestRedit(t *testing.T) {
 		},
 		{
 			"not opened",
-			NotOpened("nginx.conf"),
+			NotOpened(one),
 			"Problem: redit-local could not open nginx.conf in your editor. Look at redit-local on your computer " +
 				"for why, then run redit again.",
 		},
 		{
 			"copy not read",
-			CopyNotRead("nginx.conf"),
+			CopyNotRead(one),
 			"Problem: redit-local could not read your edited copy of nginx.conf. Look at redit-local on your " +
+				"computer for why, then press Enter to apply again, or C to cancel.",
+		},
+		{
+			"copies not read",
+			CopyNotRead(two),
+			"Problem: redit-local could not read one of your edited copies. Look at redit-local on your " +
 				"computer for why, then press Enter to apply again, or C to cancel.",
 		},
 		{
@@ -132,9 +138,27 @@ func TestRedit(t *testing.T) {
 				"not change /etc/hosts. Your edited copy stays on your computer. Make room there, or fix that folder, then run redit again.",
 		},
 		{
-			"one file only",
-			OneFileOnly(),
-			"Problem: redit edits one file at a time for now. Run it once for each file.",
+			"none written",
+			NoneWritten(two),
+			"Unchanged: a.conf and b.conf. redit writes all the files or none.",
+		},
+		{"also unchanged", AlsoUnchanged(one), "Unchanged: nginx.conf."},
+		{
+			"not put back",
+			NotPutBack("/etc/a.conf", "/home/u/.redit/copies/a.conf.123", diskFull),
+			"Problem: redit could not put the original of /etc/a.conf back (no space left on device), so it may be " +
+				"incomplete, while the other files are unchanged. Your edited copy stays on your computer. The original is kept; " +
+				"put it back with: cp /home/u/.redit/copies/a.conf.123 /etc/a.conf",
+		},
+		{
+			"named twice",
+			NamedTwice("/etc/hosts"),
+			"Problem: /etc/hosts is named more than once. Name each file once.",
+		},
+		{
+			"too much",
+			TooMuch(),
+			"Problem: the files together are larger than 40 MiB. Edit fewer files at a time.",
 		},
 		{
 			"key missing",
@@ -156,13 +180,13 @@ func TestRedit(t *testing.T) {
 		},
 		{
 			"helper stopped",
-			HelperStopped("hosts"),
-			"Problem: redit-local stopped answering, so nothing was written to hosts. Your edited copy stays on your computer. " +
+			HelperStopped(two),
+			"Problem: redit-local stopped answering, so nothing was written to a.conf and b.conf. Your edited copies stay on your computer. " +
 				"Look at redit-local on your computer for why, then run redit again.",
 		},
 		{
 			"connection closed",
-			ConnectionClosed("hosts"),
+			ConnectionClosed([]string{"hosts"}),
 			"Problem: redit-local closed the connection, so nothing was written to hosts. Your edited copy stays on your computer. " +
 				"Look at redit-local on your computer for why, then run redit again.",
 		},

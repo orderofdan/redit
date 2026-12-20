@@ -23,11 +23,12 @@ func SettingsNotTOML(file string, line int) string {
 		"Fix that line; the settings are described at "+settingsDoc)
 }
 
-// SettingsUnknownKeys names keys the settings file has that are not settings.
-func SettingsUnknownKeys(file string, keys []string) string {
+// SettingsUnknownKeys names keys the settings file has that are not settings,
+// and the ones it may have.
+func SettingsUnknownKeys(file string, keys, known []string) string {
 	return problem(
-		"the settings file "+file+" has keys redit-local does not know: "+list(keys),
-		"Remove them or fix their spelling; the keys are port, editor and editor_command, in lower case.",
+		"the settings file "+file+" has keys redit-local does not know: "+List(keys),
+		"Remove them or fix their spelling; the keys are "+List(known)+", in lower case.",
 	)
 }
 
@@ -38,6 +39,7 @@ func SettingsWrongType(file, key, found string) string {
 		"port":           "a whole number from 1 to 65535",
 		"editor":         "the name of an editor rule, in quotes",
 		"editor_command": "a list of text: the program, then its arguments",
+		"several_files":  `"tabs" or "windows", in quotes`,
 	}[key]
 	return problem("the settings file "+file+" sets "+key+" to "+found, "It must be "+want+".")
 }
@@ -46,6 +48,14 @@ func SettingsWrongType(file, key, found string) string {
 func SettingsBadPort(file, value string) string {
 	return problem("the settings file "+file+" sets port to "+value+", which is not a port",
 		"Use a whole number from 1 to 65535; the default is 23348.")
+}
+
+// SettingsBadSeveralFiles says several_files is not one of its two values.
+func SettingsBadSeveralFiles(file, value string) string {
+	return problem(
+		"the settings file "+file+" sets several_files to "+strconv.Quote(value),
+		`Use "tabs", to open several files in one editor, or "windows", to open each in a window of its own.`,
+	)
 }
 
 // SettingsBothEditors says both editor keys are set.
@@ -60,7 +70,7 @@ func SettingsBothEditors(file string) string {
 func SettingsUnknownRule(file, value string, rules []string) string {
 	next := "There are no editor rules on this computer yet; set editor_command to your editor's command instead."
 	if len(rules) > 0 {
-		next = "The rules are " + list(
+		next = "The rules are " + List(
 			rules,
 		) + "; run redit-local editor to choose an installed one, or set " +
 			"editor_command for another editor."

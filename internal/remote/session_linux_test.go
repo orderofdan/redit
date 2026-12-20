@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -26,13 +27,14 @@ import (
 )
 
 // fakeHelper plays redit-local: it answers the handshake with its key, opens
-// the file in an editor named Fake, returns contents in turn on each fetch
-// (the last again), and reports how the session ended.
+// the files in an editor named Fake, returns replies in turn on each fetch
+// (the last again), each with one content per file, and reports how the
+// session ended.
 type fakeHelper struct {
-	key      []byte
-	contents []string
-	opened   chan proto.Message
-	outcome  chan proto.Outcome
+	key     []byte
+	replies [][]string
+	opened  chan proto.Message
+	outcome chan proto.Outcome
 	// fetched, when set, hears of each fetch, and each reply waits for a
 	// value on release; closeOnFetch closes the connection instead of
 	// replying; refuseOpen answers the open with an error; notReadOnce
@@ -44,11 +46,16 @@ type fakeHelper struct {
 	notReadOnce  bool
 }
 
+// newFakeHelper makes a helper for one file, whose fetches return contents
+// in turn.
 func newFakeHelper(key []byte, contents ...string) *fakeHelper {
-	return &fakeHelper{
-		key: key, contents: contents,
-		opened: make(chan proto.Message, 1), outcome: make(chan proto.Outcome, 1),
+	h := &fakeHelper{
+		key: key, opened: make(chan proto.Message, 1), outcome: make(chan proto.Outcome, 1),
 	}
+	for _, content := range contents {
+		h.replies = append(h.replies, []string{content})
+	}
+	return h
 }
 
 // listenOnce listens on dir/redit-NAME.sock and serves one connection.
@@ -108,14 +115,12 @@ func (h *fakeHelper) serve(raw net.Conn) {
 				h.fetched <- struct{}{}
 				<-h.release
 			}
-			content := h.contents[min(fetches, len(h.contents)-1)]
+			var files []proto.File
+			for _, content := range h.replies[min(fetches, len(h.replies)-1)] {
+				files = append(files, proto.File{Path: "x", Content: []byte(content)})
+			}
 			fetches++
-			_ = conn.Send(
-				proto.Message{
-					Type:  proto.TypeContent,
-					Files: []proto.File{{Path: "x", Content: []byte(content)}},
-				},
-			)
+			_ = conn.Send(proto.Message{Type: proto.TypeContent, Files: files})
 		case proto.TypeDone:
 			h.outcome <- m.Outcome
 			return
@@ -354,7 +359,7 @@ func TestEditCopyNotRead(t *testing.T) {
 	e := newEditTest(t, h)
 	e.start(e.file)
 	e.answer(t, "\r")
-	e.waitForProblem(t, output.CopyNotRead("hosts"))
+	e.waitForProblem(t, output.CopyNotRead([]string{"hosts"}))
 	e.answer(t, "\r")
 	if status := e.finish(t); status != 0 || readTestFile(t, e.file) != "new\n" {
 		t.Errorf("status %d, file %q", status, readTestFile(t, e.file))
@@ -378,8 +383,10 @@ func TestEditStopped(t *testing.T) {
 }
 
 // With a helper, redit's own limits refuse what it cannot edit, after the
-// handshake and before anything is sent: several files, and a file that is
-// missing, a folder, not text, or not writable, with the sudoedit hint.
+// handshake and before anything is sent: a file that is missing, a folder,
+// not text, or not writable, with the sudoedit hint, even when it comes after
+// a good one; a file named twice, also through a link; and files together too
+// large for one message.
 func TestEditRefusesFiles(t *testing.T) {
 	t.Parallel()
 	folder := t.TempDir()
@@ -389,13 +396,21 @@ func TestEditRefusesFiles(t *testing.T) {
 	if err := os.Chmod(readOnly, 0o400); err != nil {
 		t.Fatal(err)
 	}
+	good := writeTestFile(t, "old\n")
+	link := filepath.Join(folder, "link")
+	if err := os.Symlink(good, link); err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name string
 		args []string
 		want string
 	}{
 		{"not writable", []string{readOnly}, output.NoPermission(readOnly)},
-		{"two files", []string{"a", "b"}, output.OneFileOnly()},
+		{"missing after a good file", []string{good, missing}, output.Missing(missing)},
+		{"named twice", []string{good, good}, output.NamedTwice(good)},
+		{"named through a link", []string{good, link}, output.NamedTwice(link)},
+		{"too large together", largeFiles(t), output.TooMuch()},
 		{"missing", []string{missing}, output.Missing(missing)},
 		{"a folder", []string{folder}, output.Folder(folder)},
 		{
@@ -690,7 +705,7 @@ func TestEditSignalDuringFetch(t *testing.T) {
 	for _, second := range []bool{false, true} {
 		h := newFakeHelper(make([]byte, proto.KeySize), "old\n", "new\n")
 		if !second {
-			h.contents = []string{"new\n"}
+			h.replies = [][]string{{"new\n"}}
 		}
 		h.fetched, h.release = make(chan struct{}, 1), make(chan struct{}, 1)
 		e := newEditTest(t, h)
@@ -749,7 +764,7 @@ func TestEditOpenRefused(t *testing.T) {
 	h.refuseOpen = true
 	e := newEditTest(t, h)
 	e.start(e.file)
-	want := output.NotOpened("hosts")
+	want := output.NotOpened([]string{"hosts"})
 	if status := e.finish(t); status != 1 || e.errs.String() != want+"\n" {
 		t.Errorf("status %d, problems %q; want %q", status, e.errs.String(), want)
 	}
@@ -842,7 +857,7 @@ func TestEditHelperCloses(t *testing.T) {
 	if status := e.finish(
 		t,
 	); status != 1 ||
-		e.errs.String() != output.ConnectionClosed("hosts")+"\n" {
+		e.errs.String() != output.ConnectionClosed([]string{"hosts"})+"\n" {
 		t.Errorf("status %d, problems %q", status, e.errs.String())
 	}
 	if readTestFile(t, e.file) != "old\n" {
@@ -873,4 +888,128 @@ func TestEditNoPermission(t *testing.T) {
 	if o := outcomeOf(t, h); o != proto.OutcomeFailed {
 		t.Errorf("outcome %q", o)
 	}
+}
+
+// largeFiles makes six files whose content together is one byte more than a
+// message holds, each one within the limit for a file.
+func largeFiles(t *testing.T) []string {
+	t.Helper()
+	dir := t.TempDir()
+	full := []byte(strings.Repeat("a", proto.MaxFileSize))
+	var files []string
+	for i := range proto.MaxTotalSize/proto.MaxFileSize + 1 {
+		content := full
+		if i == proto.MaxTotalSize/proto.MaxFileSize {
+			content = []byte("a")
+		}
+		file := filepath.Join(dir, "large"+strconv.Itoa(i))
+		if err := os.WriteFile(file, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, file)
+	}
+	return files
+}
+
+// severalFiles makes the files a.conf, b.conf and c.conf, holding "a\n", "b\n"
+// and "c\n", in a new folder.
+func severalFiles(t *testing.T) []string {
+	t.Helper()
+	dir := t.TempDir()
+	var files []string
+	for _, name := range []string{"a", "b", "c"} {
+		file := filepath.Join(dir, name+".conf")
+		if err := os.WriteFile(file, []byte(name+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, file)
+	}
+	return files
+}
+
+// Several files go to the helper in one message, with one question; Enter
+// writes each file that changed, says so for each, and names the rest.
+func TestEditSeveralFiles(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize))
+	h.replies = [][]string{{"a\n", "b\n", "c\n"}, {"A\r\n", "b\n", "C\n"}}
+	e := newEditTest(t, h)
+	files := severalFiles(t)
+	names := []string{"a.conf", "b.conf", "c.conf"}
+	e.start(append([]string{"+3"}, files...)...)
+	e.waitForScreen(t, output.Opened(names, "Fake"))
+	e.answer(t, "\r")
+	e.waitForScreen(t, output.NothingChanged(names))
+	e.answer(t, "\r")
+	if status := e.finish(t); status != 0 {
+		t.Fatalf("status %d, problems %q", status, e.errs.String())
+	}
+	e.waitForScreen(t, output.Saved("a.conf", core.Repairs{LineEndings: true}))
+	e.waitForScreen(t, output.Saved("c.conf", core.Repairs{}))
+	e.waitForScreen(t, output.AlsoUnchanged([]string{"b.conf"}))
+	for i, want := range []string{"A\n", "b\n", "C\n"} {
+		if got := readTestFile(t, files[i]); got != want {
+			t.Errorf("%s holds %q, want %q", names[i], got, want)
+		}
+	}
+	if o := outcomeOf(t, h); o != proto.OutcomeSaved {
+		t.Errorf("outcome %q", o)
+	}
+	opened := <-h.opened
+	if opened.Line != 3 || len(opened.Files) != 3 || opened.Files[1].Path != files[1] ||
+		string(opened.Files[2].Content) != "c\n" {
+		t.Errorf("the helper got %+v", opened)
+	}
+}
+
+// A file that cannot be written stops the whole write: every file stays as
+// it was, the line for that file comes first, then the names of the rest, the
+// status is 1, and the helper keeps the copies.
+func TestEditSeveralFilesOneFails(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root can write a read-only file")
+	}
+	h := newFakeHelper(make([]byte, proto.KeySize))
+	h.replies = [][]string{{"A\n", "B\n", "C\n"}}
+	e := newEditTest(t, h)
+	files := severalFiles(t)
+	e.start(files...)
+	e.waitForScreen(t, output.Opened([]string{"a.conf", "b.conf", "c.conf"}, "Fake"))
+	if err := os.Chmod(files[1], 0o400); err != nil {
+		t.Fatal(err)
+	}
+	e.answer(t, "\r")
+	if status := e.finish(t); status != 1 {
+		t.Errorf("status %d, want 1", status)
+	}
+	if want := output.NoPermission(files[1], output.CopyStays) + "\n"; e.errs.String() != want {
+		t.Errorf("problems %q, want %q", e.errs.String(), want)
+	}
+	e.waitForScreen(t, output.NoneWritten([]string{"a.conf", "c.conf"}))
+	for i, want := range []string{"a\n", "b\n", "c\n"} {
+		if got := readTestFile(t, files[i]); got != want {
+			t.Errorf("file %d holds %q, want %q", i, got, want)
+		}
+	}
+	if o := outcomeOf(t, h); o != proto.OutcomeFailed {
+		t.Errorf("outcome %q", o)
+	}
+}
+
+// Files with the same base name are named by their paths, so no two sound
+// alike, and a cancel names every file.
+func TestEditSeveralFilesSameName(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize), "x")
+	e := newEditTest(t, h)
+	other := writeTestFile(t, "old\n")
+	e.start(e.file, other)
+	names := []string{e.file, other}
+	e.waitForScreen(t, output.Opened(names, "Fake"))
+	e.answer(t, "c")
+	if status := e.finish(t); status != 1 {
+		t.Errorf("status %d, want 1", status)
+	}
+	e.waitForScreen(t, output.Cancelled(names))
 }

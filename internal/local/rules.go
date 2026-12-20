@@ -13,7 +13,8 @@ import (
 // comes with wait mode in M3. A rule finds its program where it is
 // installed: exe is the program's file name, which the system's list of
 // installed programs may hold, "" for a program that is only ever at its
-// places, and places are the usual paths, tried after.
+// places, and places are the usual paths, tried after. A rule with oneFile
+// set is an editor that opens one file per start, such as classic Notepad.
 type EditorRule struct {
 	Name    string
 	Display string
@@ -21,6 +22,7 @@ type EditorRule struct {
 	Args    []string
 	exe     string
 	places  []string
+	oneFile bool
 }
 
 // Rule gives the built-in rule of that name, with its program found where it
@@ -99,11 +101,13 @@ func (e *SettingsError) Problem() string {
 	case SettingsNotTOML:
 		return output.SettingsNotTOML(e.File, e.Line)
 	case SettingsUnknownKeys:
-		return output.SettingsUnknownKeys(e.File, e.Keys)
+		return output.SettingsUnknownKeys(e.File, e.Keys, settingsKeys)
 	case SettingsWrongType:
 		return output.SettingsWrongType(e.File, e.Key, e.Found)
 	case SettingsBadPort:
 		return output.SettingsBadPort(e.File, e.Value)
+	case SettingsBadSeveralFiles:
+		return output.SettingsBadSeveralFiles(e.File, e.Value)
 	case SettingsBothEditors:
 		return output.SettingsBothEditors(e.File)
 	case SettingsUnknownRule:

@@ -3,7 +3,13 @@ package remote
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io/fs"
+	"slices"
 	"testing"
+
+	"github.com/orderofdan/redit/internal/output"
+	"github.com/orderofdan/redit/internal/proto"
 )
 
 // A command line without a file is refused before redit connects, with
@@ -15,5 +21,75 @@ func TestEditRefusesNoFile(t *testing.T) {
 	want := "Problem: no file was named. Run redit with the file to edit, for example: redit /etc/hosts\n"
 	if status := ed.Edit(context.Background(), nil); status != 1 || errs.String() != want {
 		t.Errorf("status %d, problems %q", status, errs.String())
+	}
+}
+
+// When WriteAll writes none of the files, the session names the file that
+// failed, each file not put back, and the files left untouched; a signal is a
+// cancel, with no line for the file that was next.
+func TestNotWrittenEnd(t *testing.T) {
+	t.Parallel()
+	targets := []target{
+		{file: "/s/a.conf", name: "a.conf"},
+		{file: "/s/b.conf", name: "b.conf"},
+		{file: "/s/c.conf", name: "c.conf"},
+	}
+	full := errors.New("no space left on device")
+	undone := &UndoneError{Err: full}
+	notBack := []*WriteError{{File: "/s/a.conf", Kept: "/k/a.conf.1", Err: full}}
+	putBackLine := output.NotPutBack("/s/a.conf", "/k/a.conf.1", full)
+	tests := []struct {
+		name         string
+		batch        BatchError
+		wantOutcome  proto.Outcome
+		wantProblems []string
+		wantStatus   string
+	}{
+		{
+			"stopped",
+			BatchError{File: "/s/b.conf", Err: ErrStopped},
+			proto.OutcomeCancelled, nil, output.Cancelled([]string{"a.conf", "b.conf", "c.conf"}),
+		},
+		{
+			"stopped, a not put back",
+			BatchError{File: "/s/b.conf", Err: ErrStopped, NotPutBack: notBack},
+			proto.OutcomeCancelled,
+			[]string{putBackLine},
+			output.Cancelled([]string{"b.conf", "c.conf"}),
+		},
+		{
+			"b undone",
+			BatchError{File: "/s/b.conf", Err: undone},
+			proto.OutcomeFailed,
+			[]string{output.WriteUndone("/s/b.conf", full)},
+			output.NoneWritten([]string{"a.conf", "c.conf"}),
+		},
+		{
+			"b undone, a not put back",
+			BatchError{File: "/s/b.conf", Err: undone, NotPutBack: notBack},
+			proto.OutcomeFailed,
+			[]string{output.WriteUndone("/s/b.conf", full), putBackLine},
+			output.NoneWritten([]string{"c.conf"}),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			outcome, problems, status := notWrittenEnd(targets, &tt.batch)
+			if outcome != tt.wantOutcome || !slices.Equal(problems, tt.wantProblems) ||
+				status != tt.wantStatus {
+				t.Errorf("got %q, %q, %q; want %q, %q, %q",
+					outcome, problems, status, tt.wantOutcome, tt.wantProblems, tt.wantStatus)
+			}
+		})
+	}
+	single := []target{{file: "/s/hosts", name: "hosts"}}
+	missing := &BatchError{File: "/s/hosts", Err: fs.ErrNotExist}
+	if _, problems, status := notWrittenEnd(single, missing); status != "" ||
+		!slices.Equal(
+			problems,
+			[]string{FileProblem("/s/hosts", fs.ErrNotExist, output.CopyStays)},
+		) {
+		t.Errorf("one file: %q, %q", problems, status)
 	}
 }

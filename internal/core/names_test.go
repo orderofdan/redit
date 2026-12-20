@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -120,5 +121,31 @@ func TestLinuxArchitectures(t *testing.T) {
 		if !found || ReditProgram(arch) != "redit-linux-"+arch {
 			t.Errorf("%s has no uname name or program", arch)
 		}
+	}
+}
+
+func TestDisplayNames(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		files []string
+		want  []string
+	}{
+		{"one", []string{"/etc/hosts"}, []string{"hosts"}},
+		{"different", []string{"/etc/a.conf", "b.conf"}, []string{"a.conf", "b.conf"}},
+		{
+			"same base name",
+			[]string{"/etc/a.d/override.conf", "/etc/hosts", "/etc/b.d/override.conf"},
+			[]string{"/etc/a.d/override.conf", "hosts", "/etc/b.d/override.conf"},
+		},
+		{"a folder's slash", []string{"dir/x/"}, []string{"x"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := DisplayNames(tt.files); !slices.Equal(got, tt.want) {
+				t.Errorf("DisplayNames(%q) = %q, want %q", tt.files, got, tt.want)
+			}
+		})
 	}
 }

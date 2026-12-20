@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -24,4 +25,14 @@ func readTestFile(t *testing.T, file string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// writeInPlace writes one file with WriteAll, and gives the error about that
+// file, as the session's line for it reads it.
+func writeInPlace(file string, content []byte, copies string) error {
+	err := WriteAll([]Change{{File: file, Content: content}}, copies, nil)
+	if batch, ok := errors.AsType[*BatchError](err); ok {
+		return batch.Err
+	}
+	return err
 }

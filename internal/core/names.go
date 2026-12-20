@@ -151,3 +151,21 @@ func LinuxArch(machine string) (string, bool) {
 		return "", false
 	}
 }
+
+// DisplayNames are the names redit's messages give the files it edits: each
+// file's base name, as the editor's title says it, or the path as named when
+// another file has the same base name, as in redit a/x.conf b/x.conf, so no
+// two files sound alike.
+func DisplayNames(files []string) []string {
+	bases := make([]string, len(files))
+	for i, file := range files {
+		bases[i] = path.Base(file)
+	}
+	names := slices.Clone(bases)
+	for i, base := range bases {
+		if slices.Index(bases, base) != i || slices.Index(bases[i+1:], base) >= 0 {
+			names[i] = files[i]
+		}
+	}
+	return names
+}
