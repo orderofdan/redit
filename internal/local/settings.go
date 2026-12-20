@@ -88,8 +88,9 @@ func SettingsFile() (string, error) {
 // defaults. TOML is read into plain values and each key is checked by its
 // exact name and the type of its value: TOML keys are case-sensitive, so Port
 // is not port, and a key redit-local does not know, in any form, is refused.
-// When the only problem is that no editor is set, the settings come back
-// with it, so setup, which needs only the port, can go on.
+// When the only problem is with the editor, the settings come back with the
+// port, so setup, which needs only the port, can go on, and a new choice of
+// editor can replace it.
 func LoadSettings(file string) (Settings, error) {
 	var raw map[string]any
 	_, err := toml.DecodeFile(file, &raw)
@@ -128,20 +129,15 @@ func fromRaw(raw map[string]any) (Settings, *SettingsError) {
 		return Settings{}, &SettingsError{Kind: SettingsUnknownKeys, Keys: unknown}
 	}
 	s := Settings{Port: DefaultPort}
-	if problem := readValues(raw, &s); problem != nil {
+	if problem := readPort(raw, &s); problem != nil {
 		return Settings{}, problem
 	}
-	return checkEditor(s)
-}
-
-// readValues takes each known key's value, checking its type.
-func readValues(raw map[string]any, s *Settings) *SettingsError {
-	for _, read := range []func(map[string]any, *Settings) *SettingsError{readPort, readEditor, readCommand} {
-		if problem := read(raw, s); problem != nil {
-			return problem
+	for _, read := range []func(map[string]any, *Settings) *SettingsError{readEditor, readCommand} {
+		if problem := read(raw, &s); problem != nil {
+			return Settings{Port: s.Port}, problem // the port is good, for setup and SaveEditor
 		}
 	}
-	return nil
+	return checkEditor(s)
 }
 
 func readPort(raw map[string]any, s *Settings) *SettingsError {
@@ -202,7 +198,7 @@ func checkEditor(s Settings) (Settings, *SettingsError) {
 	hasRule, hasCommand := s.Editor != "", s.EditorCommand != nil
 	switch {
 	case hasRule && hasCommand:
-		return Settings{}, &SettingsError{Kind: SettingsBothEditors}
+		return Settings{Port: s.Port}, &SettingsError{Kind: SettingsBothEditors}
 	case hasRule || hasCommand:
 		return s, nil
 	case defaultEditor == "":
@@ -248,4 +244,63 @@ func valueKind(value any) string {
 	default:
 		return "a date or time"
 	}
+}
+
+// editorOnly says whether the problem is only with the editor, which a new
+// choice of editor replaces.
+func (e *SettingsError) editorOnly() bool {
+	switch e.Kind {
+	case SettingsUnknownRule, SettingsEmptyCommand, SettingsBothEditors, SettingsNoEditor:
+		return true
+	case SettingsWrongType:
+		return e.Key == keyEditor || e.Key == keyEditorCommand
+	default:
+		return false
+	}
+}
+
+// settingsHeader starts a settings file redit-local writes.
+const settingsHeader = "# redit-local's settings (docs/SETTINGS.md). redit-local editor rewrites this file.\n"
+
+// SaveEditor writes the settings file with the built-in editor rule chosen,
+// making its folder when missing. It keeps the port; any editor or
+// editor_command is replaced, and comments are not kept. A file with any
+// other problem is left as it is, and its problem returned, so nothing in it
+// is lost. The file is written whole under a new name and renamed into
+// place, so redit-local never reads half of it.
+func SaveEditor(file, rule string) error {
+	s, err := LoadSettings(file)
+	if settingsErr, ok := errors.AsType[*SettingsError](err); ok && settingsErr.editorOnly() {
+		err = nil
+	}
+	if err != nil {
+		return err
+	}
+	text := settingsHeader
+	if s.Port != DefaultPort {
+		text += keyPort + " = " + strconv.Itoa(s.Port) + "\n"
+	}
+	text += keyEditor + " = " + strconv.Quote(rule) + "\n"
+	return replaceFile(file, []byte(text))
+}
+
+// replaceFile writes content to file through a new file in the same folder,
+// synced and renamed over it.
+func replaceFile(file string, content []byte) error {
+	dir := filepath.Dir(file)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("make %s: %w", dir, err)
+	}
+	f, err := os.CreateTemp(dir, filepath.Base(file)+".*.new")
+	if err != nil {
+		return fmt.Errorf("write %s: %w", file, err)
+	}
+	if err := writeAndClose(f, content); err != nil {
+		return err
+	}
+	if err := os.Rename(f.Name(), file); err != nil {
+		_ = os.Remove(f.Name())
+		return fmt.Errorf("write %s: %w", file, err)
+	}
+	return nil
 }
