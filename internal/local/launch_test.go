@@ -32,23 +32,29 @@ func TestMain(m *testing.M) {
 // The text the fake editor changes, as a user would, and what it changes it
 // to.
 const (
-	editMe = "edit me\n"
-	edited = "edited\n"
+	editMe = editWords + "\n"
+	edited = editedWords + "\n"
+)
+
+// The words the fake editor changes wherever they first are, and to what.
+const (
+	editWords   = "edit me"
+	editedWords = "edited"
 )
 
 // fakeEditor adds a line to its record for each start: its arguments,
 // separated by NUL bytes; and it writes its session to a file named like the
-// record with .session added. First it changes each file whose text starts
-// with the line editMe, as git's message file does before its comments, so
-// that line becomes edited, and a test that finds the record knows the edit
-// is saved.
+// record with .session added. First, in each file that holds the words of
+// editMe, as git's message file does before its comments and a sudoers file
+// in a comment, it changes the first of them to those of edited, so editMe
+// becomes edited, and a test that finds the record knows the edit is saved.
 func fakeEditor(out string) int {
 	for _, file := range os.Args[1:] {
 		//nolint:gosec // G304: a session's copy, from the helper the test started.
 		text, err := os.ReadFile(file)
 		//nolint:gosec // G703: as above.
-		if rest, ok := strings.CutPrefix(string(text), editMe); err == nil && ok &&
-			os.WriteFile(file, []byte(edited+rest), 0o600) != nil {
+		if before, after, ok := strings.Cut(string(text), editWords); err == nil && ok &&
+			os.WriteFile(file, []byte(before+editedWords+after), 0o600) != nil {
 			return 1
 		}
 	}
