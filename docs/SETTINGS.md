@@ -1,6 +1,6 @@
 # redit-local's settings
 
-redit-local reads one file, `settings.toml`, in your config folder:
+redit-local reads one file, `settings.toml`, in a `redit` folder in your config folder. Neither the file nor the folder exists until you make them; without the file, redit-local uses the defaults below.
 
 - Windows: `%APPDATA%\redit\settings.toml`, for example `C:\Users\you\AppData\Roaming\redit\settings.toml`.
 - macOS: `~/Library/Application Support/redit/settings.toml`.

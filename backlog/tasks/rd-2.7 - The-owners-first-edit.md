@@ -4,6 +4,7 @@ title: The owner's first edit
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:55:17Z'
+updated_date: '2026-12-20T01:39:55Z'
 labels:
   - docs
 milestone: m-1
@@ -35,3 +36,9 @@ The owner installs redit with setup, then edits a file they own and a root-owned
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-19: the owner found that the README's step 2 did not say the settings folder and file must be made by hand; %APPDATA%\redit did not exist. README (Trying it) and docs/SETTINGS.md now say so and give the PowerShell commands for Notepad++.
+<!-- SECTION:NOTES:END -->
