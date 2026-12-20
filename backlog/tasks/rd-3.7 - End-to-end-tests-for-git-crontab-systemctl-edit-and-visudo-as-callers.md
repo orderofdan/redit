@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-20T18:45:45Z'
-updated_date: '2026-12-20T21:38:17Z'
+updated_date: '2026-12-20T21:45:42Z'
 labels:
   - remote
 dependencies: []
@@ -51,6 +51,8 @@ Test redit as the editor of the programs that call it, as far as WSL and CI allo
 Review fixed: each caller runs by the absolute path exec.LookPath found (the test sshd's PATH may lack /usr/sbin, where visudo is), and a missing caller fails the test where REDIT_TEST_SSHD is set instead of being skipped; each caller's setup and check live in its own subtest (gitCommit, visudoScratch). The visudo scratch file now holds 'edit me', which the fake editor changes in visudo's copy, so the check that the file is unchanged after the cancel means something; since that text is not valid sudoers, visudo then asks 'What now?', which the test answers with x and Enter, showing that visudo gets its terminal back after redit. crontab's lines are pinned with output.Opened and output.Cancelled for the name crontab. edit was folded into run; remoteRedit names ~/.local/bin/redit once. .claude/rules/tests.md now names the crontab -e exception and why it is safe. docs/research/editor-callers.md has a dated Update with the Debian 13 results, including systemctl's sixteen hexadecimal digits rather than six characters.
 
 Definition of Done 7 (changelog) does not apply: the change adds tests and docs only, nothing users notice.
+
+CI failed on the first push: GitHub's ubuntu-latest image has sudo-rs's visudo, which named its copy 'sudoers' (from /tmp/sudoers-XXXXXX/sudoers, as the research says) rather than sudo's 'sudoers.tmp'. The visudo case now uses a valid sudoers file, '# edit me', whose words the fake editor changes wherever they first are, so neither visudo asks about syntax after the cancel, and it accepts both names of the copy.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

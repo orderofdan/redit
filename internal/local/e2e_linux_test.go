@@ -117,8 +117,8 @@ const remoteRedit = "~/.local/bin/redit"
 
 // callers runs programs that start redit as their editor, through ssh
 // (RD-3.7): git commit, whose message redit applies; visudo -f on a scratch
-// file, cancelled after the fake editor changed the copy, so visudo finds it
-// unchanged, and then left with x at its own question, so the file stays; and crontab -e, cancelled, so crontab installs
+// file, a valid one with a comment the fake editor changes in visudo's copy,
+// cancelled, so visudo finds it unchanged and the file stays; and crontab -e, cancelled, so crontab installs
 // nothing and the machine's crontab never changes (.claude/rules/tests.md).
 // Each program runs by the path found here, as the server's PATH may lack
 // /usr/sbin. A program that is not installed is skipped with a note, and
@@ -139,14 +139,9 @@ func callers(t *testing.T, editorRan, editor string) {
 		},
 		{
 			name: "visudo", program: "visudo", command: visudoScratch,
-			// The file is not valid sudoers, so visudo asks what now even
-			// after redit's cancel, on the terminal redit gave back; x
-			// leaves it without saving.
-			steps: []step{
-				{output.Opened([]string{"sudoers.tmp"}, editor, ""), "c"},
-				{"What now? ", "x\r"},
-			},
-			wantLast: output.Cancelled([]string{"sudoers.tmp"}),
+			// sudo's visudo edits sudoers.tmp, sudo-rs's a copy named sudoers.
+			steps:    []step{{"Opened sudoers", "c"}},
+			wantLast: "Cancelled: sudoers",
 		},
 		{
 			name: "crontab", program: "crontab",
@@ -211,10 +206,10 @@ func gitCommit(t *testing.T, git string) (string, func(*testing.T)) {
 func visudoScratch(t *testing.T, visudo string) (string, func(*testing.T)) {
 	t.Helper()
 	sudoers := filepath.Join(t.TempDir(), "sudoers")
-	writeFiles(t, map[string]string{sudoers: editMe})
+	writeFiles(t, map[string]string{sudoers: "# " + editMe})
 	return "EDITOR=" + remoteRedit + " '" + visudo + "' -f '" + sudoers + "'", func(t *testing.T) {
 		t.Helper()
-		if text, err := readTestFile(sudoers); err != nil || string(text) != editMe {
+		if text, err := readTestFile(sudoers); err != nil || string(text) != "# "+editMe {
 			t.Errorf("visudo's file holds %q, %v; want it unchanged", text, err)
 		}
 	}
