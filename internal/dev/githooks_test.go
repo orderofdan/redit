@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"slices"
@@ -189,7 +191,7 @@ func TestPrePushRefusesWhenVerifyFails(t *testing.T) {
 		t,
 		e,
 		"pre-push",
-		"refs/heads/main "+commit+" refs/heads/main "+commit+"\n",
+		"refs/heads/main "+commit+" refs/heads/main "+strings.Repeat("0", 40)+"\n",
 	); status != 1 {
 		t.Errorf("status %d, output %s", status, buf)
 	}
@@ -199,6 +201,106 @@ func TestPrePushRefusesWhenVerifyFails(t *testing.T) {
 	if !strings.Contains(buf.String(), "Problem: verify of commit cdcdcdc failed.\n") {
 		t.Errorf("output %s", buf)
 	}
+}
+
+// A push that changes only Markdown, docs/ or backlog/ is not verified, as CI
+// does not run for it; any other file, Markdown that a program embeds, a new
+// branch or a failed comparison runs verify as before.
+func TestPrePushSkipsDocsOnly(t *testing.T) {
+	tests := []struct {
+		name, remote, changed string
+		diffFails, verified   bool
+	}{
+		{
+			"docs only",
+			pushRemote,
+			"README.md\x00docs/DESIGN.md\x00backlog/tasks/a.md\x00.claude/rules/go.md\x00",
+			false,
+			false,
+		},
+		{"backlog config", pushRemote, "backlog/config.yml\x00", false, false},
+		{"a Go file too", pushRemote, "README.md\x00internal/dev/githooks.go\x00", false, true},
+		{"embedded Markdown", pushRemote, "internal/local/dist/README.md\x00", false, true},
+		{"a file named like docs", pushRemote, "internal/docs/a.go\x00", false, true},
+		{"nothing changed", pushRemote, "", false, true},
+		{"new branch", strings.Repeat("0", 40), "README.md\x00", false, true},
+		{"diff fails", pushRemote, "", true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			changed := map[string]string{tt.remote: tt.changed}
+			if tt.diffFails {
+				changed = nil
+			}
+			ref := "refs/heads/main " + pushLocal + " refs/heads/main " + tt.remote + "\n"
+			r, buf := runPrePush(t, changed, ref)
+			verified := slices.Contains(r.lines(), "go run ./internal/dev verify")
+			if verified != tt.verified {
+				t.Errorf("verified %v, want %v; commands %q", verified, tt.verified, r.lines())
+			}
+			skipped := "Skipped: verify and fuzzing of commit efefefe, which changes only " +
+				"Markdown, docs/ and backlog/; CI skips it too."
+			if got := outputLines(buf); !verified && !slices.Equal(got, []string{skipped}) {
+				t.Errorf("output %q", got)
+			}
+		})
+	}
+}
+
+// A commit pushed by a docs-only ref and by a new branch is verified once,
+// whichever ref git lists first.
+func TestPrePushChecksACommitAnyRefNeeds(t *testing.T) {
+	docs := "refs/heads/main " + pushLocal + " refs/heads/main " + pushRemote + "\n"
+	branch := "refs/heads/new " + pushLocal + " refs/heads/new " + strings.Repeat("0", 40) + "\n"
+	for _, input := range []string{docs + branch, branch + docs} {
+		r, _ := runPrePush(t, map[string]string{pushRemote: "README.md\x00"}, input)
+		verified := 0
+		for _, line := range r.lines() {
+			if line == "go run ./internal/dev verify" {
+				verified++
+			}
+		}
+		if verified != 1 {
+			t.Errorf("verified %d times for %q; commands %q", verified, input, r.lines())
+		}
+	}
+}
+
+// pushLocal and pushRemote are the commits a test push sends and replaces.
+var pushLocal, pushRemote = strings.Repeat("ef", 20), strings.Repeat("12", 20)
+
+// runPrePush runs the pre-push hook on input, which must pass. The map
+// changed holds the files git diff-tree lists from each remote commit to pushLocal; a remote
+// commit missing from it makes diff-tree fail.
+func runPrePush(
+	t *testing.T,
+	changed map[string]string,
+	input string,
+) (*fakeRunner, *bytes.Buffer) {
+	t.Helper()
+	newWorkspace(t)
+	r := &fakeRunner{respond: func(c command) ([]byte, error) {
+		line := strings.Join(c.args, " ")
+		if remote, ok := strings.CutPrefix(
+			line,
+			"git diff-tree -r --name-only --no-renames -z ",
+		); ok {
+			files, found := changed[strings.TrimSuffix(remote, " "+pushLocal)]
+			if !found {
+				return nil, &commandError{args: c.args, err: errors.New("bad object")}
+			}
+			return []byte(files), nil
+		}
+		if line == "go run ./internal/dev verify" {
+			return []byte("OK: verify passed.\n"), nil
+		}
+		return fuzzListing(c)
+	}}
+	e, buf := testEnv(r)
+	if status := runHook(t, e, "pre-push", input); status != 0 {
+		t.Fatalf("status %d, output %s", status, buf)
+	}
+	return r, buf
 }
 
 // The hook scripts keep LF endings and are executable in git's index, so they

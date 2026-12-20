@@ -43,18 +43,25 @@ func TestWorkflowRunsEndToEndOnLinux(t *testing.T) {
 }
 
 // Pushes and pull requests that only touch docs, Markdown or the backlog do
-// not start the workflow: the same files the stop hook counts as not code.
+// not start the workflow: the files in docsPaths, which the pre-push hook and
+// the stop hook also count as not code. Each pattern has one of the two shapes
+// isCode understands.
 func TestWorkflowSkipsDocsAndBacklog(t *testing.T) {
-	ignored := "    paths-ignore:\n" +
-		"      - \"**.md\"\n" +
-		"      - \"docs/**\"\n" +
-		"      - \"backlog/**\"\n"
-	if got := strings.Count(readWorkflow(t), ignored); got != 2 {
-		t.Errorf("want the same paths-ignore for push and pull_request, found it %d times", got)
+	var ignored strings.Builder
+	ignored.WriteString("    paths-ignore:\n")
+	for _, pattern := range docsPaths {
+		ignored.WriteString("      - \"" + pattern + "\"\n")
+		inner := strings.TrimSuffix(strings.TrimPrefix(pattern, "**"), "**")
+		if strings.ContainsAny(inner, "*?[!") || inner == pattern {
+			t.Errorf("isCode cannot match the pattern %q", pattern)
+		}
+	}
+	if got := strings.Count(readWorkflow(t), ignored.String()); got != 2 {
+		t.Errorf("want docsPaths as paths-ignore for push and pull_request, found it %d times", got)
 	}
 	for _, name := range []string{"README.md", "docs/DESIGN.md", "backlog/tasks/rd-1.md"} {
 		if isCode(name) {
-			t.Errorf("the stop hook counts %s as code, but the workflow ignores it", name)
+			t.Errorf("isCode counts %s as code, but the workflow ignores it", name)
 		}
 	}
 }

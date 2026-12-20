@@ -159,6 +159,11 @@ func msgVerifyingCommit(commit string) string {
 		"which takes a few minutes."
 }
 
+func msgDocsOnly(commit string) string {
+	return msgSkipped("verify and fuzzing of commit " + commit +
+		", which changes only Markdown, docs/ and backlog/; CI skips it too")
+}
+
 func msgFuzzing(target, dir string) string {
 	return "Checking: " + target + " in " + dir + " by fuzzing for " + speakDuration(
 		fuzzDuration,
