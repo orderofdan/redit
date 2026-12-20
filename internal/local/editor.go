@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -23,7 +24,9 @@ type editorChoice struct {
 var errStopped = errors.New("stopped at the question")
 
 // ask lists the editors by number, reads one answer, and saves the editor
-// chosen; anything else, or the one chosen now, keeps the editor as it is.
+// chosen. Enter alone, or anything that is not a number, keeps the one used
+// now: the default, when nothing is chosen, is then saved, so setup does not
+// ask again; a chosen editor, or the one chosen now, is kept as it is.
 // It gives errStopped when the user stopped, or why the choice could not be
 // saved.
 func (c editorChoice) ask(say func(string), read func() (string, bool)) error {
@@ -31,13 +34,21 @@ func (c editorChoice) ask(say func(string), read func() (string, bool)) error {
 	for i, r := range c.found {
 		names[i] = r.Display
 	}
-	say(output.ChooseEditor(names, c.now()))
+	now := c.now()
+	for _, line := range output.ChooseEditor(names, now) {
+		say(line)
+	}
 	say(output.AskEditor())
 	answer, ok := read()
 	if !ok {
 		return errStopped
 	}
 	picked, ok := numbered(answer, len(c.found))
+	if !ok && now.Default != "" {
+		picked, ok = c.index(
+			defaultEditor,
+		), true // keeps the default, and saves it, so it is chosen from now on
+	}
 	if !ok || c.found[picked].Name == c.current.Editor {
 		say(output.EditorKept())
 		return nil
@@ -75,6 +86,11 @@ func (c editorChoice) now() output.EditorNow {
 		return output.EditorNow{Missing: r.Display}
 	}
 	return output.EditorNow{Missing: c.current.Editor} // a rule this system does not have
+}
+
+// index is the position of the rule of that name among the editors found.
+func (c editorChoice) index(name string) int {
+	return slices.IndexFunc(c.found, func(r EditorRule) bool { return r.Name == name })
 }
 
 // numbered reads an answer as one of count items numbered from 1, and gives
