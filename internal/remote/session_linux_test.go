@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
@@ -586,13 +588,23 @@ func TestStopOnSignals(t *testing.T) {
 	signal.Reset(syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
 	signal.Ignore(os.Interrupt)
 	ignored := stopOnSignals()
-	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
-		t.Fatal(err)
+	// SIGTERM, sent after the SIGINT, marks where the SIGINT would have
+	// arrived: the channel holds one signal, and it must be the SIGTERM. A
+	// caught SIGINT would fill it first, since kill to the process itself
+	// delivers before it returns and Go hands pending signals over lowest
+	// number first.
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		if err := syscall.Kill(os.Getpid(), sig); err != nil {
+			t.Fatal(err)
+		}
 	}
 	select {
 	case got := <-ignored:
-		t.Errorf("an ignored SIGINT arrived as %v", got)
-	case <-time.After(200 * time.Millisecond): // a delivered signal arrives within microseconds
+		if got != syscall.SIGTERM {
+			t.Errorf("an ignored SIGINT arrived as %v", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("SIGTERM did not arrive")
 	}
 }
 
@@ -602,13 +614,19 @@ func TestStopOnSignals(t *testing.T) {
 func TestEditSilentSockets(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name  string
-		serve func(net.Conn)
+		name      string
+		handshake time.Duration // zero keeps the default, so only silence times out
+		serve     func(*testing.T, net.Conn)
 	}{
-		{"silent", func(c net.Conn) { time.Sleep(handshakeTimeout + time.Second); _ = c.Close() }},
-		{"closes", func(c net.Conn) { _ = c.Close() }},
-		{"closes unread", func(c net.Conn) {
-			time.Sleep(100 * time.Millisecond) // let the hello arrive, unread
+		{
+			"silent",
+			100 * time.Millisecond,
+			func(_ *testing.T, c net.Conn) { _, _ = io.Copy(io.Discard, c) },
+		},
+		{"closes", 0, func(_ *testing.T, c net.Conn) { _ = c.Close() }},
+		{"closes unread", 0, func(t *testing.T, c net.Conn) {
+			t.Helper()
+			waitForHello(t, c)
 			_ = c.Close()
 		}},
 	}
@@ -616,7 +634,8 @@ func TestEditSilentSockets(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEditTest(t, nil)
-			listenOnce(t, e.ed.Places.SocketDirs[0], "pc", tt.serve)
+			e.ed.handshake = tt.handshake
+			listenOnce(t, e.ed.Places.SocketDirs[0], "pc", func(c net.Conn) { tt.serve(t, c) })
 			e.start(e.file)
 			if status := e.finish(
 				t,
@@ -625,6 +644,30 @@ func TestEditSilentSockets(t *testing.T) {
 				t.Errorf("status %d, problems %q", status, e.errs.String())
 			}
 		})
+	}
+}
+
+// waitForHello waits, without reading it, until redit's hello is waiting on
+// the socket, or redit hung up: the poller runs the check again each time the
+// socket becomes readable, and a peek that would block means neither yet. It
+// runs on the server's goroutine, so it reports with t.Error.
+func waitForHello(t *testing.T, c net.Conn) {
+	t.Helper()
+	unixConn, ok := c.(*net.UnixConn)
+	if !ok {
+		t.Errorf("the connection is a %T, not a Unix socket", c)
+		return
+	}
+	raw, err := unixConn.SyscallConn()
+	if err == nil {
+		err = raw.Read(func(fd uintptr) bool {
+			var b [1]byte
+			_, _, peekErr := unix.Recvfrom(int(fd), b[:], unix.MSG_PEEK|unix.MSG_DONTWAIT)
+			return !errors.Is(peekErr, unix.EAGAIN)
+		})
+	}
+	if err != nil {
+		t.Errorf("waiting for redit's hello: %v", err)
 	}
 }
 
@@ -675,15 +718,19 @@ func TestEditSignalDuringFetch(t *testing.T) {
 func TestEditSignalWhileConnecting(t *testing.T) {
 	t.Parallel()
 	e := newEditTest(t, nil)
-	listenOnce(
-		t,
-		e.ed.Places.SocketDirs[0],
-		"pc",
-		func(net.Conn) { time.Sleep(2 * handshakeTimeout) },
-	)
+	hello := make(chan struct{})
+	listenOnce(t, e.ed.Places.SocketDirs[0], "pc", func(c net.Conn) {
+		waitForHello(t, c)
+		close(hello)
+		_, _ = io.Copy(io.Discard, c) // silent until redit hangs up
+	})
 	start := time.Now()
 	e.start(e.file)
-	time.Sleep(100 * time.Millisecond) // let redit reach the handshake
+	select {
+	case <-hello: // redit is in the handshake
+	case <-time.After(5 * time.Second):
+		t.Fatal("redit never sent its hello")
+	}
 	e.stop <- syscall.SIGHUP
 	if status := e.finish(
 		t,
