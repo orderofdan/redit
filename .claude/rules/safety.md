@@ -13,9 +13,9 @@ redit writes files on servers, some of them system configuration. Decision 0004 
 - A server file is written only when the user applied and the bytes differ. Cancel, a dropped connection, SIGINT, SIGTERM, SIGHUP and every error leave it untouched, and `redit` exits 1.
 - Writes to the user's files are in place: truncate, write, sync. Never write a new file and rename it, never change mode or owner, and never create backup, swap or lock files next to the target. Before truncating, keep a private copy of the original in redit's own state folder, readable only by the running user, and delete it after the write has finished.
 - The exception is redit's own files that `redit-local setup` installs on a server, the key and `redit` itself: they are written under a new name and renamed, so each is either as it was or fully replaced, after checking that it is still what setup saw (docs/DESIGN.md, decision 0004 Update 2026-12-19).
-- Before writing, check that the file on the server still has the content that was sent; if not, ask the user, and never overwrite silently.
+- Before writing, check that the file on the server still has the content that was sent; if not, ask the user, and never overwrite silently. This check comes in M2.
 - Line endings and byte-order marks: repair only what the editor added (CRLF where the original had none, a BOM the original did not have), and tell the user.
-- redit never calls sudo and never changes privileges. Under sudo it finds the user through `SUDO_UID`, and never trusts `HOME` alone.
+- redit never calls sudo and never changes privileges. Under sudo it finds the user through `SUDO_UID` (M2), and never trusts `HOME` alone.
 - The helper never writes outside its sessions folder (use `os.Root`), never takes a path from the other side as anything but a display name, and never runs anything but the configured editor. Session folders and the key are readable only by the owner of the process, on Windows too (an access list, since Unix modes do nothing there).
 - Nothing is sent before both sides pass the handshake. The helper listens on 127.0.0.1 only.
 - The user's edited copy survives every failure, and the message says where it is.

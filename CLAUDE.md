@@ -42,7 +42,7 @@ Every change updates every doc it affects, in the same task and the same commit:
 
 ## Research, don't guess
 
-If unsure about OpenSSH, sudo, a program that calls an editor, an editor's command line, Go, a screen reader or a tool, use the `/research` skill. Findings go in `docs/research/<topic>.md` with dates, versions and sources. Check that folder and `docs/decisions/` first; seven research documents already cover SSH forwarding, editor callers, local editors, shell startup files, prior art, Go tooling and this Claude Code setup.
+If unsure about OpenSSH, sudo, a program that calls an editor, an editor's command line, Go, a screen reader or a tool, use the `/research` skill. Findings go in `docs/research/<topic>.md` with dates, versions and sources. Check that folder and `docs/decisions/` first; eight research documents already cover SSH forwarding, editor callers, local editors, shell startup files, prior art, Go tooling, GitHub Actions and this Claude Code setup.
 
 ## Writing style
 
