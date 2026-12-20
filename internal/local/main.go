@@ -22,7 +22,8 @@ const (
 )
 
 // Main runs redit-local with its arguments and returns its exit status: run,
-// the helper, or setup HOST; doctor comes later.
+// the helper, setup HOST, or editor, which chooses the editor; doctor comes
+// later.
 func Main(args []string, in io.Reader, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -34,6 +35,8 @@ func Main(args []string, in io.Reader, out, errs io.Writer) int {
 	switch {
 	case len(args) == 1 && args[0] == "run":
 		return Run(ctx, out, errs)
+	case len(args) == 1 && args[0] == "editor":
+		return RunEditor(ctx, in, out, errs)
 	case len(args) == 2 && args[0] == "setup":
 		return RunSetup(ctx, args[1], in, out, errs)
 	case len(args) > 0 && args[0] == "setup":
@@ -55,14 +58,13 @@ func RunSetup(ctx context.Context, host string, in io.Reader, out, errs io.Write
 	settingsFile, err := SettingsFile()
 	if err == nil {
 		var settings Settings
-		settings, err = LoadSettings(settingsFile)
-		if settingsErr, ok := errors.AsType[*SettingsError](
-			err,
-		); ok &&
-			settingsErr.Kind == SettingsNoEditor {
-			err = nil // setup needs only the port; run says what is missing
-		}
+		// setup needs only the port, and may ask for the editor; run says
+		// what is wrong with one that is set.
+		settings, err = loadForChoice(settingsFile)
 		s.Port = settings.Port
+		if err == nil {
+			s.editor = editorQuestion(settingsFile, settings, InstalledEditors())
+		}
 	}
 	if err == nil {
 		s.KeyFile, err = KeyFile()

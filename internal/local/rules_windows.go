@@ -15,7 +15,8 @@ const defaultEditor = "notepad"
 
 // rules are the built-in editors on Windows, with the paths their installers
 // use (docs/research/local-editors.md). Where Store Notepad is installed, the
-// System32 path opens it instead of classic Notepad. Notepad++ gets its own
+// System32 path opens it instead of classic Notepad; only that path is taken,
+// never another program listed as notepad.exe. Notepad++ gets its own
 // window, with no session or tab bar; its 64-bit and 32-bit installers and a
 // per-user install each have their own folder.
 func rules() []EditorRule {
@@ -23,7 +24,6 @@ func rules() []EditorRule {
 		{
 			Name:    "notepad",
 			Display: "Notepad",
-			exe:     "notepad.exe",
 			places: []string{
 				filepath.Join(envOr("SystemRoot", `C:\Windows`), "System32", "notepad.exe"),
 			},
@@ -66,7 +66,9 @@ const appPaths = `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\`
 
 // listedPrograms gives the paths Windows lists for a program's file name in
 // App Paths: the user's own, then the machine's in the 64-bit and 32-bit
-// views of the registry, where 64-bit and 32-bit installers write.
+// views of the registry, where 64-bit and 32-bit installers write. A value
+// that is not a full path is left out: it would be looked up elsewhere than
+// where it was checked.
 func listedPrograms(exe string) []string {
 	var paths []string
 	for _, key := range []struct {
@@ -77,14 +79,9 @@ func listedPrograms(exe string) []string {
 		{registry.LOCAL_MACHINE, registry.WOW64_64KEY},
 		{registry.LOCAL_MACHINE, registry.WOW64_32KEY},
 	} {
-		if value, err := registryString(
-			key.root,
-			appPaths+exe,
-			"",
-			key.access,
-		); err == nil &&
-			value != "" {
-			paths = append(paths, unquote(value))
+		value, err := registryString(key.root, appPaths+exe, "", key.access)
+		if path := unquote(value); err == nil && filepath.IsAbs(path) {
+			paths = append(paths, path)
 		}
 	}
 	return paths

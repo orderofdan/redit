@@ -36,6 +36,7 @@ type Setup struct {
 	Out        io.Writer
 	Errors     io.Writer
 
+	editor    *editorChoice                                         // asked first when set
 	reditFor  func(machine string) ([]byte, error)                  // ReditFor; tests replace it
 	putConfig func(file string, content []byte, existed bool) error // putConfig; tests replace it
 	reader    *answerReader
@@ -51,6 +52,9 @@ func (s *Setup) Run(ctx context.Context) int {
 	}
 	s.reader = newAnswerReader(s.Answers)
 	defer s.reader.stop()
+	if !s.chooseEditor(ctx) {
+		return exitFailed
+	}
 	keyText, ok := s.key(ctx)
 	if !ok {
 		return exitFailed
@@ -74,6 +78,24 @@ func (s *Setup) Run(ctx context.Context) int {
 		return exitFailed
 	}
 	return s.apply(ctx, install, config)
+}
+
+// chooseEditor asks which editor redit-local opens files in, when setup was
+// given the question, before anything about the server; false when the user
+// stopped or the choice could not be saved.
+func (s *Setup) chooseEditor(ctx context.Context) bool {
+	if s.editor == nil {
+		return true
+	}
+	err := s.editor.ask(s.say, func() (string, bool) { return s.reader.read(ctx) })
+	switch {
+	case errors.Is(err, errStopped):
+		s.say(output.SetupStoppedAtQuestion(s.Host))
+		return false
+	case err != nil:
+		return s.fail(saveProblem(err, s.editor.file))
+	}
+	return true
 }
 
 func (s *Setup) program(machine string) ([]byte, error) {

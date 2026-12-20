@@ -36,11 +36,15 @@ func TestLoadSettings(t *testing.T) {
 		t.Skip("no default editor on this system until M3")
 	}
 	for _, file := range []string{writeSettings(t, ""), filepath.Join(t.TempDir(), "missing.toml")} {
-		if got, err := LoadSettings(
-			file,
-		); err != nil || got.Port != DefaultPort ||
-			got.Editor != defaultEditor {
-			t.Errorf("%s: %+v, %v; want the defaults", file, got, err)
+		got, err := LoadSettings(file)
+		if err != nil || got.Port != DefaultPort || got.Editor != "" ||
+			got.ChosenEditor().Name != defaultEditor {
+			t.Errorf(
+				"%s: %+v, %v; want the default port, no editor chosen, and the default rule used",
+				file,
+				got,
+				err,
+			)
 		}
 	}
 }
@@ -230,6 +234,18 @@ func TestSaveEditor(t *testing.T) {
 			settingsHeader + "editor = \"notepad++\"\n",
 			false,
 		},
+		{
+			"an editor of the wrong type",
+			"port = 2345\neditor = 5\n",
+			settingsHeader + "port = 2345\neditor = \"notepad++\"\n",
+			false,
+		},
+		{
+			"an empty command",
+			"editor_command = []\n",
+			settingsHeader + "editor = \"notepad++\"\n",
+			false,
+		},
 		{"not TOML", "port = \n", "port = \n", true},
 		{"an unknown key", "colour = 'blue'\n", "colour = 'blue'\n", true},
 		{"a bad port", "port = 0\neditor = 'notepad'\n", "port = 0\neditor = 'notepad'\n", true},
@@ -261,5 +277,31 @@ func TestSaveEditor(t *testing.T) {
 				t.Errorf("the file reads back as %v, %v", raw, err)
 			}
 		})
+	}
+}
+
+// A settings file that is a link stays one, and its target gets the choice.
+func TestSaveEditorThroughLink(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	target := filepath.Join(dir, "dotfiles", "redit.toml")
+	writeFiles(t, map[string]string{target: "port = 2345\n"})
+	file := filepath.Join(dir, "redit", "settings.toml")
+	writeFiles(t, map[string]string{file: ""})
+	if os.Remove(file) != nil || os.Symlink(target, file) != nil {
+		t.Skip("this system or user cannot make a link")
+	}
+	if err := SaveEditor(file, "notepad++"); err != nil {
+		t.Fatal(err)
+	}
+	if link, err := os.Readlink(file); err != nil || link != target {
+		t.Errorf("the settings file is no longer the link: %q, %v", link, err)
+	}
+	if text, _ := readTestFile(
+		target,
+	); string(
+		text,
+	) != settingsHeader+"port = 2345\neditor = \"notepad++\"\n" {
+		t.Errorf("the target holds %q", text)
 	}
 }

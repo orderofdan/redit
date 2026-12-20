@@ -12,7 +12,8 @@ import (
 // arguments before the file's path. Whether an editor waits for its window
 // comes with wait mode in M3. A rule finds its program where it is
 // installed: exe is the program's file name, which the system's list of
-// installed programs may hold, and places are the usual paths, tried after.
+// installed programs may hold, "" for a program that is only ever at its
+// places, and places are the usual paths, tried after.
 type EditorRule struct {
 	Name    string
 	Display string
@@ -37,9 +38,18 @@ func Rule(name string) *EditorRule {
 // InstalledEditors are the built-in rules whose program is installed here,
 // each with the program as found, in the order of the rules.
 func InstalledEditors() []EditorRule {
+	return installedRules(rules(), listedPrograms, isFile)
+}
+
+// installedRules keeps the rules whose program find finds, with that program.
+func installedRules(
+	all []EditorRule,
+	listed func(exe string) []string,
+	isFile func(string) bool,
+) []EditorRule {
 	var found []EditorRule
-	for _, r := range rules() {
-		if program, ok := r.find(listedPrograms, isFile); ok {
+	for _, r := range all {
+		if program, ok := r.find(listed, isFile); ok {
 			r.Program = program
 			found = append(found, r)
 		}
@@ -48,13 +58,17 @@ func InstalledEditors() []EditorRule {
 }
 
 // find gives where the rule's program is: the first that is a file of the
-// paths listed gives for its file name, then of its usual places; or, with
-// false, its first usual place, for a message that names it.
+// paths listed gives for its file name, when it has one, then of its usual
+// places; or, with false, its first usual place, for a message that names it.
 func (r EditorRule) find(
 	listed func(exe string) []string,
 	isFile func(string) bool,
 ) (string, bool) {
-	for _, candidate := range slices.Concat(listed(r.exe), r.places) {
+	var candidates []string
+	if r.exe != "" {
+		candidates = listed(r.exe)
+	}
+	for _, candidate := range slices.Concat(candidates, r.places) {
 		if isFile(candidate) {
 			return candidate, true
 		}

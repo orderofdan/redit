@@ -364,8 +364,7 @@ func TestSetup(t *testing.T) {
 		{
 			"stopped at a question",
 			SetupStoppedAtQuestion("web1"),
-			"Cancelled: setup for web1 stopped; nothing was " +
-				"changed.",
+			"Cancelled: setup for web1 stopped; nothing was changed on web1 or in your SSH config.",
 		},
 		{
 			"stopped before the config",

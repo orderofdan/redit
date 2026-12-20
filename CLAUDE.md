@@ -1,6 +1,6 @@
 # redit
 
-Edit files on Linux servers in a text editor on your own computer. Inside an SSH session, `redit FILE` (or any program that runs redit as `EDITOR`, such as git, crontab or sudoedit) opens the file in the owner's local editor; pressing Enter in the SSH terminal writes the changes back, and cancelling leaves the file untouched. The owner is blind and uses NVDA on Windows, VoiceOver on macOS and LINDA on Linux (the owner's port of NVDA to the Linux desktop); redit exists because nano is hard with a screen reader. Two Go programs: `redit` on the server, `redit-local` on the owner's computer (decision 0001). Design: `docs/DESIGN.md`. Status: the design was approved on 2026-12-18; M0 (foundation) is done, and M1 (first edit) is in progress: redit, redit-local run and redit-local setup exist and pass the end-to-end tests through a real sshd, and redit falls back to a terminal editor when no redit-local answers, and setup sets VISUAL and EDITOR in the server's startup file; the owner's first edit on a real server (RD-2.7) is next.
+Edit files on Linux servers in a text editor on your own computer. Inside an SSH session, `redit FILE` (or any program that runs redit as `EDITOR`, such as git, crontab or sudoedit) opens the file in the owner's local editor; pressing Enter in the SSH terminal writes the changes back, and cancelling leaves the file untouched. The owner is blind and uses NVDA on Windows, VoiceOver on macOS and LINDA on Linux (the owner's port of NVDA to the Linux desktop); redit exists because nano is hard with a screen reader. Two Go programs: `redit` on the server, `redit-local` on the owner's computer (decision 0001). Design: `docs/DESIGN.md`. Status: the design was approved on 2026-12-18; M0 (foundation) is done, and M1 (first edit) is in progress: redit, redit-local run and redit-local setup exist and pass the end-to-end tests through a real sshd, and redit falls back to a terminal editor when no redit-local answers, setup sets VISUAL and EDITOR in the server's startup file, and redit-local editor chooses the local editor from those installed; the owner's first edit on a real server (RD-2.7) is next.
 
 ## Commands
 
@@ -42,7 +42,7 @@ Every change updates every doc it affects, in the same task and the same commit:
 
 ## Research, don't guess
 
-If unsure about OpenSSH, sudo, a program that calls an editor, an editor's command line, Go, a screen reader or a tool, use the `/research` skill. Findings go in `docs/research/<topic>.md` with dates, versions and sources. Check that folder and `docs/decisions/` first; six research documents already cover SSH forwarding, editor callers, local editors, prior art, Go tooling and this Claude Code setup.
+If unsure about OpenSSH, sudo, a program that calls an editor, an editor's command line, Go, a screen reader or a tool, use the `/research` skill. Findings go in `docs/research/<topic>.md` with dates, versions and sources. Check that folder and `docs/decisions/` first; seven research documents already cover SSH forwarding, editor callers, local editors, shell startup files, prior art, Go tooling and this Claude Code setup.
 
 ## Writing style
 

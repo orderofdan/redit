@@ -64,8 +64,18 @@ func TestInstalledEditorsOnWindows(t *testing.T) {
 }
 
 // The registry is read through its 64-bit view, with %VARIABLES% expanded:
-// every Windows has its Program Files folder there.
+// every Windows has its Program Files folder there, both as a plain value and
+// as one that names %ProgramFiles%.
 func TestRegistryString(t *testing.T) {
+	expanded, err := registryString(
+		registry.LOCAL_MACHINE,
+		`SOFTWARE\Microsoft\Windows\CurrentVersion`,
+		"ProgramFilesPath",
+		registry.WOW64_64KEY,
+	)
+	if err != nil || !strings.EqualFold(expanded, os.Getenv("ProgramFiles")) {
+		t.Errorf("ProgramFilesPath: %q, %v", expanded, err)
+	}
 	got, err := registryString(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion`,
 		"ProgramFilesDir", registry.WOW64_64KEY)
 	if err != nil ||
