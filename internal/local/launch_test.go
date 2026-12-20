@@ -38,13 +38,17 @@ const (
 
 // fakeEditor adds a line to its record for each start: its arguments,
 // separated by NUL bytes; and it writes its session to a file named like the
-// record with .session added. First it changes each file whose text is editMe
-// to edited, so a test that finds the record knows the edit is saved.
+// record with .session added. First it changes each file whose text starts
+// with the line editMe, as git's message file does before its comments, so
+// that line becomes edited, and a test that finds the record knows the edit
+// is saved.
 func fakeEditor(out string) int {
 	for _, file := range os.Args[1:] {
 		//nolint:gosec // G304: a session's copy, from the helper the test started.
-		if text, err := os.ReadFile(file); err == nil && string(text) == editMe &&
-			os.WriteFile(file, []byte(edited), 0o600) != nil {
+		text, err := os.ReadFile(file)
+		//nolint:gosec // G703: as above.
+		if rest, ok := strings.CutPrefix(string(text), editMe); err == nil && ok &&
+			os.WriteFile(file, []byte(edited+rest), 0o600) != nil {
 			return 1
 		}
 	}

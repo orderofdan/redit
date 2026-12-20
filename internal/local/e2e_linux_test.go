@@ -89,7 +89,7 @@ func TestEditThroughSSHD(t *testing.T) {
 			file := filepath.Join(files, tt.name)
 			writeFiles(t, map[string]string{file: tt.text})
 			_ = os.Remove(editorRan)
-			status, shown := edit(t, file, editorRan, tt.steps, tt.wantLast)
+			status, shown := run(t, remoteRedit+" '"+file+"'", editorRan, tt.steps, tt.wantLast)
 			if status != tt.wantStatus || !strings.HasSuffix(shown, "\n"+tt.wantLast+"\n") {
 				t.Errorf("status %d, the terminal showed %q; want %d and last %q",
 					status, shown, tt.wantStatus, tt.wantLast)
@@ -106,8 +106,117 @@ func TestEditThroughSSHD(t *testing.T) {
 			}
 		})
 	}
+	callers(t, editorRan, editor)
 	if now := masterPID(t); now != master {
 		t.Errorf("the master connection was %s after setup and %s after the edits", master, now)
+	}
+}
+
+// remoteRedit is where setup installs redit on the server.
+const remoteRedit = "~/.local/bin/redit"
+
+// callers runs programs that start redit as their editor, through ssh
+// (RD-3.7): git commit, whose message redit applies; visudo -f on a scratch
+// file, cancelled after the fake editor changed the copy, so visudo finds it
+// unchanged, and then left with x at its own question, so the file stays; and crontab -e, cancelled, so crontab installs
+// nothing and the machine's crontab never changes (.claude/rules/tests.md).
+// Each program runs by the path found here, as the server's PATH may lack
+// /usr/sbin. A program that is not installed is skipped with a note, and
+// fails the test where REDIT_TEST_SSHD is set, as in CI and the wsl command.
+func callers(t *testing.T, editorRan, editor string) {
+	t.Helper()
+	for _, tt := range []struct {
+		name, program string
+		command       func(t *testing.T, program string) (string, func(t *testing.T))
+		steps         []step
+		wantStatus    int
+		wantLast      string
+	}{
+		{
+			name: "git commit", program: "git", command: gitCommit,
+			steps:    []step{{output.Opened([]string{"COMMIT_EDITMSG"}, editor, ""), "\r"}},
+			wantLast: output.Saved("COMMIT_EDITMSG", core.Repairs{}),
+		},
+		{
+			name: "visudo", program: "visudo", command: visudoScratch,
+			// The file is not valid sudoers, so visudo asks what now even
+			// after redit's cancel, on the terminal redit gave back; x
+			// leaves it without saving.
+			steps: []step{
+				{output.Opened([]string{"sudoers.tmp"}, editor, ""), "c"},
+				{"What now? ", "x\r"},
+			},
+			wantLast: output.Cancelled([]string{"sudoers.tmp"}),
+		},
+		{
+			name: "crontab", program: "crontab",
+			command:    func(*testing.T, string) (string, func(*testing.T)) { return "", func(*testing.T) {} },
+			steps:      []step{{output.Opened([]string{"crontab"}, editor, ""), "c"}},
+			wantStatus: exitFailed, wantLast: output.Cancelled([]string{"crontab"}),
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			program, err := exec.LookPath(tt.program)
+			switch {
+			case err != nil && os.Getenv("REDIT_TEST_SSHD") != "":
+				t.Fatalf("%s is not installed, and REDIT_TEST_SSHD is set", tt.program)
+			case err != nil:
+				t.Skipf("%s is not installed", tt.program)
+			}
+			command, check := tt.command(t, program)
+			if command == "" {
+				command = "VISUAL=" + remoteRedit + " '" + program + "' -e"
+			}
+			_ = os.Remove(editorRan)
+			status, shown := run(t, command, editorRan, tt.steps, tt.wantLast)
+			if status != tt.wantStatus || !strings.Contains(shown, tt.wantLast) {
+				t.Errorf(
+					"status %d, the terminal showed %q; want %d and %q",
+					status,
+					shown,
+					tt.wantStatus,
+					tt.wantLast,
+				)
+			}
+			check(t)
+		})
+	}
+}
+
+// gitCommit gives a git commit in a new repository whose message redit edits,
+// and the check that the commit holds the edit.
+func gitCommit(t *testing.T, git string) (string, func(*testing.T)) {
+	t.Helper()
+	repo := t.TempDir()
+	//nolint:gosec // G204: git on the test's own temporary folder.
+	if out, err := exec.CommandContext(t.Context(), git, "init", "-q", repo).
+		CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	command := "cd '" + repo + "' && GIT_EDITOR=" + remoteRedit + " '" + git + "' -c user.name=t " +
+		"-c user.email=t@example.invalid commit -q --allow-empty -e -m 'edit me'"
+	return command, func(t *testing.T) {
+		t.Helper()
+		//nolint:gosec // G204: as above.
+		msg, err := exec.CommandContext(t.Context(), git, "-C", repo, "log", "-1", "--format=%B").
+			Output()
+		if err != nil || strings.TrimSpace(string(msg)) != "edited" {
+			t.Errorf("the commit's message is %q, %v; want the edit", msg, err)
+		}
+	}
+}
+
+// visudoScratch gives visudo -f on a scratch file, which the fake editor
+// changes in visudo's copy, and the check that the file is as it was.
+func visudoScratch(t *testing.T, visudo string) (string, func(*testing.T)) {
+	t.Helper()
+	sudoers := filepath.Join(t.TempDir(), "sudoers")
+	writeFiles(t, map[string]string{sudoers: editMe})
+	return "EDITOR=" + remoteRedit + " '" + visudo + "' -f '" + sudoers + "'", func(t *testing.T) {
+		t.Helper()
+		if text, err := readTestFile(sudoers); err != nil || string(text) != editMe {
+			t.Errorf("visudo's file holds %q, %v; want it unchanged", text, err)
+		}
 	}
 }
 
@@ -133,7 +242,7 @@ func fallBack(t *testing.T, srv sshServer) {
 	if text, err := readTestFile(file); err != nil || string(text) != "fallback\n" {
 		t.Errorf("the file holds %q, %v; the fallback editor did not run", text, err)
 	}
-	status, shown = runFallback(t, srv, "exec ~/.local/bin/redit \"$@\"", file)
+	status, shown = runFallback(t, srv, "exec "+remoteRedit+" \"$@\"", file)
 	if status != exitFailed || !strings.HasSuffix(shown, "\n"+output.FallbackLoop()+"\n") ||
 		strings.Count(shown, "Fallback: ") != 1 {
 		t.Errorf("a fallback that starts redit: status %d; the terminal showed %q", status, shown)
@@ -154,7 +263,7 @@ func runFallback(t *testing.T, srv sshServer, body, file string) (int, string) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	said, err := sshCommand(ctx, "-q", "-tt", "-o", "RemoteCommand=none", testHost,
-		"REDIT_FALLBACK='"+editor+"' ~/.local/bin/redit '"+file+"'").CombinedOutput()
+		"REDIT_FALLBACK='"+editor+"' "+remoteRedit+" '"+file+"'").CombinedOutput()
 	shown := strings.ReplaceAll(string(said), "\r", "")
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		return exitErr.ExitCode(), shown
@@ -260,17 +369,17 @@ type step struct {
 	question, key string
 }
 
-// edit runs redit on the file through ssh with a terminal. It waits for the
-// first question and for the fake editor to run, then at each step presses
-// the key until the next question shows, or the last text when there is no
-// next question. It gives redit's exit status and what the terminal showed.
-func edit(t *testing.T, file, editorRan string, steps []step, last string) (int, string) {
+// run runs a command through ssh with a terminal: redit, or a program that
+// starts redit as its editor. It waits for the first question and for the
+// fake editor to run, then at each step presses the key until the next
+// question shows, or the last text when there is no next question. It gives
+// the command's exit status and what the terminal showed.
+func run(t *testing.T, command, editorRan string, steps []step, last string) (int, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	// RemoteCommand=none: the config's RemoteCommand would refuse a command.
-	cmd := sshCommand(ctx, "-q", "-tt", "-e", "none", "-o", "RemoteCommand=none", testHost,
-		"~/.local/bin/redit '"+file+"'")
+	cmd := sshCommand(ctx, "-q", "-tt", "-e", "none", "-o", "RemoteCommand=none", testHost, command)
 	s := session{ended: make(chan struct{})}
 	cmd.Stdout, cmd.Stderr = &s.out, &s.out
 	var err error
