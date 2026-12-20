@@ -15,7 +15,7 @@ redit writes files on servers, some of them system configuration. Decision 0004 
 - The exception is redit's own files that `redit-local setup` installs on a server, the key and `redit` itself: they are written under a new name and renamed, so each is either as it was or fully replaced, after checking that it is still what setup saw (docs/DESIGN.md, decision 0004 Update 2026-12-19).
 - Before writing, check that the file on the server still has the content that was sent, read through the file that is written; if not, write nothing and ask the user, where only O overwrites and Enter does nothing, and never overwrite silently (RD-3.2).
 - Line endings and byte-order marks: repair only what the editor added (CRLF where the original had none, a BOM the original did not have), and tell the user.
-- redit never calls sudo and never changes privileges. Under sudo it finds the user through `SUDO_UID` (M2), and never trusts `HOME` alone.
+- redit never calls sudo and never changes privileges. Under sudo it finds the user through `SUDO_UID`, in the user database, and never trusts `HOME` alone; it reads that user's sockets and key, and keeps its copies in root's own folder (RD-3.6).
 - The helper never writes outside its sessions folder (use `os.Root`), never takes a path from the other side as anything but a display name, and never runs anything but the configured editor. Session folders and the key are readable only by the owner of the process, on Windows too (an access list, since Unix modes do nothing there).
 - Nothing is sent before both sides pass the handshake. The helper listens on 127.0.0.1 only.
 - The user's edited copy survives every failure, and the message says where it is.
