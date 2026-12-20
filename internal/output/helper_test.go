@@ -3,6 +3,7 @@ package output
 import (
 	"errors"
 	"io/fs"
+	"slices"
 	"testing"
 
 	"github.com/orderofdan/redit/internal/core"
@@ -182,43 +183,67 @@ func TestHelper(t *testing.T) {
 	checkLines(t, tests)
 }
 
-// The choice of editor: the editors found by number, with the one used now
-// marked, whether chosen or by default, or the user's own command, or a choice
-// no longer installed; the question; and what happened.
-func TestEditorChoice(t *testing.T) {
+// The list of editors: a Choose line, which names the user's own command or
+// a choice not installed, then each editor on its own line with its number,
+// marked when it is chosen or used by default.
+func TestChooseEditor(t *testing.T) {
 	t.Parallel()
 	both := []string{"Notepad", "Notepad++"}
-	settings := `C:\Users\u\AppData\Roaming\redit\settings.toml`
-	checkLines(t, []lineTest{
+	head := "Choose: the editor redit-local opens files in."
+	tests := []struct {
+		name string
+		got  []string
+		want []string
+	}{
 		{
 			"none chosen",
 			ChooseEditor(both, EditorNow{}),
-			"Choose: the editor redit-local opens files in. 1, Notepad. 2, Notepad++.",
+			[]string{head, "1, Notepad.", "2, Notepad++."},
 		},
 		{
 			"one chosen", ChooseEditor(both, EditorNow{Chosen: "Notepad++"}),
-			"Choose: the editor redit-local opens files in. 1, Notepad. 2, Notepad++, chosen now.",
+			[]string{head, "1, Notepad.", "2, Notepad++, chosen now."},
 		},
 		{
-			"the default",
-			ChooseEditor(both, EditorNow{Default: "Notepad"}),
-			"Choose: the editor redit-local opens files in. 1, Notepad, used now by default. 2, Notepad++.",
+			"the default", ChooseEditor(both, EditorNow{Default: "Notepad"}),
+			[]string{head, "1, Notepad, used now by default.", "2, Notepad++."},
 		},
 		{
 			"own command",
 			ChooseEditor(both[:1], EditorNow{Own: "MyEditor"}),
-			"Choose: the editor redit-local opens files in. 1, Notepad. Your own command, MyEditor, is chosen now.",
+			[]string{
+				"Choose: the editor redit-local opens files in; your own command, MyEditor, is chosen now.",
+				"1, Notepad.",
+			},
 		},
 		{
 			"a choice not installed",
 			ChooseEditor(both[:1], EditorNow{Missing: "Notepad++"}),
-			"Choose: the editor redit-local opens files in. 1, Notepad. Your choice, Notepad++, is not installed on " +
-				"this computer.",
+			[]string{
+				"Choose: the editor redit-local opens files in; your choice, Notepad++, is not installed on this computer.",
+				"1, Notepad.",
+			},
 		},
+	}
+	for _, tt := range tests {
+		if !slices.Equal(tt.got, tt.want) {
+			t.Errorf("%s: got %q, want %q", tt.name, tt.got, tt.want)
+		}
+		for _, line := range tt.got {
+			checkSpoken(t, line)
+		}
+	}
+}
+
+// The question about the editor, and what happened.
+func TestEditorChoice(t *testing.T) {
+	t.Parallel()
+	settings := `C:\Users\u\AppData\Roaming\redit\settings.toml`
+	checkLines(t, []lineTest{
 		{
 			"ask",
 			AskEditor(),
-			"Which editor? Type its number and press Enter; anything else keeps the editor as it is.",
+			"Which editor? Type its number and press Enter, or press Enter alone to keep the one used now.",
 		},
 		{
 			"saved",

@@ -46,7 +46,7 @@ If unsure about OpenSSH, sudo, a program that calls an editor, an editor's comma
 
 ## Writing style
 
-- What redit and redit-local print: short, a status word first ("Opened", "Saved", "Cancelled", "Problem"), the file's name first in lists, the same wording every time. Problems say what happened and what to do next, in one or two sentences.
+- What redit and redit-local print: short, a status word first ("Opened", "Saved", "Cancelled", "Problem"), the file's name first in lists, the same wording every time. The one exception is a list to choose from: a Choose line, then each choice on its own line with its number first, such as "2, Notepad++.", so a screen reader says each on its own. Problems say what happened and what to do next, in one or two sentences.
 - Docs, task notes, decision records, commit messages and the changelog: plain, complete sentences that say what changed and why. No compressed fragments.
 - Everywhere, including replies to the owner: no tables, no filler or marketing words, no praise, no hedging, no restating.
 

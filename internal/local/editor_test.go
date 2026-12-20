@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,10 +22,11 @@ var testEditors = []EditorRule{
 // testNames are the names the list says for testEditors.
 var testNames = []string{"Notepad", "Notepad++"}
 
-// The choice lists the editors and saves the one picked by number; no
-// number, one out of range, or the editor chosen now keeps it as it is; a
-// stop gives errStopped; a settings file with another problem is not
-// written, and its problem is given.
+// The choice lists the editors and saves the one picked by number. No
+// number, or one out of range, keeps the one used now, and saves it when it is
+// the default, which Notepad is on Windows; the editor chosen now is kept as
+// it is. A stop gives errStopped; a settings file with another problem is
+// not written, and its problem is given.
 func TestEditorChoiceAsk(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -37,6 +39,7 @@ func TestEditorChoiceAsk(t *testing.T) {
 	}{
 		{name: "picked", answer: "2\n", saved: true},
 		{name: "no answer", answer: "", kept: true},
+		{name: "Enter alone", answer: "\n", kept: true},
 		{name: "out of range", answer: "3\n", kept: true},
 		{
 			name:    "the one chosen now",
@@ -55,10 +58,14 @@ func TestEditorChoiceAsk(t *testing.T) {
 				writeFiles(t, map[string]string{file: tt.old})
 			}
 			choice := editorChoice{file: file, found: testEditors, current: tt.current}
-			want := []string{output.ChooseEditor(testNames, choice.now()), output.AskEditor()}
+			now := choice.now()
+			want := slices.Concat(output.ChooseEditor(testNames, now), []string{output.AskEditor()})
+			savedDefault := tt.kept && now.Default != ""
 			switch {
 			case tt.saved:
 				want = append(want, output.EditorSaved("Notepad++", file))
+			case savedDefault:
+				want = append(want, output.EditorSaved(now.Default, file))
 			case tt.kept:
 				want = append(want, output.EditorKept())
 			}
@@ -73,6 +80,7 @@ func TestEditorChoiceAsk(t *testing.T) {
 			}
 			text, _ := readTestFile(file)
 			if tt.saved && !strings.Contains(string(text), `editor = "notepad++"`) ||
+				savedDefault && !strings.Contains(string(text), `editor = "`+defaultEditor+`"`) ||
 				tt.old != "" && string(text) != tt.old {
 				t.Errorf("the file holds %q", text)
 			}
@@ -203,9 +211,10 @@ func TestRunEditor(t *testing.T) {
 	}
 }
 
-// With the editors given: the end of the input keeps the editor, a stop
-// says so and fails, and with none found, the user's own command is kept, or
-// redit-local says it knows none.
+// With the editors given: the end of the input keeps the editor used now,
+// saving the default where there is one, a stop says so and fails, and with
+// none found, the user's own command is kept, or redit-local says it knows
+// none.
 func TestRunEditorCases(t *testing.T) {
 	placesIn(t)
 	file, _ := SettingsFile()
@@ -214,8 +223,15 @@ func TestRunEditorCases(t *testing.T) {
 		status := runEditor(ctx, strings.NewReader(""), &out, &errs, found)
 		return status, out.String(), errs.String()
 	}
-	if status, out, _ := run(t.Context(), testEditors); status != exitOK ||
-		!strings.HasSuffix(out, output.EditorKept()+"\n") {
+	kept := output.EditorKept()
+	if defaultEditor == "notepad" {
+		kept = output.EditorSaved("Notepad", file)
+	}
+	if status, out, _ := run(
+		t.Context(),
+		testEditors,
+	); status != exitOK ||
+		!strings.HasSuffix(out, kept+"\n") {
 		t.Errorf("the end of the input: %d, %q", status, out)
 	}
 	stopped, cancel := context.WithCancel(t.Context())
@@ -261,10 +277,12 @@ func TestSetupChoosesEditor(t *testing.T) {
 	s.config(t, config)
 	file := filepath.Join(t.TempDir(), "settings.toml")
 	s.editor = editorQuestion(file, Settings{}, testEditors)
-	want := strings.Join([]string{
-		output.ChooseEditor(testNames, s.editor.now()), output.AskEditor(),
-		output.EditorSaved("Notepad++", file), output.SetupUnchanged("web1"),
-	}, "\n") + "\n"
+	want := strings.Join(append(
+		output.ChooseEditor(testNames, s.editor.now()),
+		output.AskEditor(),
+		output.EditorSaved("Notepad++", file),
+		output.SetupUnchanged("web1"),
+	), "\n") + "\n"
 	if s.Run(t.Context()) != exitOK || s.out.String() != want {
 		t.Errorf("said %q, errors %q; want %q", s.out, s.err, want)
 	}

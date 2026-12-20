@@ -1,9 +1,6 @@
 package output
 
-import (
-	"strconv"
-	"strings"
-)
+import "strconv"
 
 // EditorNow is the editor redit-local uses now, as the list of editors says
 // it: Chosen, the name of the rule the settings choose, or Default, the name
@@ -14,33 +11,34 @@ type EditorNow struct {
 }
 
 // ChooseEditor lists the editors found on this computer by number, for the
-// user to choose which redit-local opens files in, and says which is used
-// now.
-func ChooseEditor(names []string, now EditorNow) string {
-	var line strings.Builder
-	line.WriteString("Choose: the editor redit-local opens files in.")
+// user to choose which redit-local opens files in: a Choose line, which also
+// names the user's own command or a choice that is not installed, then one
+// line per editor, so a screen reader says each on its own.
+func ChooseEditor(names []string, now EditorNow) []string {
+	head := "Choose: the editor redit-local opens files in"
+	switch {
+	case now.Own != "":
+		head += "; your own command, " + now.Own + ", is chosen now"
+	case now.Missing != "":
+		head += "; your choice, " + now.Missing + ", is not installed on this computer"
+	}
+	lines := []string{head + "."}
 	for i, name := range names {
-		line.WriteString(" " + strconv.Itoa(i+1) + ", " + name)
+		line := strconv.Itoa(i+1) + ", " + name
 		switch name {
 		case now.Chosen:
-			line.WriteString(", chosen now")
+			line += ", chosen now"
 		case now.Default:
-			line.WriteString(", used now by default")
+			line += ", used now by default"
 		}
-		line.WriteString(".")
+		lines = append(lines, line+".")
 	}
-	if now.Own != "" {
-		line.WriteString(" Your own command, " + now.Own + ", is chosen now.")
-	}
-	if now.Missing != "" {
-		line.WriteString(" Your choice, " + now.Missing + ", is not installed on this computer.")
-	}
-	return line.String()
+	return lines
 }
 
 // AskEditor asks for the number of the editor to choose.
 func AskEditor() string {
-	return "Which editor? Type its number and press Enter; anything else keeps the editor as it is."
+	return "Which editor? Type its number and press Enter, or press Enter alone to keep the one used now."
 }
 
 // EditorSaved says the chosen editor is saved in the settings file.

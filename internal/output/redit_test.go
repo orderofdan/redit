@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -341,6 +342,11 @@ func checkLines(t *testing.T, tests []lineTest) {
 	}
 }
 
+// numberedChoice is a line of a list under a Choose line, such as "2,
+// Notepad++.", the one kind of line without a status word: each choice is
+// said on its own, with its number first.
+var numberedChoice = regexp.MustCompile(`^[1-9]\d*, `)
+
 // checkSpoken checks a line for what reads badly with a screen reader: no
 // status word first, control characters, or symbols drawn as tables.
 func checkSpoken(t *testing.T, line string) {
@@ -361,7 +367,7 @@ func checkSpoken(t *testing.T, line string) {
 		"Fallback: ",
 		"Problem: ",
 	}
-	if !hasAnyPrefix(line, words) {
+	if !hasAnyPrefix(line, words) && !numberedChoice.MatchString(line) {
 		t.Errorf("%q does not start with a status word", line)
 	}
 	if strings.ContainsFunc(line, unicode.IsControl) || strings.ContainsAny(line, "|─│┌*#") {
