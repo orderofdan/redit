@@ -138,6 +138,24 @@ func TestRedit(t *testing.T) {
 				"not change /etc/hosts. Your edited copy stays on your computer. Make room there, or fix that folder, then run redit again.",
 		},
 		{
+			"conflict",
+			Conflict(one, 1),
+			"Problem: nginx.conf changed on the server since redit opened it. " +
+				"Press O to write your edit over it, or C to cancel and keep your edited copy.",
+		},
+		{
+			"conflict in several",
+			Conflict(two, 2),
+			"Problem: a.conf and b.conf changed on the server since redit opened them. " +
+				"Press O to write your edits over them, or C to cancel and keep your edited copies.",
+		},
+		{
+			"conflict in one of several",
+			Conflict(one, 3),
+			"Problem: nginx.conf changed on the server since redit opened it. Press O to write all your " +
+				"edits, over that too, or C to cancel all of them and keep your edited copies.",
+		},
+		{
 			"none written",
 			NoneWritten(two),
 			"Unchanged: a.conf and b.conf. redit writes all the files or none.",

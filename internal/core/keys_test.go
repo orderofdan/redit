@@ -2,13 +2,29 @@ package core
 
 import "testing"
 
+// answerTest is a chunk of keys and what it should mean.
+type answerTest struct {
+	name  string
+	chunk string
+	want  Answer
+}
+
+// testAnswers checks what answerOf makes of each chunk.
+func testAnswers(t *testing.T, answerOf func([]byte) Answer, tests []answerTest) {
+	t.Helper()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := answerOf([]byte(tt.chunk)); got != tt.want {
+				t.Errorf("%q gives %v, want %v", tt.chunk, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestAnswerOf(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name  string
-		chunk string
-		want  Answer
-	}{
+	testAnswers(t, AnswerOf, []answerTest{
 		{"Enter", "\r", Apply},
 		{"line feed", "\n", Apply},
 		{"keypad Enter", "\x1bOM", Apply},
@@ -32,13 +48,22 @@ func TestAnswerOf(t *testing.T) {
 		{"a pasted c and Enter", "c\r", NoAnswer},
 		{"an arrow and Enter together", "\x1b[A\r", NoAnswer},
 		{"a character in UTF-8", "é", NoAnswer},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := AnswerOf([]byte(tt.chunk)); got != tt.want {
-				t.Errorf("AnswerOf(%q) = %v, want %v", tt.chunk, got, tt.want)
-			}
-		})
-	}
+	})
+}
+
+func TestConflictAnswerOf(t *testing.T) {
+	t.Parallel()
+	testAnswers(t, ConflictAnswerOf, []answerTest{
+		{"o", "o", Apply},
+		{"O", "O", Apply},
+		{"Enter", "\r", NoAnswer},
+		{"keypad Enter", "\x1bOM", NoAnswer},
+		{"c", "c", Cancel},
+		{"Ctrl+C", "\x03", Cancel},
+		{"Escape", "\x1b", Cancel},
+		{"Escape twice", "\x1b\x1b", Cancel},
+		{"Alt+o is not o", "\x1bo", NoAnswer},
+		{"a pasted o and Enter", "o\r", NoAnswer},
+		{"another key", "y", NoAnswer},
+	})
 }

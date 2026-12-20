@@ -292,14 +292,18 @@ func (s *session) write(decisions []core.Decision) int {
 	var changes []Change
 	var unchanged []string
 	for i, decision := range decisions {
+		t := s.targets[i]
 		if decision.Changed {
-			changes = append(changes, Change{File: s.targets[i].file, Content: decision.Content})
+			changes = append(
+				changes,
+				Change{File: t.file, Content: decision.Content, Original: t.original},
+			)
 		} else {
-			unchanged = append(unchanged, s.targets[i].name)
+			unchanged = append(unchanged, t.name)
 		}
 	}
-	if err := WriteAll(changes, s.ed.Places.Copies, s.ctx.Done()); err != nil {
-		return s.notWritten(err)
+	if status, written := s.writeAll(changes); !written {
+		return status
 	}
 	s.finish(proto.OutcomeSaved)
 	for i, decision := range decisions {
@@ -311,6 +315,55 @@ func (s *session) write(decisions []core.Decision) int {
 		s.ed.say(output.AlsoUnchanged(unchanged))
 	}
 	return exitOK
+}
+
+// writeAll writes the changes, asking before it writes over a file that
+// changed on the server since it was sent, as often as that happens. It gives
+// true when every file was written; otherwise the session has ended, with
+// that status.
+func (s *session) writeAll(changes []Change) (int, bool) {
+	for {
+		err := WriteAll(changes, s.ed.Places.Copies, s.ctx.Done())
+		conflict, isConflict := errors.AsType[*ConflictError](err)
+		switch {
+		case err == nil:
+			return exitOK, true
+		case !isConflict:
+			return s.notWritten(err), false
+		}
+		if status, overwrite := s.askOverwrite(conflict); !overwrite {
+			return status, false
+		}
+		// Write over what each file held when the user was asked, and over
+		// nothing else: a change made during the question is asked about too.
+		for i := range changes {
+			if at := slices.Index(conflict.Files, changes[i].File); at >= 0 {
+				changes[i].Original = conflict.Holds[at]
+			}
+		}
+	}
+}
+
+// askOverwrite says which files changed on the server since redit sent them
+// and asks whether to write over them (owner, 2026-12-20). It gives true when
+// the user pressed O; otherwise the session has ended, with that status.
+func (s *session) askOverwrite(conflict *ConflictError) (int, bool) {
+	var names []string
+	for _, t := range s.targets {
+		if slices.Contains(conflict.Files, t.file) {
+			names = append(names, t.name)
+		}
+	}
+	s.ed.say(output.Conflict(names, len(s.targets)))
+	answer, err := AskConflict(s.ed.TTY, s.ctx.Done())
+	switch {
+	case err != nil:
+		return s.fail(err), false
+	case answer != core.Apply:
+		return s.cancel(), false
+	default:
+		return 0, true
+	}
 }
 
 // notWritten ends a session whose files WriteAll did not write.

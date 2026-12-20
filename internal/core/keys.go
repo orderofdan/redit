@@ -50,6 +50,23 @@ func AnswerOf(chunk []byte) Answer {
 	}
 }
 
+// ConflictAnswerOf reads one chunk of terminal input at the question redit
+// asks when a file changed on the server meanwhile (owner, 2026-12-20): O
+// writes the edit over it, and is Apply; C, Ctrl+C and Escape cancel, as at
+// the first question; Enter decides nothing, so an Enter pressed out of habit
+// cannot overwrite another change. A chunk of several keys decides nothing,
+// as in AnswerOf.
+func ConflictAnswerOf(chunk []byte) Answer {
+	switch keys := splitKeys(string(chunk)); {
+	case len(keys) == 1 && (keys[0] == "o" || keys[0] == "O"):
+		return Apply
+	case AnswerOf(chunk) == Cancel:
+		return Cancel
+	default:
+		return NoAnswer
+	}
+}
+
 // splitKeys splits terminal input into keys: an escape sequence is one key,
 // and so is each other byte. A multi-byte character counts as several keys,
 // which is enough to tell one key from a paste.
