@@ -64,7 +64,7 @@ func lineMode(t *testing.T, tty *os.File) bool {
 // the terminal in raw mode, so that what the test types is read as keys.
 func waitForRaw(t *testing.T, tty *os.File) {
 	t.Helper()
-	// Polling another process's terminal state; synctest cannot fake it.
+	// Polling terminal state, which nothing signals; synctest cannot fake it.
 	if !testutil.Eventually(5*time.Second, func() bool { return !lineMode(t, tty) }) {
 		t.Fatal("the prompt never put the terminal in raw mode")
 	}

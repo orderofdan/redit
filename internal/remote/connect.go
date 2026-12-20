@@ -14,8 +14,9 @@ import (
 	"github.com/orderofdan/redit/internal/proto"
 )
 
-// How long redit waits for a socket to accept, and for the handshake. A socket
-// whose helper is not running accepts, then says nothing or closes.
+// How long redit waits for a socket to accept, and by default for the
+// handshake. A socket whose helper is not running accepts, then says nothing
+// or closes.
 const (
 	dialTimeout      = 2 * time.Second
 	handshakeTimeout = 5 * time.Second
@@ -48,15 +49,19 @@ func sockets(places Places) []socket {
 }
 
 // Connect finds a socket whose helper passes the handshake, trying each in
-// turn. A socket's key is read only once the socket accepts, so a stale
+// turn and giving each socket the time handshake allows to pass it. A socket's key is read only once the socket accepts, so a stale
 // socket from another computer is not mistaken for a missing key. When none
 // passes, it returns the most telling reason: a handshake that failed (a
 // wrong key, another version), then a key that cannot be used, then
 // ErrNoHelper.
-func Connect(ctx context.Context, places Places) (*proto.Conn, net.Conn, error) {
+func Connect(
+	ctx context.Context,
+	places Places,
+	handshake time.Duration,
+) (*proto.Conn, net.Conn, error) {
 	var handshakeErr, keyErr error
 	for _, s := range sockets(places) {
-		conn, raw, err := dial(ctx, s)
+		conn, raw, err := dial(ctx, s, handshake)
 		var key *KeyError
 		switch {
 		case err == nil:
@@ -79,8 +84,12 @@ func first(kept, next error) error {
 }
 
 // dial connects to one socket, reads its key, and runs the handshake within
-// its deadline.
-func dial(ctx context.Context, s socket) (*proto.Conn, net.Conn, error) {
+// the time given.
+func dial(
+	ctx context.Context,
+	s socket,
+	handshake time.Duration,
+) (*proto.Conn, net.Conn, error) {
 	dialer := net.Dialer{Timeout: dialTimeout}
 	raw, err := dialer.DialContext(ctx, "unix", s.path)
 	if err != nil {
@@ -91,7 +100,7 @@ func dial(ctx context.Context, s socket) (*proto.Conn, net.Conn, error) {
 	defer stopHandshake()
 	key, err := readKey(s.key)
 	if err == nil {
-		err = raw.SetDeadline(time.Now().Add(handshakeTimeout))
+		err = raw.SetDeadline(time.Now().Add(handshake))
 	}
 	var conn *proto.Conn
 	if err == nil {

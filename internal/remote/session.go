@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -44,6 +45,9 @@ type Editor struct {
 	// could not.
 	FindFallback func() (string, error)
 	Exec         func(program string, args []string) error
+	// handshake is how long a socket has to pass the handshake; zero means
+	// handshakeTimeout. Tests shorten it, so a silent socket takes no seconds.
+	handshake time.Duration
 }
 
 // Edit runs one session for the files on the command line and returns the
@@ -70,7 +74,7 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 		case <-ctx.Done():
 		}
 	}()
-	conn, raw, err := Connect(ctx, ed.Places)
+	conn, raw, err := Connect(ctx, ed.Places, cmp.Or(ed.handshake, handshakeTimeout))
 	if ctx.Err() != nil { // a signal came while redit was connecting
 		if err == nil {
 			_ = raw.Close()

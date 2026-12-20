@@ -19,7 +19,7 @@ Tests are mandatory:
 - Shared test helpers live in one place per package (`helpers_test.go`), or in `internal/testutil` once two packages need them. Never copy test steps between files.
 - Golden files in `testdata/` for long expected output; update them with a `-update` flag, never by hand.
 - The protocol parser and the line-ending repair have fuzz targets; their seed corpus runs in every test run.
-- Use `testing/synctest` for anything with timeouts, never real sleeps. The one exception is waiting on another process, such as sshd, ssh or a terminal another process sets, or on a buffer nothing signals: poll with `testutil.Eventually` and say why in a comment.
+- Use `testing/synctest` for anything with timeouts, never real sleeps. The one exception is waiting on another process, such as sshd, ssh or a terminal another process sets, or on a buffer nothing signals: poll with `testutil.Eventually` and say why in a comment. Where a timeout runs on real sockets or a pseudo-terminal, which a synctest bubble cannot wait on, a test shortens it through an unexported field and ends every other wait on an event, never a sleep (RD-8).
 
 ## The sandbox
 
