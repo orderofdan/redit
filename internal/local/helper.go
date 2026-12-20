@@ -132,7 +132,7 @@ func (h *Helper) open(m proto.Message, paths, names []string) (*Session, EditorR
 	if err != nil {
 		return nil, EditorRule{}, err
 	}
-	editor := h.Settings.ChosenEditor()
+	editor := h.editorFor(m)
 	for i, f := range m.Files {
 		if err = s.Write(i, f.Content); err != nil {
 			break
@@ -155,6 +155,18 @@ func (h *Helper) open(m proto.Message, paths, names []string) (*Session, EditorR
 		return nil, EditorRule{}, err
 	}
 	return s, editor, nil
+}
+
+// editorFor is the editor that opens a session's files: the chosen one,
+// starting at redit's line when it can and the session has one file. Not for
+// several: Notepad++'s manual does not say which file -n applies to, and
+// systemctl sends no line for several.
+func (h *Helper) editorFor(m proto.Message) EditorRule {
+	editor := h.Settings.ChosenEditor()
+	if len(m.Files) == 1 {
+		editor = editor.AtLine(m.Line)
+	}
+	return editor
 }
 
 // collect waits for the editors of a session to end. The helper does not

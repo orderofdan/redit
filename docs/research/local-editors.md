@@ -211,3 +211,7 @@ On Windows, an installer records where its program is under `SOFTWARE\Microsoft\
 ## Update 2026-12-20, the tab bar
 
 redit's Notepad++ rule no longer passes `-notabbar` (RD-3.1). redit now sends several files in one session, and the owner usually works with them as tabs in one window, so the rule starts Notepad++ as `-multiInst -nosession` with every file, and the tab bar shows; a one-file session shows a single tab. The setting `several_files = "windows"` starts Notepad++ once per file instead. The flags above are unchanged in what they do.
+
+## Update 2026-12-20, starting at a line
+
+Read on 2026-12-20 in the Notepad++ user manual's command-line page, which shows no date or version for the page as a whole ([Notepad++ manual](https://npp-user-manual.org/docs/command-prompt/)). `-n` is "Scroll to indicated line (_LineNumber_) on `filepath`", written `[-nLineNumber]` in the usage line, so the number follows with no space, as in `-n42`. `-c` does the same for a column, `[-cColumnNumber]`. The page says "The order of the options is not important", and that options are case sensitive. It does not say whether `-n` applies to every file on the command line or to one, so redit passes it only when a session has one file (RD-3.3). No option to start classic Notepad or the Notepad from the Microsoft Store at a line was found; this is unverified, as no documentation of Notepad's command line was read for it. Not tested here: running Notepad++ with `-n`, which would open a window.

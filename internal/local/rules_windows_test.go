@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/orderofdan/redit/internal/proto"
+
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -19,7 +21,8 @@ func TestRulesOnWindows(t *testing.T) {
 	if !strings.HasSuffix(strings.ToLower(notepad.Program), `\system32\notepad.exe`) {
 		t.Errorf("notepad's program: %s", notepad.Program)
 	}
-	if len(notepad.Args) > 0 || notepad.Display != "Notepad" || !notepad.oneFile {
+	if len(notepad.Args) > 0 || notepad.Display != "Notepad" || !notepad.oneFile ||
+		notepad.lineArg != "" {
 		t.Errorf("notepad: %+v", notepad)
 	}
 	npp := Rule("notepad++")
@@ -27,7 +30,7 @@ func TestRulesOnWindows(t *testing.T) {
 		t.Fatal("no notepad++ rule")
 	}
 	if !strings.HasSuffix(npp.Program, `\Notepad++\notepad++.exe`) ||
-		npp.Display != "Notepad++" || npp.oneFile {
+		npp.Display != "Notepad++" || npp.oneFile || npp.lineArg != "-n" {
 		t.Errorf("notepad++: %+v", npp)
 	}
 	if want := []string{"-multiInst", "-nosession"}; !slices.Equal(npp.Args, want) {
@@ -95,5 +98,25 @@ func TestRegistryString(t *testing.T) {
 		if got := unquote(in); got != want {
 			t.Errorf("unquote(%q) = %q", in, got)
 		}
+	}
+}
+
+// Notepad++ starts at redit's line for a session of one file, and not for
+// several, where its manual does not say which file the line is for.
+func TestEditorForLine(t *testing.T) {
+	t.Parallel()
+	h := &Helper{Settings: Settings{Editor: "notepad++"}}
+	one := proto.Message{Line: 7, Files: []proto.File{{Path: "/etc/hosts"}}}
+	if args := h.editorFor(
+		one,
+	).Args; !slices.Equal(
+		args,
+		[]string{"-multiInst", "-nosession", "-n7"},
+	) {
+		t.Errorf("one file: %q", args)
+	}
+	two := proto.Message{Line: 7, Files: []proto.File{{Path: "/a"}, {Path: "/b"}}}
+	if args := h.editorFor(two).Args; !slices.Equal(args, []string{"-multiInst", "-nosession"}) {
+		t.Errorf("two files: %q", args)
 	}
 }

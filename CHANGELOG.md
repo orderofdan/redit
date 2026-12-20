@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- Notepad++ opens a file at the line a program asks for, such as the line `systemctl edit` puts the cursor on, when the session has one file.
 - When a file changed on the server while you edited it, redit writes nothing and asks: press O to write your edit over the other change, or C to cancel and keep your edited copy; Enter does nothing at that question.
 - redit edits several files at once, as `sudoedit a.conf b.conf` and `systemctl edit a b` ask: they open together on your computer, one Enter applies all of them, and every file that changed is written, or, when one cannot be, none of them; the setting `several_files` chooses whether they open as tabs in one editor, the default, or each in a window of its own.
 - `redit-local setup HOST` prepares a server for redit: it makes this computer's key, installs redit on the server, copies the key there, and adds its lines for HOST to your SSH config, listing each change and asking before it, and changing nothing when everything is already in place.

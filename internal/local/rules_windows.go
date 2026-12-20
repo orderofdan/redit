@@ -19,8 +19,9 @@ const defaultEditor = "notepad"
 // never another program listed as notepad.exe. Classic Notepad takes the
 // rest of its command line as one file name, so it opens one file per start.
 // Notepad++ gets its own window, without the last session, with a tab for
-// each file; its 64-bit and 32-bit installers and a per-user install each
-// have their own folder.
+// each file, and starts at a line with -nNUMBER; its 64-bit and 32-bit
+// installers and a per-user install each have their own folder. Classic
+// Notepad has no option to start at a line.
 func rules() []EditorRule {
 	return []EditorRule{
 		{
@@ -33,8 +34,9 @@ func rules() []EditorRule {
 		},
 		{
 			Name: "notepad++", Display: "Notepad++", exe: "notepad++.exe",
-			Args:   []string{"-multiInst", "-nosession"},
-			places: nppPlaces(),
+			Args:    []string{"-multiInst", "-nosession"},
+			lineArg: "-n",
+			places:  nppPlaces(),
 		},
 	}
 }

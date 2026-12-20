@@ -31,8 +31,8 @@ var errStopped = errors.New("stopped at the question")
 // saved.
 func (c editorChoice) ask(say func(string), read func() (string, bool)) error {
 	names := make([]string, len(c.found))
-	for i, r := range c.found {
-		names[i] = r.Display
+	for i := range c.found {
+		names[i] = c.found[i].Display
 	}
 	now := c.now()
 	for _, line := range output.ChooseEditor(names, now) {
@@ -65,9 +65,9 @@ func (c editorChoice) ask(say func(string), read func() (string, bool)) error {
 // chosen and the default is installed.
 func (c editorChoice) now() output.EditorNow {
 	display := func(name string) (string, bool) {
-		for _, r := range c.found {
-			if r.Name == name {
-				return r.Display, true
+		for i := range c.found {
+			if c.found[i].Name == name {
+				return c.found[i].Display, true
 			}
 		}
 		return "", false
