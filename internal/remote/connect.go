@@ -4,11 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"syscall"
 	"time"
 
@@ -28,12 +29,34 @@ const (
 var ErrNoHelper = errors.New("no redit-local answered")
 
 // A Connection is what Connect gives: the helper's connection after the
-// handshake, with the socket under it, when one passed, and what it found on
-// the way either way.
+// handshake, with the socket under it, when one passed, the computer it runs
+// on, and whether that socket is proven to be this SSH connection's or the
+// one the user chose; or the computers to choose from; and what it found on
+// the way.
 type Connection struct {
-	Conn  *proto.Conn
-	Raw   net.Conn
-	Found Found
+	Conn     *proto.Conn
+	Raw      net.Conn
+	Computer string
+	Proven   bool
+	Choices  []Choice
+	Found    Found
+}
+
+// A Choice is a computer whose helper passed the handshake, for the user to
+// choose, with the socket that leads to it.
+type Choice struct {
+	Computer string
+	socket   socket
+}
+
+// ConnectOptions are how Connect finds the helper: the time a socket has to
+// pass the handshake; Mine, which says whether a socket belongs to this SSH
+// connection; and AskForOne, which makes a single helper that is not proven
+// to be this connection's a choice too, so the user is asked even then.
+type ConnectOptions struct {
+	Handshake time.Duration
+	Mine      func(net.Conn) bool
+	AskForOne bool
 }
 
 // Found is what Connect found on the way, whatever it returns: the stale
@@ -51,9 +74,10 @@ type NotRemoved struct {
 	Err  error
 }
 
-// A socket is a forwarded socket and the key of the computer it leads to.
+// A socket is a forwarded socket, the name of the computer it leads to, and
+// that computer's key.
 type socket struct {
-	path, key string
+	path, name, key string
 }
 
 // sockets lists the forwarded sockets, redit-NAME.sock, in the order of the
@@ -66,6 +90,7 @@ func sockets(places Places) []socket {
 			if name, ok := core.SocketName(entry.Name()); ok {
 				found = append(found, socket{
 					path: filepath.Join(dir, entry.Name()),
+					name: name,
 					key:  filepath.Join(places.Keys, name+".key"),
 				})
 			}
@@ -74,44 +99,128 @@ func sockets(places Places) []socket {
 	return found
 }
 
-// Connect finds a socket whose helper passes the handshake, trying each in
-// turn and giving each socket the time handshake allows to pass it. A
-// socket's key is read only once the socket accepts, so a stale socket from
-// another computer is not mistaken for a missing key. A socket that refuses
-// the connection has nothing listening: an earlier SSH connection left it
-// behind, which released sshd versions do, and it stops the next
-// connection's forward, so it is removed (removeStale). When none passes, it
-// returns the most telling reason: a handshake that failed (a wrong key,
-// another version), then a key that cannot be used, then ErrNoHelper. What it
-// found comes back either way.
-func Connect(ctx context.Context, places Places, handshake time.Duration) (Connection, error) {
-	var handshakeErr, keyErr error
+// Connect finds the helper to use. It connects to every socket first. A
+// socket that refuses has nothing listening: an earlier SSH connection left it
+// behind, which released sshd versions do, and it stops the next connection's
+// forward, so it is removed (removeStale). Of the sockets that accept, the
+// ones Mine says belong to this SSH connection are the only ones tried when
+// there are any, so files never open on another computer than the one the
+// user types at; otherwise, as inside tmux, every one is tried. A socket's key
+// is read only once it accepts, so a stale socket from another computer is not
+// mistaken for a missing key. The handshakes run at the same time, each
+// within the Handshake time, so a silent socket, such as a sleeping laptop's,
+// delays no other, nor uses up another helper's time to be greeted. When one
+// passes, that is the helper; when several do, or one that is not proven and
+// AskForOne is set, their computers are the Choices, and ConnectTo connects
+// to the one chosen. When none passes, it returns the most telling reason: a
+// handshake that failed (a wrong key, another version), then a key that
+// cannot be used, then ErrNoHelper. What it found comes back either way.
+func Connect(ctx context.Context, places Places, o ConnectOptions) (Connection, error) {
+	return connect(ctx, sockets(places), o)
+}
+
+// ConnectTo connects to the helper of the computer the user chose. It counts
+// as proven: the user said it is the computer they are at.
+func ConnectTo(ctx context.Context, chosen Choice, handshake time.Duration) (Connection, error) {
+	return connect(ctx, []socket{chosen.socket}, ConnectOptions{
+		Handshake: handshake,
+		Mine:      func(net.Conn) bool { return true },
+	})
+}
+
+// connect is Connect for the sockets given.
+func connect(ctx context.Context, candidates []socket, o ConnectOptions) (Connection, error) {
 	var found Found
-	for _, s := range sockets(places) {
-		before, statErr := os.Lstat(s.path)
-		conn, raw, err := dial(ctx, s, handshake)
+	live, proven := onlyOurs(found.reach(ctx, candidates), o.Mine)
+	conns, results := shakeAll(ctx, live, o.Handshake)
+	var passed []Choice
+	var c Connection
+	var handshakeErr, keyErr error
+	for i, err := range results {
 		var key *KeyError
 		switch {
 		case err == nil:
-			return Connection{Conn: conn, Raw: raw, Found: found}, nil
-		case errors.Is(err, syscall.ECONNREFUSED) && statErr == nil:
-			found.removeStale(s.path, before)
-			continue
+			passed = append(passed, Choice{Computer: live[i].name, socket: live[i].socket})
+			c = Connection{Conn: conns[i], Raw: live[i].raw, Computer: live[i].name, Proven: proven}
 		case errors.As(err, &key):
 			keyErr = first(keyErr, err)
 		case !isSilent(err):
 			handshakeErr = first(handshakeErr, err)
 		}
-		found.Reached = found.Reached || !neverReached(err)
 	}
-	return Connection{Found: found}, first(handshakeErr, first(keyErr, ErrNoHelper))
+	switch {
+	case len(passed) == 0:
+		return Connection{Found: found}, first(handshakeErr, first(keyErr, ErrNoHelper))
+	case len(passed) == 1 && (proven || !o.AskForOne):
+		c.Found = found
+		return c, nil
+	default:
+		for i, err := range results {
+			if err == nil {
+				_ = live[i].raw.Close() // the chosen one is connected to again
+			}
+		}
+		return Connection{Choices: passed, Found: found}, nil
+	}
 }
 
-// neverReached says whether a dial found no listener: the socket was gone,
-// refused or did not accept in time.
-func neverReached(err error) bool {
-	var opErr *net.OpError
-	return errors.As(err, &opErr) && opErr.Op == "dial"
+// shakeAll runs the handshake with each socket at the same time, and gives
+// each socket's connection or error in the sockets' order.
+func shakeAll(
+	ctx context.Context,
+	live []reached,
+	handshake time.Duration,
+) ([]*proto.Conn, []error) {
+	conns := make([]*proto.Conn, len(live))
+	errs := make([]error, len(live))
+	var wg sync.WaitGroup
+	for i, r := range live {
+		wg.Go(func() { conns[i], errs[i] = shake(ctx, r, handshake) })
+	}
+	wg.Wait()
+	return conns, errs
+}
+
+// onlyOurs keeps, of the sockets that accepted, those mine says belong to
+// this SSH connection, closing the others, and says so, when there are any;
+// otherwise all.
+func onlyOurs(live []reached, mine func(net.Conn) bool) ([]reached, bool) {
+	ours := slices.DeleteFunc(slices.Clone(live), func(r reached) bool { return !mine(r.raw) })
+	if len(ours) == 0 {
+		return live, false
+	}
+	for _, r := range live {
+		if !slices.Contains(ours, r) {
+			_ = r.raw.Close() // another connection's socket, which is not tried
+		}
+	}
+	return ours, true
+}
+
+// reached is a socket that accepted a connection, and that connection.
+type reached struct {
+	socket
+	raw net.Conn
+}
+
+// reach connects to each socket, within dialTimeout each, removing the stale
+// ones, and gives those that accepted. A socket whose sshd still listens
+// accepts even when its helper is not running.
+func (f *Found) reach(ctx context.Context, candidates []socket) []reached {
+	var live []reached
+	for _, s := range candidates {
+		before, statErr := os.Lstat(s.path)
+		dialer := net.Dialer{Timeout: dialTimeout}
+		raw, err := dialer.DialContext(ctx, "unix", s.path)
+		switch {
+		case err == nil:
+			f.Reached = true
+			live = append(live, reached{socket: s, raw: raw})
+		case errors.Is(err, syscall.ECONNREFUSED) && statErr == nil:
+			f.removeStale(s.path, before)
+		}
+	}
+	return live
 }
 
 // removeStale removes a socket that refused a connection, when it is a socket
@@ -143,37 +252,28 @@ func first(kept, next error) error {
 	return next
 }
 
-// dial connects to one socket, reads its key, and runs the handshake within
-// the time given.
-func dial(
-	ctx context.Context,
-	s socket,
-	handshake time.Duration,
-) (*proto.Conn, net.Conn, error) {
-	dialer := net.Dialer{Timeout: dialTimeout}
-	raw, err := dialer.DialContext(ctx, "unix", s.path)
-	if err != nil {
-		return nil, nil, fmt.Errorf("connect to %s: %w", s.path, err)
-	}
+// shake reads the key of a socket that accepted and runs the handshake
+// within the time given, closing the connection when it fails.
+func shake(ctx context.Context, r reached, handshake time.Duration) (*proto.Conn, error) {
 	// A signal ends the handshake at once rather than at its deadline.
-	stopHandshake := context.AfterFunc(ctx, func() { _ = raw.SetDeadline(time.Now()) })
+	stopHandshake := context.AfterFunc(ctx, func() { _ = r.raw.SetDeadline(time.Now()) })
 	defer stopHandshake()
-	key, err := readKey(s.key)
+	key, err := readKey(r.key)
 	if err == nil {
-		err = raw.SetDeadline(time.Now().Add(handshake))
+		err = r.raw.SetDeadline(time.Now().Add(handshake))
 	}
 	var conn *proto.Conn
 	if err == nil {
-		conn, err = proto.HandshakeRedit(raw, key, rand.Reader)
+		conn, err = proto.HandshakeRedit(r.raw, key, rand.Reader)
 	}
 	if err == nil {
-		err = raw.SetDeadline(time.Time{})
+		err = r.raw.SetDeadline(time.Time{})
 	}
 	if err != nil {
-		_ = raw.Close()
-		return nil, nil, err //nolint:wrapcheck // the key's and proto's errors are read as they are.
+		_ = r.raw.Close()
+		return nil, err //nolint:wrapcheck // the key's and proto's errors are read as they are.
 	}
-	return conn, raw, nil
+	return conn, nil
 }
 
 // isSilent says whether a socket led nowhere: it refused or was gone, closed,
@@ -181,5 +281,5 @@ func dial(
 // and then closes with redit's hello unread, which Linux reports as a reset.
 func isSilent(err error) bool {
 	var netErr net.Error
-	return connectionLost(err) || errors.As(err, &netErr) && netErr.Timeout() || neverReached(err)
+	return connectionLost(err) || errors.As(err, &netErr) && netErr.Timeout()
 }

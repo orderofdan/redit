@@ -6,7 +6,7 @@ redit-local reads one file, `settings.toml`, in a `redit` folder in your config 
 - macOS: `~/Library/Application Support/redit/settings.toml`.
 - Linux: `~/.config/redit/settings.toml`, or under `$XDG_CONFIG_HOME` when it is set.
 
-The file is TOML, read strictly. Keys are lower case and exact: a key redit-local does not know, including `Port` for `port`, a table, or a value of the wrong kind, is a problem that names the key and says what is allowed, so a mistake never goes unnoticed. On Windows, write paths in single quotes, as in the example below: in double quotes, a backslash starts an escape, and `"C:\Tools"` is not valid. redit on the server has one setting, the variable `REDIT_FALLBACK` (below).
+The file is TOML, read strictly. Keys are lower case and exact: a key redit-local does not know, including `Port` for `port`, a table, or a value of the wrong kind, is a problem that names the key and says what is allowed, so a mistake never goes unnoticed. On Windows, write paths in single quotes, as in the example below: in double quotes, a backslash starts an escape, and `"C:\Tools"` is not valid. redit on the server has two settings, the variables `REDIT_FALLBACK` and `REDIT_CHOOSE_COMPUTER` (below).
 
 ## Keys
 
@@ -18,6 +18,8 @@ The file is TOML, read strictly. Keys are lower case and exact: a key redit-loca
 ## redit on the server
 
 - `REDIT_FALLBACK`: the terminal editor redit runs on the server when no redit-local answers, for example when you log in from a computer without redit-local running, or from a phone. It is one program, by name or by path, without arguments, such as `REDIT_FALLBACK=vim`. Unset, redit uses nano, else vi. redit says on the terminal that it falls back, then replaces itself with that editor on the same files, so git, `crontab -e` or `sudoedit` work with it as if they had started it. redit refuses a fallback that is redit itself, and says so when none is found. A fallback that starts redit again, such as `sensible-editor` while `EDITOR` is redit, is stopped: redit sets `REDIT_FALLING_BACK` to its process ID, which the fallback editor keeps, and a redit started by that editor, or by a script it replaced itself with, says so instead of falling back again. A redit started further down, such as by git from a shell inside vi, falls back as usual. Under `sudo`, which clears the environment, `REDIT_FALLBACK` does not arrive, and redit, running as root, uses nano or vi. What the fallback editor writes, such as a backup or swap file, and its exit status, are its own, as if you had started it yourself.
+
+- `REDIT_CHOOSE_COMPUTER`: set it to `ask` to be asked which computer to open files on whenever redit cannot tell that the computer whose redit-local answers is the one you are at, even when only one answers. That happens inside tmux or screen, or when your own connection's forward failed. Unset, redit opens the files on that one computer and names it: "Opened hosts in Notepad++ on laptop. Press Enter to apply, or C to cancel." When helpers on several computers answer, redit always asks. `ask` may be written in any case; another value is said as a problem, and redit goes on as if it were unset. Like `REDIT_FALLBACK`, it does not arrive under `sudo`.
 
 ## Built-in editor rules
 

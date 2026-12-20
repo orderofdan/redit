@@ -22,7 +22,7 @@ func TestRedit(t *testing.T) {
 	tests := []lineTest{
 		{
 			"opened",
-			Opened(one, "Notepad++"),
+			Opened(one, "Notepad++", ""),
 			"Opened nginx.conf in Notepad++. Press Enter to apply, or C to cancel.",
 		},
 		{
@@ -44,7 +44,7 @@ func TestRedit(t *testing.T) {
 				"computer for why, then press Enter to apply again, or C to cancel.",
 		},
 		{
-			"opened several", Opened([]string{"a", "b", "c"}, "Notepad"),
+			"opened several", Opened([]string{"a", "b", "c"}, "Notepad", ""),
 			"Opened a, b and c in Notepad. Press Enter to apply, or C to cancel.",
 		},
 		{
@@ -167,6 +167,21 @@ func TestRedit(t *testing.T) {
 			"Problem: redit could not put the original of /etc/a.conf back (no space left on device), so it may be " +
 				"incomplete, while the other files are unchanged. Your edited copy stays on your computer. The original is kept; " +
 				"put it back with: cp /home/u/.redit/copies/a.conf.123 /etc/a.conf",
+		},
+		{
+			"choose computer, head",
+			ChooseComputer([]string{"desktop-ab12", "laptop"})[0],
+			"Choose: redit-local answers on more than one computer. Press the number of the one you are at, or C to cancel.",
+		},
+		{
+			"choose computer, first",
+			ChooseComputer([]string{"desktop-ab12", "laptop"})[1],
+			"1, desktop-ab12.",
+		},
+		{
+			"choose computer, second",
+			ChooseComputer([]string{"desktop-ab12", "laptop"})[2],
+			"2, laptop.",
 		},
 		{
 			"stale removed",

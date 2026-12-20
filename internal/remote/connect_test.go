@@ -57,8 +57,12 @@ func TestSockets(t *testing.T) {
 	places := Places{SocketDirs: []string{filepath.Join(dir, "missing"), dir}, Keys: keys}
 	got := sockets(places)
 	want := []socket{
-		{path: filepath.Join(dir, "redit-laptop.sock"), key: filepath.Join(keys, "laptop.key")},
-		{path: filepath.Join(dir, "redit-pc.sock"), key: filepath.Join(keys, "pc.key")},
+		{
+			path: filepath.Join(dir, "redit-laptop.sock"),
+			name: "laptop",
+			key:  filepath.Join(keys, "laptop.key"),
+		},
+		{path: filepath.Join(dir, "redit-pc.sock"), name: "pc", key: filepath.Join(keys, "pc.key")},
 	}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("sockets %+v, want %+v", got, want)

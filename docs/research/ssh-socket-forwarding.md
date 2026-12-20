@@ -282,3 +282,7 @@ The end-to-end tests (RD-2.6) now run Ubuntu 24.04's OpenSSH 9.6p1 sshd (package
 - `-o RemoteCommand=none` on the command line overrides a `RemoteCommand` in the config, so such a config does not stop setup. A plain `ssh HOST CMD` with that config is refused by the client ("Cannot execute command-line and remote command"), which is the user's own choice and not setup's concern.
 
 Still not tested: a server whose sshd is 9.8 or later, which runs `sshd-session` from a fixed path, so an unpacked copy would need `SshdSessionPath`; macOS clients; and Windows clients against a real server.
+
+## Update 2026-12-20, the ancestor check tested
+
+Tested in WSL Ubuntu 24.04 with Ubuntu's unprivileged sshd 9.6p1 run by the end-to-end test (RD-3.5): the forwarded socket's listener, as `ss -xlp` shows it, is the `sshd: USER@pts/N` process; the shell that runs a command is its child; `SO_PEERCRED` on a connection to the socket names that process; and `/proc/PID/stat` of each ancestor is readable by the user, so redit's walk finds it. The test now holds a decoy helper on a second socket, which redit passes over; with the check turned off, it asks which computer instead. Still not tested: an sshd run as root with privilege separation, where the research above says the user-privileged child both listens and is the shell's parent; tmux and screen; and `/proc` mounted with `hidepid`, where a process the user cannot see ends the walk, so redit would treat no socket as this connection's and try them all.

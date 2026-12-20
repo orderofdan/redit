@@ -2,6 +2,8 @@ package local
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
+	"github.com/orderofdan/redit/internal/proto"
 	"github.com/orderofdan/redit/internal/testutil"
 )
 
@@ -53,6 +56,7 @@ func TestEditThroughSSHD(t *testing.T) {
 	editorRan := filepath.Join(t.TempDir(), "args")
 	t.Setenv(fakeEditorOut, editorRan)
 	serve(t, setup.Port)
+	decoy(t, srv)
 	editor := programName(os.Args[0])
 	files := t.TempDir()
 	for _, tt := range []struct {
@@ -64,18 +68,18 @@ func TestEditThroughSSHD(t *testing.T) {
 	}{
 		{
 			name: "applied.txt", text: editMe, wantStatus: exitOK,
-			steps:    []step{{output.Opened([]string{"applied.txt"}, editor), "\r"}},
+			steps:    []step{{output.Opened([]string{"applied.txt"}, editor, ""), "\r"}},
 			wantLast: output.Saved("applied.txt", core.Repairs{}), wantText: edited,
 		},
 		{
 			name: "cancelled.txt", text: editMe, wantStatus: exitFailed,
-			steps:    []step{{output.Opened([]string{"cancelled.txt"}, editor), "c"}},
+			steps:    []step{{output.Opened([]string{"cancelled.txt"}, editor, ""), "c"}},
 			wantLast: output.Cancelled([]string{"cancelled.txt"}), wantText: editMe,
 		},
 		{
 			name: "unchanged.txt", text: "leave me\n", wantStatus: exitOK,
 			steps: []step{
-				{output.Opened([]string{"unchanged.txt"}, editor), "\r"},
+				{output.Opened([]string{"unchanged.txt"}, editor, ""), "\r"},
 				{output.NothingChanged([]string{"unchanged.txt"}), "\r"},
 			},
 			wantLast: output.Unchanged([]string{"unchanged.txt"}), wantText: "leave me\n",
@@ -191,6 +195,48 @@ func buildRedit(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return built
+}
+
+// decoy starts a second helper on the server, as redit-local on another
+// computer would be, on a socket of its own with a key the server holds, so it
+// passes the handshake. It runs in a child process, as another computer's
+// sshd is no ancestor of redit; the test itself is one, since it started the
+// sshd. Run through ssh, redit must use the socket of its own connection,
+// whose sshd is its ancestor (RD-3.5), without asking which computer: the
+// edits expect no such question, and the decoy fails the test if a session
+// opens through it.
+func decoy(t *testing.T, srv sshServer) {
+	t.Helper()
+	name := "decoy" + strconv.Itoa(os.Getpid())
+	key := make([]byte, proto.KeySize)
+	_, _ = rand.Read(key)
+	writeFiles(t, map[string]string{
+		filepath.Join(srv.home, ".redit", "keys", name+".key"): hex.EncodeToString(key) + "\n",
+	})
+	socket := filepath.Join(srv.home, ".redit", core.SocketFile(name))
+	opened := filepath.Join(t.TempDir(), "opened")
+	//nolint:gosec // G204: the test binary itself, as the decoy.
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^$")
+	cmd.Env = append(os.Environ(),
+		decoySocket+"="+socket, decoyKey+"="+hex.EncodeToString(key), decoyOpened+"="+opened)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		_ = os.Remove(socket)
+		if _, err := os.Stat(opened); err == nil {
+			t.Error("a session opened through the decoy, the socket of no ancestor")
+		}
+	})
+	// Waiting on another process, which says nothing when it listens.
+	if !testutil.Eventually(10*time.Second, func() bool {
+		info, err := os.Lstat(socket)
+		return err == nil && info.Mode().Type() == os.ModeSocket
+	}) {
+		t.Fatal("the decoy did not listen")
+	}
 }
 
 // serve runs redit-local run, with the test binary as the editor, until the

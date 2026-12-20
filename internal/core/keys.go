@@ -1,5 +1,7 @@
 package core
 
+import "strings"
+
 // Answer is what the user's keys at the prompt mean.
 type Answer int
 
@@ -18,6 +20,10 @@ const (
 	keyEscape   = "\x1b"
 	keypadEnter = "\x1bOM"
 )
+
+// keypadPrefix starts what a key on the number pad sends in application
+// keypad mode.
+const keypadPrefix = "\x1bO"
 
 // AnswerOf reads one chunk of terminal input, as a single read in raw mode
 // returns it (docs/DESIGN.md, The prompt in the SSH terminal). A chunk of one
@@ -65,6 +71,30 @@ func ConflictAnswerOf(chunk []byte) Answer {
 	default:
 		return NoAnswer
 	}
+}
+
+// ChoiceOf reads one chunk of terminal input at a question with choices
+// numbered from 1 to n, at most 9: a digit in that range, also on the number
+// pad, is the choice, with Apply; C, Ctrl+C and Escape cancel, as at the first question; anything else,
+// Enter too, decides nothing. A chunk of several keys decides nothing.
+func ChoiceOf(chunk []byte, n int) (int, Answer) {
+	keys := splitKeys(string(chunk))
+	digit := byte(0)
+	switch {
+	case len(keys) != 1:
+	case len(keys[0]) == 1:
+		digit = keys[0][0]
+	case len(keys[0]) == len(keypadEnter) && strings.HasPrefix(keys[0], keypadPrefix):
+		// The number pad in application keypad mode: ESC O p is 0, q is 1.
+		digit = '0' + keys[0][2] - 'p'
+	}
+	if digit >= '1' && digit <= '9' && int(digit-'0') <= n {
+		return int(digit - '0'), Apply
+	}
+	if AnswerOf(chunk) == Cancel {
+		return 0, Cancel
+	}
+	return 0, NoAnswer
 }
 
 // splitKeys splits terminal input into keys: an escape sequence is one key,

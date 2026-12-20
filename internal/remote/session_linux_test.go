@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"io"
 	"net"
@@ -58,8 +57,10 @@ func newFakeHelper(key []byte, contents ...string) *fakeHelper {
 	return h
 }
 
-// listenOnce listens on dir/redit-NAME.sock and serves one connection.
-func listenOnce(t *testing.T, dir, name string, serve func(net.Conn)) {
+// serveSocket listens on dir/redit-NAME.sock and serves each connection in
+// turn, until the test ends: redit connects twice to a computer chosen from
+// several, once to find it and once to use it.
+func serveSocket(t *testing.T, dir, name string, serve func(net.Conn)) {
 	t.Helper()
 	var lc net.ListenConfig
 	l, err := lc.Listen(t.Context(), "unix", filepath.Join(dir, core.SocketFile(name)))
@@ -68,19 +69,21 @@ func listenOnce(t *testing.T, dir, name string, serve func(net.Conn)) {
 	}
 	t.Cleanup(func() { _ = l.Close() })
 	go func() {
-		c, err := l.Accept()
-		if err != nil {
-			return
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			serve(c)
+			_ = c.Close()
 		}
-		defer func() { _ = c.Close() }()
-		serve(c)
 	}()
 }
 
-// listen serves one session on dir/redit-NAME.sock.
+// listen serves sessions on dir/redit-NAME.sock.
 func (h *fakeHelper) listen(t *testing.T, dir, name string) {
 	t.Helper()
-	listenOnce(t, dir, name, h.serve)
+	serveSocket(t, dir, name, h.serve)
 }
 
 func (h *fakeHelper) serve(raw net.Conn) {
@@ -145,19 +148,12 @@ type editTest struct {
 // with a key of zeros, and a terminal; the helper, if any, listens as pc.
 func newEditTest(t *testing.T, h *fakeHelper) *editTest {
 	t.Helper()
-	key := make([]byte, proto.KeySize)
 	places := Places{
 		SocketDirs: []string{t.TempDir()},
 		Keys:       t.TempDir(),
 		Copies:     filepath.Join(t.TempDir(), "copies"),
 	}
-	if err := os.WriteFile(
-		filepath.Join(places.Keys, "pc.key"),
-		[]byte(hex.EncodeToString(key)+"\n"),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
+	keyFor(t, places, "pc")
 	if h != nil {
 		h.listen(t, places.SocketDirs[0], "pc")
 	}
@@ -174,6 +170,9 @@ func newEditTest(t *testing.T, h *fakeHelper) *editTest {
 			e.fallbackRan = append([]string{program}, args...)
 			return errExecRefused
 		},
+		// Every socket is this connection's, as the one socket of a plain
+		// SSH session is; tests of other computers replace it.
+		mine: func(net.Conn) bool { return true },
 	}
 	return e
 }
@@ -262,7 +261,7 @@ func TestEditApplies(t *testing.T) {
 	h := newFakeHelper(make([]byte, proto.KeySize), "new\r\n")
 	e := newEditTest(t, h)
 	e.start(e.file)
-	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake"))
+	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", ""))
 	e.answer(t, "\r")
 	if status := e.finish(t); status != 0 {
 		t.Fatalf("status %d, problems %q", status, e.errs.String())
@@ -544,7 +543,7 @@ func TestEditCannotConnect(t *testing.T) {
 	t.Run("another version", func(t *testing.T) {
 		t.Parallel()
 		e := newEditTest(t, nil)
-		listenOnce(t, e.ed.Places.SocketDirs[0], "pc", answerVersion2)
+		serveSocket(t, e.ed.Places.SocketDirs[0], "pc", answerVersion2)
 		e.start(e.file)
 		want := output.Problem("", &proto.VersionError{Ours: proto.Version, Theirs: 2})
 		if status := e.finish(
@@ -650,7 +649,7 @@ func TestEditSilentSockets(t *testing.T) {
 			t.Parallel()
 			e := newEditTest(t, nil)
 			e.ed.handshake = tt.handshake
-			listenOnce(t, e.ed.Places.SocketDirs[0], "pc", func(c net.Conn) { tt.serve(t, c) })
+			serveSocket(t, e.ed.Places.SocketDirs[0], "pc", func(c net.Conn) { tt.serve(t, c) })
 			e.start(e.file)
 			if status := e.finish(
 				t,
@@ -734,7 +733,7 @@ func TestEditSignalWhileConnecting(t *testing.T) {
 	t.Parallel()
 	e := newEditTest(t, nil)
 	hello := make(chan struct{})
-	listenOnce(t, e.ed.Places.SocketDirs[0], "pc", func(c net.Conn) {
+	serveSocket(t, e.ed.Places.SocketDirs[0], "pc", func(c net.Conn) {
 		waitForHello(t, c)
 		close(hello)
 		_, _ = io.Copy(io.Discard, c) // silent until redit hangs up
@@ -816,14 +815,8 @@ func TestEditKeysAndSockets(t *testing.T) {
 		other := make([]byte, proto.KeySize)
 		other[0] = 1
 		e := newEditTest(t, newFakeHelper(other))
-		if err := os.WriteFile(
-			filepath.Join(e.ed.Places.Keys, "a.key"),
-			[]byte(strings.Repeat("00", proto.KeySize)),
-			0o600,
-		); err != nil {
-			t.Fatal(err)
-		}
-		listenOnce(t, e.ed.Places.SocketDirs[0], "a", func(c net.Conn) { _ = c.Close() })
+		keyFor(t, e.ed.Places, "a")
+		serveSocket(t, e.ed.Places.SocketDirs[0], "a", func(c net.Conn) { _ = c.Close() })
 		e.start(e.file)
 		want := output.Problem("", proto.ErrWrongKey)
 		if status := e.finish(t); status != 1 || e.errs.String() != want+"\n" {
@@ -863,7 +856,7 @@ func TestEditNoPermission(t *testing.T) {
 	h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
 	e := newEditTest(t, h)
 	e.start(e.file)
-	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake"))
+	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", ""))
 	if err := os.Chmod(e.file, 0o400); err != nil {
 		t.Fatal(err)
 	}
@@ -924,7 +917,7 @@ func TestEditSeveralFiles(t *testing.T) {
 	files := severalFiles(t)
 	names := []string{"a.conf", "b.conf", "c.conf"}
 	e.start(append([]string{"+3"}, files...)...)
-	e.waitForScreen(t, output.Opened(names, "Fake"))
+	e.waitForScreen(t, output.Opened(names, "Fake", ""))
 	e.answer(t, "\r")
 	e.waitForScreen(t, output.NothingChanged(names))
 	e.answer(t, "\r")
@@ -962,7 +955,7 @@ func TestEditSeveralFilesOneFails(t *testing.T) {
 	e := newEditTest(t, h)
 	files := severalFiles(t)
 	e.start(files...)
-	e.waitForScreen(t, output.Opened([]string{"a.conf", "b.conf", "c.conf"}, "Fake"))
+	e.waitForScreen(t, output.Opened([]string{"a.conf", "b.conf", "c.conf"}, "Fake", ""))
 	if err := os.Chmod(files[1], 0o400); err != nil {
 		t.Fatal(err)
 	}
@@ -993,7 +986,7 @@ func TestEditSeveralFilesSameName(t *testing.T) {
 	other := writeTestFile(t, "old\n")
 	e.start(e.file, other)
 	names := []string{e.file, other}
-	e.waitForScreen(t, output.Opened(names, "Fake"))
+	e.waitForScreen(t, output.Opened(names, "Fake", ""))
 	e.answer(t, "c")
 	if status := e.finish(t); status != 1 {
 		t.Errorf("status %d, want 1", status)
@@ -1021,7 +1014,7 @@ func TestEditConflict(t *testing.T) {
 			h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
 			e := newEditTest(t, h)
 			e.start(e.file)
-			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake"))
+			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", ""))
 			if err := os.WriteFile(e.file, []byte("someone else's\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -1054,7 +1047,7 @@ func TestEditConflictInOneOfSeveral(t *testing.T) {
 			e := newEditTest(t, h)
 			files := severalFiles(t)
 			e.start(files...)
-			e.waitForScreen(t, output.Opened([]string{"a.conf", "b.conf", "c.conf"}, "Fake"))
+			e.waitForScreen(t, output.Opened([]string{"a.conf", "b.conf", "c.conf"}, "Fake", ""))
 			if err := os.WriteFile(files[1], []byte("someone else's\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -1120,16 +1113,14 @@ func TestConnectRemovesStale(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	listenOnce(t, dir, "live", func(c net.Conn) { _ = c.Close() })
+	serveSocket(t, dir, "live", func(c net.Conn) { _ = c.Close() })
 	places := Places{SocketDirs: []string{dir}, Keys: t.TempDir()}
-	if err := os.WriteFile(
-		filepath.Join(places.Keys, "live.key"),
-		[]byte(strings.Repeat("00", proto.KeySize)),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	c, err := Connect(t.Context(), places, time.Second)
+	keyFor(t, places, "live")
+	c, err := Connect(
+		t.Context(),
+		places,
+		ConnectOptions{Handshake: time.Second, Mine: thisConnection},
+	)
 	found := c.Found
 	if !errors.Is(err, ErrNoHelper) || !slices.Equal(found.Removed, []string{stale}) ||
 		len(found.NotRemoved) > 0 || !found.Reached {
@@ -1193,4 +1184,191 @@ func TestEditStaleAndKeyMissing(t *testing.T) {
 		t.Errorf("status %d, problems %q", status, e.errs.String())
 	}
 	e.waitForScreen(t, output.StaleRemoved([]string{stale}, false))
+}
+
+// isSocket gives a check, for Editor.mine, that a connection leads to the
+// socket at path: a test cannot run its helpers as redit's ancestors.
+func isSocket(path string) func(net.Conn) bool {
+	return func(c net.Conn) bool { return c.RemoteAddr().String() == path }
+}
+
+// keyFor writes a key of zeros for the computer name, the key every fake
+// helper here holds.
+func keyFor(t *testing.T, places Places, name string) {
+	t.Helper()
+	if err := os.WriteFile(
+		filepath.Join(places.Keys, name+".key"),
+		[]byte(strings.Repeat("00", proto.KeySize)),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Of two sockets whose helpers answer, Connect uses the one that belongs to
+// this connection, and when that one's helper does not answer, it uses no
+// other: the files would open on another computer than the user's.
+func TestConnectThisConnection(t *testing.T) {
+	t.Parallel()
+	for _, silent := range []bool{false, true} {
+		dir := t.TempDir()
+		places := Places{SocketDirs: []string{dir}, Keys: t.TempDir()}
+		for _, name := range []string{"a", "b"} {
+			keyFor(t, places, name)
+		}
+		newFakeHelper(make([]byte, proto.KeySize)).listen(t, dir, "a")
+		if silent {
+			serveSocket(t, dir, "b", func(c net.Conn) { _ = c.Close() })
+		} else {
+			newFakeHelper(make([]byte, proto.KeySize)).listen(t, dir, "b")
+		}
+		b := filepath.Join(dir, core.SocketFile("b"))
+		c, err := Connect(
+			t.Context(),
+			places,
+			ConnectOptions{Handshake: time.Second, Mine: isSocket(b)},
+		)
+		switch {
+		case silent && !errors.Is(err, ErrNoHelper):
+			t.Errorf("silent: error %v, want ErrNoHelper", err)
+		case !silent && (err != nil || c.Raw.RemoteAddr().String() != b):
+			t.Errorf("answering: error %v, connection %+v; want b", err, c)
+		}
+		if c.Raw != nil {
+			_ = c.Raw.Close()
+		}
+	}
+}
+
+// When helpers on two computers answer and neither belongs to this
+// connection, redit asks which computer, one per line with its number, and
+// opens the files there; C cancels.
+func TestEditChoosesComputer(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"2", "c", "signal"} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+			laptop := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+			pc := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+			e := newEditTest(t, pc)
+			keyFor(t, e.ed.Places, "laptop")
+			laptop.listen(t, e.ed.Places.SocketDirs[0], "laptop")
+			e.ed.mine = func(net.Conn) bool { return false }
+			e.start(e.file)
+			for _, line := range output.ChooseComputer([]string{"laptop", "pc"}) {
+				e.waitForScreen(t, line)
+			}
+			if key == "signal" {
+				waitForRaw(t, e.slave)
+				e.stop <- syscall.SIGHUP
+			} else {
+				e.answer(t, key)
+			}
+			if key != "2" {
+				if status := e.finish(t); status != 1 {
+					t.Errorf("status %d", status)
+				}
+				e.waitForScreen(t, output.Cancelled([]string{"hosts"}))
+				for _, h := range []*fakeHelper{laptop, pc} {
+					select {
+					case m := <-h.opened:
+						t.Errorf("a helper was sent %+v", m)
+					default:
+					}
+				}
+				return
+			}
+			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", ""))
+			e.answer(t, "c")
+			e.finish(t)
+			if o := outcomeOf(t, pc); o != proto.OutcomeCancelled {
+				t.Errorf("pc's helper heard %q", o)
+			}
+			select {
+			case m := <-laptop.opened:
+				t.Errorf("the laptop was sent %+v", m)
+			default:
+			}
+		})
+	}
+}
+
+// A computer whose socket is in both socket folders is one choice per socket,
+// and the one chosen is connected to by its socket, never asked about again.
+func TestEditChoosesSameName(t *testing.T) {
+	t.Parallel()
+	pc := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+	e := newEditTest(t, pc)
+	second := t.TempDir()
+	e.ed.Places.SocketDirs = append(e.ed.Places.SocketDirs, second)
+	newFakeHelper(make([]byte, proto.KeySize)).listen(t, second, "pc")
+	e.ed.mine = func(net.Conn) bool { return false }
+	e.start(e.file)
+	for _, line := range output.ChooseComputer([]string{"pc", "pc"}) {
+		e.waitForScreen(t, line)
+	}
+	e.answer(t, "1")
+	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", ""))
+	e.answer(t, "c")
+	if status := e.finish(t); status != 1 {
+		t.Errorf("status %d, problems %q", status, e.errs.String())
+	}
+}
+
+// One helper that is not proven to be on the user's computer opens the files
+// and is named; with AskForOne, the user is asked first, even for one.
+func TestEditUnprovenComputer(t *testing.T) {
+	t.Parallel()
+	for _, ask := range []bool{false, true} {
+		h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+		e := newEditTest(t, h)
+		e.ed.mine = func(net.Conn) bool { return false }
+		e.ed.AskForOne = ask
+		e.start(e.file)
+		if ask {
+			for _, line := range output.ChooseComputer([]string{"pc"}) {
+				e.waitForScreen(t, line)
+			}
+			e.answer(t, "1")
+			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", ""))
+		} else {
+			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "pc"))
+		}
+		e.answer(t, "c")
+		if status := e.finish(t); status != 1 {
+			t.Errorf("ask %v: status %d, problems %q", ask, status, e.errs.String())
+		}
+	}
+}
+
+// The handshakes run at the same time: two sockets that accept and say
+// nothing take one handshake's time, not two, so the helper behind them is
+// still greeted in time and used.
+func TestConnectHandshakesTogether(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	places := Places{SocketDirs: []string{dir}, Keys: t.TempDir()}
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	for _, name := range []string{"a", "b"} { // before c, in the folder's order
+		keyFor(t, places, name)
+		serveSocket(t, dir, name, func(net.Conn) { <-release })
+	}
+	keyFor(t, places, "c")
+	newFakeHelper(make([]byte, proto.KeySize)).listen(t, dir, "c")
+	const handshake = 2 * time.Second
+	start := time.Now()
+	c, err := Connect(t.Context(), places, ConnectOptions{
+		Handshake: handshake,
+		Mine:      func(net.Conn) bool { return false },
+	})
+	if err != nil || c.Computer != "c" {
+		t.Fatalf("connection %+v, error %v; want c", c, err)
+	}
+	_ = c.Raw.Close()
+	// Real sockets: one handshake's wait, with room for a slow machine, and
+	// short of the two a one-at-a-time wait would take.
+	if took := time.Since(start); took >= 2*handshake {
+		t.Errorf("took %v, want less than two handshakes", took)
+	}
 }
