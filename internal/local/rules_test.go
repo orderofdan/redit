@@ -66,3 +66,28 @@ func TestInstalled(t *testing.T) {
 		t.Errorf("found %+v", got)
 	}
 }
+
+// AtLine adds the rule's line option, with the number attached, after its
+// arguments, without changing the rule it came from; a rule without one, or
+// no line, is left as it is.
+func TestAtLine(t *testing.T) {
+	t.Parallel()
+	rule := EditorRule{Args: []string{"-multiInst"}, lineArg: "-n"}
+	if got := rule.AtLine(42).Args; !slices.Equal(got, []string{"-multiInst", "-n42"}) {
+		t.Errorf("at line 42: %q", got)
+	}
+	if !slices.Equal(rule.Args, []string{"-multiInst"}) {
+		t.Errorf("the rule itself changed: %q", rule.Args)
+	}
+	if got := rule.AtLine(0).Args; !slices.Equal(got, rule.Args) {
+		t.Errorf("no line: %q", got)
+	}
+	if got := (EditorRule{Args: []string{"-x"}}).AtLine(
+		42,
+	).Args; !slices.Equal(
+		got,
+		[]string{"-x"},
+	) {
+		t.Errorf("a rule without a line option: %q", got)
+	}
+}

@@ -3,6 +3,7 @@ package local
 import (
 	"os"
 	"slices"
+	"strconv"
 
 	"github.com/orderofdan/redit/internal/output"
 )
@@ -15,6 +16,8 @@ import (
 // installed programs may hold, "" for a program that is only ever at its
 // places, and places are the usual paths, tried after. A rule with oneFile
 // set is an editor that opens one file per start, such as classic Notepad.
+// The option lineArg starts the editor at a line, followed by the number with
+// no space, such as Notepad++'s -n; it is "" for an editor without one.
 type EditorRule struct {
 	Name    string
 	Display string
@@ -23,15 +26,26 @@ type EditorRule struct {
 	exe     string
 	places  []string
 	oneFile bool
+	lineArg string
+}
+
+// AtLine is the rule with its option to start at the line added to its
+// arguments, when it has one and the line is a line: redit sends 0 for none.
+func (r EditorRule) AtLine(line int) EditorRule {
+	if r.lineArg != "" && line > 0 {
+		r.Args = append(slices.Clip(r.Args), r.lineArg+strconv.Itoa(line))
+	}
+	return r
 }
 
 // Rule gives the built-in rule of that name, with its program found where it
 // is installed, or at its first usual place when it is not; or nil.
 func Rule(name string) *EditorRule {
-	for _, r := range rules() {
-		if r.Name == name {
+	all := rules()
+	for i := range all {
+		if r := &all[i]; r.Name == name {
 			r.Program, _ = r.find(listedPrograms, isFile)
-			return &r
+			return r
 		}
 	}
 	return nil
@@ -50,8 +64,9 @@ func installedRules(
 	isFile func(string) bool,
 ) []EditorRule {
 	var found []EditorRule
-	for _, r := range all {
-		if program, ok := r.find(listed, isFile); ok {
+	for i := range all {
+		if program, ok := all[i].find(listed, isFile); ok {
+			r := all[i]
 			r.Program = program
 			found = append(found, r)
 		}
@@ -86,9 +101,10 @@ func isFile(path string) bool {
 
 // RuleNames are the names of the built-in rules, for a message that lists them.
 func RuleNames() []string {
-	var names []string
-	for _, r := range rules() {
-		names = append(names, r.Name)
+	all := rules()
+	names := make([]string, len(all))
+	for i := range all {
+		names[i] = all[i].Name
 	}
 	return names
 }
