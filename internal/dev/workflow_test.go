@@ -43,25 +43,64 @@ func TestWorkflowRunsEndToEndOnLinux(t *testing.T) {
 }
 
 // Pushes and pull requests that only touch docs, Markdown or the backlog do
-// not start the workflow: the files in docsPaths, which the pre-push hook and
-// the stop hook also count as not code. Each pattern has one of the two shapes
-// isCode understands.
+// not start the workflow, unless the Markdown is in internal/ or cmd/: the
+// workflow's paths are ciPaths, which the pre-push hook and the stop hook use
+// as isCode. Each pattern has one of the shapes isCode understands.
 func TestWorkflowSkipsDocsAndBacklog(t *testing.T) {
-	var ignored strings.Builder
-	ignored.WriteString("    paths-ignore:\n")
-	for _, pattern := range docsPaths {
-		ignored.WriteString("      - \"" + pattern + "\"\n")
-		inner := strings.TrimSuffix(strings.TrimPrefix(pattern, "**"), "**")
-		if strings.ContainsAny(inner, "*?[!") || inner == pattern {
-			t.Errorf("isCode cannot match the pattern %q", pattern)
+	var paths strings.Builder
+	paths.WriteString("    paths:\n")
+	for _, pattern := range ciPaths {
+		paths.WriteString("      - \"" + pattern + "\"\n")
+		if !isCodeShape(strings.TrimPrefix(pattern, "!")) {
+			t.Errorf("isCode cannot match the pattern %q as GitHub does", pattern)
 		}
 	}
-	if got := strings.Count(readWorkflow(t), ignored.String()); got != 2 {
-		t.Errorf("want docsPaths as paths-ignore for push and pull_request, found it %d times", got)
+	workflow := readWorkflow(t)
+	if got := strings.Count(workflow, paths.String()); got != 2 {
+		t.Errorf("want ciPaths as paths for push and pull_request, found it %d times", got)
 	}
-	for _, name := range []string{"README.md", "docs/DESIGN.md", "backlog/tasks/rd-1.md"} {
-		if isCode(name) {
-			t.Errorf("isCode counts %s as code, but the workflow ignores it", name)
+	if strings.Contains(workflow, "paths-ignore:") {
+		t.Error("the workflow has paths-ignore, which GitHub refuses alongside paths")
+	}
+}
+
+// isCodeShape says whether a glob is one of the three shapes isCode matches as
+// GitHub does: "**", "**" and an ending with no slash, or a folder and "/**".
+func isCodeShape(glob string) bool {
+	if glob == "**" {
+		return true
+	}
+	if end, ok := strings.CutPrefix(glob, "**"); ok {
+		return !strings.ContainsAny(end, "*?[!/")
+	}
+	dir, ok := strings.CutSuffix(glob, "/**")
+	return ok && dir != "" && !strings.ContainsAny(dir, "*?[!")
+}
+
+// isCode follows GitHub's filters: the last matching pattern decides.
+func TestIsCode(t *testing.T) {
+	tests := []struct {
+		name string
+		code bool
+	}{
+		{"README.md", false},
+		{".claude/rules/go.md", false},
+		{"docs/DESIGN.md", false},
+		{"docs/research/a.txt", false},
+		{"backlog/tasks/rd-1.md", false},
+		{"backlog/config.yml", false},
+		{"internal/local/dist/README.md", true},
+		{"cmd/redit/notes.md", true},
+		{"internal/dev/stop.go", true},
+		{"go.mod", true},
+		{".github/workflows/verify.yml", true},
+		{"scripts/backlog", true},
+		{"internal.md", false},
+		{"docs.txt", true},
+	}
+	for _, tt := range tests {
+		if got := isCode(tt.name); got != tt.code {
+			t.Errorf("isCode(%q) = %v, want %v", tt.name, got, tt.code)
 		}
 	}
 }

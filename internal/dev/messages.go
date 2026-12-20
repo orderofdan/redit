@@ -161,7 +161,7 @@ func msgVerifyingCommit(commit string) string {
 
 func msgDocsOnly(commit string) string {
 	return msgSkipped("verify and fuzzing of commit " + commit +
-		", which changes only Markdown, docs/ and backlog/; CI skips it too")
+		", which changes only docs/, backlog/, or Markdown outside internal/ and cmd/; CI skips it too")
 }
 
 func msgFuzzing(target, dir string) string {

@@ -206,7 +206,7 @@ func TestMessages(t *testing.T) {
 		{
 			"docs only",
 			msgDocsOnly("abc"),
-			"Skipped: verify and fuzzing of commit abc, which changes only Markdown, docs/ and backlog/; CI skips it too.",
+			"Skipped: verify and fuzzing of commit abc, which changes only docs/, backlog/, or Markdown outside internal/ and cmd/; CI skips it too.",
 		},
 	}
 	for _, tt := range tests {

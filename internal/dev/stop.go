@@ -36,24 +36,28 @@ func stop(ctx context.Context, e *env) error {
 	return nil
 }
 
-// docsPaths are the files CI does not run verify for, as paths-ignore in
-// .github/workflows/verify.yml lists them: Markdown anywhere, docs/ and
-// backlog/. "**X" matches every file ending in X, and "D/**" every file in D.
-var docsPaths = []string{"**.md", "docs/**", "backlog/**"}
+// ciPaths are the files CI runs verify for, as paths in the workflow
+// .github/workflows/verify.yml lists them, in order. That is everything but
+// Markdown, docs/ and backlog/, and again everything in internal/ and cmd/,
+// where a program can embed Markdown: the dist folder in internal/local needs
+// its README.md. As in GitHub's filters, the last pattern that matches a file
+// decides, and a pattern that starts with an exclamation mark excludes. The
+// pattern "**" matches every file, "**X" every file ending in X, and "D/**"
+// every file in D.
+var ciPaths = []string{"**", "!**.md", "!docs/**", "!backlog/**", "internal/**", "cmd/**"}
 
 // isCode says whether a changed file is code, settings or tooling, as opposed
-// to tasks and docs. Markdown in internal/ and cmd/ is code, because a program
-// can embed it: //go:embed dist needs internal/local/dist/README.md.
+// to tasks and docs: one CI runs verify for.
 func isCode(name string) bool {
-	if strings.HasPrefix(name, "internal/") || strings.HasPrefix(name, "cmd/") {
-		return true
-	}
-	return !slices.ContainsFunc(docsPaths, func(pattern string) bool {
-		if end, ok := strings.CutPrefix(pattern, "**"); ok {
-			return strings.HasSuffix(name, end)
+	code := false
+	for _, pattern := range ciPaths {
+		glob, exclude := strings.CutPrefix(pattern, "!")
+		if end, ok := strings.CutPrefix(glob, "**"); ok && strings.HasSuffix(name, end) ||
+			!ok && strings.HasPrefix(name, strings.TrimSuffix(glob, "**")) {
+			code = !exclude
 		}
-		return strings.HasPrefix(name, strings.TrimSuffix(pattern, "**"))
-	})
+	}
+	return code
 }
 
 func isTask(name string) bool {

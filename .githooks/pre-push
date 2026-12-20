@@ -1,7 +1,7 @@
 #!/bin/sh
 # Refuses a push when verify or short fuzzing fails on a pushed commit. Both run
 # on the commit itself, in a temporary worktree, so unfinished work in the folder
-# does not count. A commit that changes only Markdown, docs/ or backlog/, the
-# files CI ignores, is not checked.
+# does not count. A commit that changes only docs/, backlog/, or Markdown
+# outside internal/ and cmd/, the files CI ignores, is not checked.
 cd "$(dirname "$0")/.." || exit 1
 exec go run ./internal/dev guard pre-push

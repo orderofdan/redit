@@ -239,7 +239,7 @@ func TestPrePushSkipsDocsOnly(t *testing.T) {
 				t.Errorf("verified %v, want %v; commands %q", verified, tt.verified, r.lines())
 			}
 			skipped := "Skipped: verify and fuzzing of commit efefefe, which changes only " +
-				"Markdown, docs/ and backlog/; CI skips it too."
+				"docs/, backlog/, or Markdown outside internal/ and cmd/; CI skips it too."
 			if got := outputLines(buf); !verified && !slices.Equal(got, []string{skipped}) {
 				t.Errorf("output %q", got)
 			}

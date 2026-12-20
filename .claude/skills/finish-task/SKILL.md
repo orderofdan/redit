@@ -15,5 +15,5 @@ Finish task $ARGUMENTS. Stop and report at the first step that fails; fix it, th
 7. If people using redit would notice the change, add one sentence under `## [Unreleased]` in `CHANGELOG.md`, written for them.
 8. If a choice with real alternatives was made, add a decision record in `docs/decisions/`, or a dated Update section to the one it changes.
 9. `scripts/backlog task edit $ARGUMENTS --final-summary "<what changed, how to try it, what still needs testing by the owner>" -s Done`. If this was the last open subtask, finish the parent too.
-10. Commit with a Conventional Commits message (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `refactor:`) that names the task ID, in plain complete sentences. Push to main; the owner has agreed to pushes (CLAUDE.md, Commands), and the pre-push hook runs verify first, unless the push changes only Markdown, `docs/` or `backlog/`.
+10. Commit with a Conventional Commits message (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `refactor:`) that names the task ID, in plain complete sentences. Push to main; the owner has agreed to pushes (CLAUDE.md, Commands), and the pre-push hook runs verify first, unless the push changes only `docs/`, `backlog/`, or Markdown outside `internal/` and `cmd/`.
 11. Tell the owner in two or three plain sentences what is done and what they need to try, with the exact commands. No tables.
