@@ -1,7 +1,8 @@
 #!/bin/sh
 # Refuses a commit that stages a secrets file, or Go files that are badly
 # formatted or fail lint. The full verify runs before each push (pre-push),
-# unless the push changes only Markdown, docs/ or backlog/.
+# unless the push changes only docs/, backlog/, or Markdown outside internal/
+# and cmd/.
 # Enabled by go run ./internal/dev setup, which sets core.hooksPath to .githooks.
 cd "$(dirname "$0")/.." || exit 1
 exec go run ./internal/dev guard pre-commit
