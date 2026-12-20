@@ -26,6 +26,7 @@ func TestReadKey(t *testing.T) {
 	}
 	if key, err := readKey(
 		write("good.key", strings.Repeat("ab", proto.KeySize)+"\n"),
+		os.Getuid(),
 	); err != nil ||
 		len(key) != proto.KeySize ||
 		key[0] != 0xab {
@@ -37,7 +38,7 @@ func TestReadKey(t *testing.T) {
 		"wrong length": write("short.key", "abcd"),
 	} {
 		var keyErr *KeyError
-		if _, err := readKey(file); !errors.As(err, &keyErr) || keyErr.File != file {
+		if _, err := readKey(file, os.Getuid()); !errors.As(err, &keyErr) || keyErr.File != file {
 			t.Errorf("%s: error %v, want a KeyError naming the file", name, err)
 		}
 	}
@@ -54,15 +55,21 @@ func TestSockets(t *testing.T) {
 		}
 	}
 	keys := t.TempDir()
-	places := Places{SocketDirs: []string{filepath.Join(dir, "missing"), dir}, Keys: keys}
+	places := Places{SocketDirs: []string{filepath.Join(dir, "missing"), dir}, Keys: keys, Owner: 7}
 	got := sockets(places)
 	want := []socket{
 		{
-			path: filepath.Join(dir, "redit-laptop.sock"),
-			name: "laptop",
-			key:  filepath.Join(keys, "laptop.key"),
+			path:  filepath.Join(dir, "redit-laptop.sock"),
+			name:  "laptop",
+			key:   filepath.Join(keys, "laptop.key"),
+			owner: 7,
 		},
-		{path: filepath.Join(dir, "redit-pc.sock"), name: "pc", key: filepath.Join(keys, "pc.key")},
+		{
+			path:  filepath.Join(dir, "redit-pc.sock"),
+			name:  "pc",
+			key:   filepath.Join(keys, "pc.key"),
+			owner: 7,
+		},
 	}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("sockets %+v, want %+v", got, want)

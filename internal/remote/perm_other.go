@@ -2,12 +2,27 @@
 
 package remote
 
-import "io/fs"
+import (
+	"io/fs"
+	"os"
+)
 
 // ownedByMe says whether the user running redit owns a file. Windows, where
 // this version builds for tests, has no Unix owners, so every file counts.
 func ownedByMe(fs.FileInfo) bool {
 	return true
+}
+
+// ownedBy says whether the user with that ID owns a file; on Windows every
+// file counts, as for ownedByMe.
+func ownedBy(fs.FileInfo, int) bool {
+	return true
+}
+
+// openKey opens a key file; Windows, where this version only builds for
+// tests, has no pipes or links in the way the Unix version guards against.
+func openKey(file string) (*os.File, error) {
+	return os.Open(file) //nolint:gosec,wrapcheck // G304: as on Unix; readKey wraps it.
 }
 
 // private says whether only its owner can read a file. Windows keeps that in

@@ -74,10 +74,11 @@ type NotRemoved struct {
 	Err  error
 }
 
-// A socket is a forwarded socket, the name of the computer it leads to, and
-// that computer's key.
+// A socket is a forwarded socket, the name of the computer it leads to, that
+// computer's key, and the ID of the user both belong to.
 type socket struct {
 	path, name, key string
+	owner           int
 }
 
 // sockets lists the forwarded sockets, redit-NAME.sock, in the order of the
@@ -89,9 +90,10 @@ func sockets(places Places) []socket {
 		for _, entry := range entries {
 			if name, ok := core.SocketName(entry.Name()); ok {
 				found = append(found, socket{
-					path: filepath.Join(dir, entry.Name()),
-					name: name,
-					key:  filepath.Join(places.Keys, name+".key"),
+					path:  filepath.Join(dir, entry.Name()),
+					name:  name,
+					key:   filepath.Join(places.Keys, name+".key"),
+					owner: places.Owner,
 				})
 			}
 		}
@@ -210,30 +212,33 @@ func (f *Found) reach(ctx context.Context, candidates []socket) []reached {
 	var live []reached
 	for _, s := range candidates {
 		before, statErr := os.Lstat(s.path)
+		// Only a socket of the owner's is connected to, as sshd makes it:
+		// under sudo, a link or another file the user put in their folder
+		// would make root connect where the user could not.
+		if statErr != nil || before.Mode().Type() != fs.ModeSocket || !ownedBy(before, s.owner) {
+			continue
+		}
 		dialer := net.Dialer{Timeout: dialTimeout}
 		raw, err := dialer.DialContext(ctx, "unix", s.path)
 		switch {
 		case err == nil:
 			f.Reached = true
 			live = append(live, reached{socket: s, raw: raw})
-		case errors.Is(err, syscall.ECONNREFUSED) && statErr == nil:
-			f.removeStale(s.path, before)
+		case errors.Is(err, syscall.ECONNREFUSED):
+			f.removeStale(s, before)
 		}
 	}
 	return live
 }
 
-// removeStale removes a socket that refused a connection, when it is a socket
-// of the user's and still the file it was before: sshd with
+// removeStale removes a socket that refused a connection, a socket of the
+// places' owner (reach), when it is still the file it was before: sshd with
 // StreamLocalBindUnlink may have replaced it with a live one meanwhile, and
 // the window left for that is a few system calls wide. Only redit-NAME.sock
-// files listed in redit's own folders come here (sockets), and Lstat sees a
-// link as a link, so a link to a socket elsewhere is not a socket. A file that
-// is not a socket refuses too, and is left alone.
-func (f *Found) removeStale(path string, before os.FileInfo) {
-	if before.Mode().Type() != fs.ModeSocket || !ownedByMe(before) {
-		return
-	}
+// files listed in redit's own folders come here (sockets), and only sockets:
+// Lstat sees a link as a link, so a link to a socket elsewhere is not one.
+func (f *Found) removeStale(s socket, before os.FileInfo) {
+	path := s.path
 	if now, err := os.Lstat(path); err != nil || !os.SameFile(before, now) {
 		return
 	}
@@ -258,7 +263,7 @@ func shake(ctx context.Context, r reached, handshake time.Duration) (*proto.Conn
 	// A signal ends the handshake at once rather than at its deadline.
 	stopHandshake := context.AfterFunc(ctx, func() { _ = r.raw.SetDeadline(time.Now()) })
 	defer stopHandshake()
-	key, err := readKey(r.key)
+	key, err := readKey(r.key, r.owner)
 	if err == nil {
 		err = r.raw.SetDeadline(time.Now().Add(handshake))
 	}

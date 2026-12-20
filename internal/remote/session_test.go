@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"os"
 	"slices"
 	"testing"
 
@@ -17,7 +18,10 @@ import (
 func TestEditRefusesNoFile(t *testing.T) {
 	t.Parallel()
 	var errs bytes.Buffer
-	ed := Editor{Places: Places{SocketDirs: []string{t.TempDir()}}, Errors: &errs}
+	ed := Editor{
+		Places: Places{SocketDirs: []string{t.TempDir()}, Owner: os.Getuid()},
+		Errors: &errs,
+	}
 	want := "Problem: no file was named. Run redit with the file to edit, for example: redit /etc/hosts\n"
 	if status := ed.Edit(context.Background(), nil); status != 1 || errs.String() != want {
 		t.Errorf("status %d, problems %q", status, errs.String())

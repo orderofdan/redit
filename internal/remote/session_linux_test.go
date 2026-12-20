@@ -152,6 +152,7 @@ func newEditTest(t *testing.T, h *fakeHelper) *editTest {
 		SocketDirs: []string{t.TempDir()},
 		Keys:       t.TempDir(),
 		Copies:     filepath.Join(t.TempDir(), "copies"),
+		Owner:      os.Getuid(),
 	}
 	keyFor(t, places, "pc")
 	if h != nil {
@@ -1114,7 +1115,7 @@ func TestConnectRemovesStale(t *testing.T) {
 		t.Fatal(err)
 	}
 	serveSocket(t, dir, "live", func(c net.Conn) { _ = c.Close() })
-	places := Places{SocketDirs: []string{dir}, Keys: t.TempDir()}
+	places := Places{SocketDirs: []string{dir}, Keys: t.TempDir(), Owner: os.Getuid()}
 	keyFor(t, places, "live")
 	c, err := Connect(
 		t.Context(),
@@ -1212,7 +1213,7 @@ func TestConnectThisConnection(t *testing.T) {
 	t.Parallel()
 	for _, silent := range []bool{false, true} {
 		dir := t.TempDir()
-		places := Places{SocketDirs: []string{dir}, Keys: t.TempDir()}
+		places := Places{SocketDirs: []string{dir}, Keys: t.TempDir(), Owner: os.Getuid()}
 		for _, name := range []string{"a", "b"} {
 			keyFor(t, places, name)
 		}
@@ -1347,7 +1348,7 @@ func TestEditUnprovenComputer(t *testing.T) {
 func TestConnectHandshakesTogether(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	places := Places{SocketDirs: []string{dir}, Keys: t.TempDir()}
+	places := Places{SocketDirs: []string{dir}, Keys: t.TempDir(), Owner: os.Getuid()}
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	for _, name := range []string{"a", "b"} { // before c, in the folder's order
@@ -1370,5 +1371,33 @@ func TestConnectHandshakesTogether(t *testing.T) {
 	// short of the two a one-at-a-time wait would take.
 	if took := time.Since(start); took >= 2*handshake {
 		t.Errorf("took %v, want less than two handshakes", took)
+	}
+}
+
+// Connect touches only sockets of the places' owner: under sudo, root goes
+// through the sudo user's folder, and a socket of anyone else, here the test
+// user's own while the owner is another, is neither connected to nor removed.
+func TestConnectOtherOwner(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	places := Places{SocketDirs: []string{dir}, Keys: t.TempDir(), Owner: os.Getuid() + 1}
+	stale := staleSocket(t, dir, "old")
+	keyFor(t, places, "pc")
+	h := newFakeHelper(make([]byte, proto.KeySize))
+	h.listen(t, dir, "pc")
+	c, err := Connect(
+		t.Context(),
+		places,
+		ConnectOptions{Handshake: time.Second, Mine: thisConnection},
+	)
+	if !errors.Is(err, ErrNoHelper) || len(c.Found.Removed) > 0 || c.Found.Reached {
+		t.Errorf(
+			"found %+v, error %v; want no helper, nothing removed and nothing reached",
+			c.Found,
+			err,
+		)
+	}
+	if _, err := os.Lstat(stale); err != nil {
+		t.Errorf("another user's stale socket was removed: %v", err)
 	}
 }

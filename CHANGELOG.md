@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- Programs run with sudo whose editor is redit, such as `sudo visudo` and `sudo systemctl edit`, open the file on your computer through your own connection and key.
 - redit opens files on the computer you are connected from when several computers' redit-local could answer. Inside tmux, where it cannot tell, it uses the computer whose redit-local answers and names it, and asks which one you are at when several do, or always with `REDIT_CHOOSE_COMPUTER=ask`.
 - redit removes a socket an earlier SSH connection left behind on the server, which stops later connections from reaching redit-local, says so, and tells you to reconnect when that was the cause.
 - Notepad++ opens a file at the line a program asks for, such as the line `systemctl edit` puts the cursor on, when the session has one file.
