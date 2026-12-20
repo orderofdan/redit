@@ -68,18 +68,18 @@ func TestEditThroughSSHD(t *testing.T) {
 	}{
 		{
 			name: "applied.txt", text: editMe, wantStatus: exitOK,
-			steps:    []step{{output.Opened([]string{"applied.txt"}, editor, ""), "\r"}},
+			steps:    []step{{output.Opened([]string{"applied.txt"}, editor, "", nil), "\r"}},
 			wantLast: output.Saved("applied.txt", core.Repairs{}), wantText: edited,
 		},
 		{
 			name: "cancelled.txt", text: editMe, wantStatus: exitFailed,
-			steps:    []step{{output.Opened([]string{"cancelled.txt"}, editor, ""), "c"}},
+			steps:    []step{{output.Opened([]string{"cancelled.txt"}, editor, "", nil), "c"}},
 			wantLast: output.Cancelled([]string{"cancelled.txt"}), wantText: editMe,
 		},
 		{
 			name: "unchanged.txt", text: "leave me\n", wantStatus: exitOK,
 			steps: []step{
-				{output.Opened([]string{"unchanged.txt"}, editor, ""), "\r"},
+				{output.Opened([]string{"unchanged.txt"}, editor, "", nil), "\r"},
 				{output.NothingChanged([]string{"unchanged.txt"}), "\r"},
 			},
 			wantLast: output.Unchanged([]string{"unchanged.txt"}), wantText: "leave me\n",
@@ -134,7 +134,7 @@ func callers(t *testing.T, editorRan, editor string) {
 	}{
 		{
 			name: "git commit", program: "git", command: gitCommit,
-			steps:    []step{{output.Opened([]string{"COMMIT_EDITMSG"}, editor, ""), "\r"}},
+			steps:    []step{{output.Opened([]string{"COMMIT_EDITMSG"}, editor, "", nil), "\r"}},
 			wantLast: output.Saved("COMMIT_EDITMSG", core.Repairs{}),
 		},
 		{
@@ -146,7 +146,7 @@ func callers(t *testing.T, editorRan, editor string) {
 		{
 			name: "crontab", program: "crontab",
 			command:    func(*testing.T, string) (string, func(*testing.T)) { return "", func(*testing.T) {} },
-			steps:      []step{{output.Opened([]string{"crontab"}, editor, ""), "c"}},
+			steps:      []step{{output.Opened([]string{"crontab"}, editor, "", nil), "c"}},
 			wantStatus: exitFailed, wantLast: output.Cancelled([]string{"crontab"}),
 		},
 	} {
