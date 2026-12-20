@@ -1013,3 +1013,77 @@ func TestEditSeveralFilesSameName(t *testing.T) {
 	}
 	e.waitForScreen(t, output.Cancelled(names))
 }
+
+// A file that changed on the server during the edit is not written until the
+// user presses O at the question that says so; C leaves the other change and
+// cancels, with status 1, and the helper keeps the copy.
+func TestEditConflict(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		key, want  string
+		wantStatus int
+		wantLast   string
+		outcome    proto.Outcome
+	}{
+		{"o", "new\n", 0, output.Saved("hosts", core.Repairs{}), proto.OutcomeSaved},
+		{"c", "someone else's\n", 1, output.Cancelled([]string{"hosts"}), proto.OutcomeCancelled},
+	}
+	for _, tt := range tests {
+		t.Run(tt.key, func(t *testing.T) {
+			t.Parallel()
+			h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+			e := newEditTest(t, h)
+			e.start(e.file)
+			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake"))
+			if err := os.WriteFile(e.file, []byte("someone else's\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			e.answer(t, "\r")
+			e.waitForScreen(t, output.Conflict([]string{"hosts"}, 1))
+			e.answer(t, tt.key)
+			if status := e.finish(t); status != tt.wantStatus {
+				t.Errorf("status %d, problems %q", status, e.errs.String())
+			}
+			e.waitForScreen(t, tt.wantLast)
+			if got := readTestFile(t, e.file); got != tt.want {
+				t.Errorf("file holds %q, want %q", got, tt.want)
+			}
+			if o := outcomeOf(t, h); o != tt.outcome {
+				t.Errorf("outcome %q", o)
+			}
+		})
+	}
+}
+
+// In a session of several files, the question names only the file that
+// changed, and its answer is for all of them: O writes every file, C none.
+func TestEditConflictInOneOfSeveral(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"o", "c"} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+			h := newFakeHelper(make([]byte, proto.KeySize))
+			h.replies = [][]string{{"A\n", "B\n", "C\n"}}
+			e := newEditTest(t, h)
+			files := severalFiles(t)
+			e.start(files...)
+			e.waitForScreen(t, output.Opened([]string{"a.conf", "b.conf", "c.conf"}, "Fake"))
+			if err := os.WriteFile(files[1], []byte("someone else's\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			e.answer(t, "\r")
+			e.waitForScreen(t, output.Conflict([]string{"b.conf"}, 3))
+			e.answer(t, key)
+			want := []string{"A\n", "B\n", "C\n"}
+			if key == "c" {
+				want = []string{"a\n", "someone else's\n", "c\n"}
+			}
+			e.finish(t)
+			for i := range files {
+				if got := readTestFile(t, files[i]); got != want[i] {
+					t.Errorf("file %d holds %q, want %q", i, got, want[i])
+				}
+			}
+		})
+	}
+}

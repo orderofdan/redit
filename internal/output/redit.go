@@ -51,6 +51,29 @@ func Unchanged(names []string) string {
 	return "Unchanged: " + List(names) + ". Nothing was written."
 }
 
+// Conflict says files changed on the server since redit opened them, and asks
+// whether to write the edits over them (owner, 2026-12-20). Enter does
+// nothing at this question, so it is not offered. When the session has other
+// files too, it says that O and C are about all of them, since redit writes
+// all of a session's files or none.
+func Conflict(names []string, files int) string {
+	what := " changed on the server since redit opened it. "
+	if len(names) > 1 {
+		what = " changed on the server since redit opened them. "
+	}
+	switch {
+	case files == 1:
+		return "Problem: " + List(names) + what +
+			"Press O to write your edit over it, or C to cancel and keep your edited copy."
+	case files == len(names):
+		return "Problem: " + List(names) + what +
+			"Press O to write your edits over them, or C to cancel and keep your edited copies."
+	default:
+		return "Problem: " + List(names) + what +
+			"Press O to write all your edits, over that too, or C to cancel all of them and keep your edited copies."
+	}
+}
+
 // NoneWritten names the files left untouched because another could not be
 // written: redit writes all of a session's files or none (owner, 2026-12-20).
 func NoneWritten(names []string) string {

@@ -27,6 +27,22 @@ import (
 // terminal's mode and returns, so no later key, meant for git, crontab or a
 // second question, is taken.
 func Ask(tty *os.File, stop <-chan struct{}) (core.Answer, error) {
+	return askWith(tty, stop, core.AnswerOf)
+}
+
+// AskConflict is Ask for the question after a file changed on the server
+// meanwhile: O overwrites, as Apply, and Enter decides nothing
+// (core.ConflictAnswerOf).
+func AskConflict(tty *os.File, stop <-chan struct{}) (core.Answer, error) {
+	return askWith(tty, stop, core.ConflictAnswerOf)
+}
+
+// askWith waits for an answer, reading each chunk of keys with answerOf.
+func askWith(
+	tty *os.File,
+	stop <-chan struct{},
+	answerOf func([]byte) core.Answer,
+) (core.Answer, error) {
 	var state *term.State
 	err := withFD(tty, func(fd int) error {
 		discardInput(fd)
@@ -37,7 +53,7 @@ func Ask(tty *os.File, stop <-chan struct{}) (core.Answer, error) {
 	if err != nil {
 		return core.Cancel, fmt.Errorf("put the terminal in raw mode: %w", err)
 	}
-	answer, err := wait(tty, stop)
+	answer, err := wait(tty, stop, answerOf)
 	restoreErr := withFD(tty, func(fd int) error { return term.Restore(fd, state) })
 	// A terminal that is gone has no mode left to restore.
 	if restoreErr != nil && !inputEnded(restoreErr) {
@@ -71,9 +87,13 @@ type asked struct {
 
 // wait reads until an answer, the end of input, or stop closes. On stop,
 // it ends the read with a deadline and waits for the reader to finish.
-func wait(tty *os.File, stop <-chan struct{}) (core.Answer, error) {
+func wait(
+	tty *os.File,
+	stop <-chan struct{},
+	answerOf func([]byte) core.Answer,
+) (core.Answer, error) {
 	done := make(chan asked, 1)
-	go read(tty, done)
+	go read(tty, done, answerOf)
 	select {
 	case r := <-done:
 		return r.answer, r.err
@@ -87,11 +107,11 @@ func wait(tty *os.File, stop <-chan struct{}) (core.Answer, error) {
 }
 
 // read reads chunks until one answers or the input ends, and reports it once.
-func read(tty *os.File, done chan<- asked) {
+func read(tty *os.File, done chan<- asked, answerOf func([]byte) core.Answer) {
 	buf := make([]byte, 64)
 	for {
 		n, err := tty.Read(buf)
-		if answer := core.AnswerOf(buf[:n]); answer != core.NoAnswer {
+		if answer := answerOf(buf[:n]); answer != core.NoAnswer {
 			done <- asked{answer: answer}
 			return
 		}

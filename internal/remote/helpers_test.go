@@ -27,10 +27,14 @@ func readTestFile(t *testing.T, file string) string {
 	return string(data)
 }
 
-// writeInPlace writes one file with WriteAll, and gives the error about that
-// file, as the session's line for it reads it.
+// writeInPlace writes one file with WriteAll, expecting what it holds now, and
+// gives the error about that file, as the session's line for it reads it.
 func writeInPlace(file string, content []byte, copies string) error {
-	err := WriteAll([]Change{{File: file, Content: content}}, copies, nil)
+	var original []byte
+	if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() { // never wait on a pipe
+		original, _ = os.ReadFile(file) //nolint:gosec // G304: a file the test made.
+	}
+	err := WriteAll([]Change{{File: file, Content: content, Original: original}}, copies, nil)
 	if batch, ok := errors.AsType[*BatchError](err); ok {
 		return batch.Err
 	}

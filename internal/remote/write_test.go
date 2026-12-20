@@ -56,8 +56,8 @@ func TestWriteAll(t *testing.T) {
 			dir := t.TempDir()
 			old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
 			changes := []Change{
-				{File: filepath.Join(dir, "a"), Content: []byte("A\n")},
-				{File: filepath.Join(dir, "b"), Content: []byte("B\n")},
+				{File: filepath.Join(dir, "a"), Content: []byte("A\n"), Original: []byte("a\n")},
+				{File: filepath.Join(dir, "b"), Content: []byte("B\n"), Original: []byte("b\n")},
 			}
 			for i, c := range changes {
 				if tt.missing && i == 1 {
@@ -94,6 +94,64 @@ func TestWriteAll(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A file that changed since redit sent it is not written, nor is any other,
+// until the change expects what it holds now; a file that changes again after
+// that is a conflict again. A file that already holds its new content is no
+// conflict and is not written again. The error names every changed file.
+func TestWriteAllConflict(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	changes := []Change{
+		{File: filepath.Join(dir, "a"), Content: []byte("A\n"), Original: []byte("a\n")},
+		{File: filepath.Join(dir, "b"), Content: []byte("B\n"), Original: []byte("b\n")},
+		{File: filepath.Join(dir, "c"), Content: []byte("C\n"), Original: []byte("c\n")},
+		{File: filepath.Join(dir, "d"), Content: []byte("D\n"), Original: []byte("d\n")},
+	}
+	held := []string{"a\n", "someone else's\n", "and another\n", "D\n"}
+	for i, text := range held {
+		writeDated(t, changes[i].File, text, old)
+	}
+	copies := filepath.Join(t.TempDir(), "copies")
+	untouched := func(what string, files ...int) {
+		t.Helper()
+		if left, _ := os.ReadDir(copies); len(left) > 0 {
+			t.Errorf("%s: copies were left behind: %v", what, left)
+		}
+		for _, i := range files {
+			info, err := os.Stat(changes[i].File)
+			if got := readTestFile(t, changes[i].File); got != held[i] || err != nil ||
+				!info.ModTime().Equal(old) {
+				t.Errorf("%s: %s holds %q, or was touched", what, changes[i].File, got)
+			}
+		}
+	}
+	conflict, ok := errors.AsType[*ConflictError](WriteAll(changes, copies, nil))
+	if !ok || !slices.Equal(conflict.Files, []string{changes[1].File, changes[2].File}) ||
+		string(conflict.Holds[0]) != held[1] || string(conflict.Holds[1]) != held[2] {
+		t.Fatalf("conflict %+v, want b and c with what they hold", conflict)
+	}
+	untouched("after the conflict", 0, 1, 2, 3)
+	changes[1].Original, changes[2].Original = conflict.Holds[0], conflict.Holds[1]
+	held[2] = "changed again\n"
+	writeDated(t, changes[2].File, held[2], old)
+	conflict, ok = errors.AsType[*ConflictError](WriteAll(changes, copies, nil))
+	if !ok || !slices.Equal(conflict.Files, []string{changes[2].File}) {
+		t.Fatalf("conflict %+v, want c again", conflict)
+	}
+	untouched("after the second conflict", 0, 1, 2, 3)
+	changes[2].Original = conflict.Holds[0]
+	if err := WriteAll(changes, copies, nil); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"A\n", "B\n", "C\n"} {
+		if got := readTestFile(t, changes[i].File); got != want {
+			t.Errorf("%s holds %q at the end, want %q", changes[i].File, got, want)
+		}
+	}
+	untouched("d, which held its new content", 3)
 }
 
 // writeDated makes a file with content and a modification time.

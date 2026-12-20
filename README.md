@@ -6,7 +6,7 @@ Inside an SSH session, `redit /etc/nginx/nginx.conf` opens the file in your edit
 
 redit is made for screen reader users, who find terminal editors such as nano hard to use. Everything it says is short, starts with a status word, and is worded the same way each time.
 
-Status: the first milestone, the first edit, is done. `redit`, `redit-local run`, `redit-local setup` and `redit-local editor` exist, are tested together through a real SSH server, and have edited files on a real server from Windows with Notepad++ and NVDA: a file the user owns, a root-owned file through `sudoedit`, and the files git and `crontab -e` open.
+Status: the first milestone, the first edit, is done, and the second, the everyday editor, is under way: redit already edits several files at once and asks before it writes over a change someone else made meanwhile. `redit`, `redit-local run`, `redit-local setup` and `redit-local editor` exist, are tested together through a real SSH server, and have edited files on a real server from Windows with Notepad++ and NVDA: a file the user owns, a root-owned file through `sudoedit`, and the files git and `crontab -e` open.
 
 ## Trying it
 

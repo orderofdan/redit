@@ -4,11 +4,13 @@
 package remote
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -54,10 +56,27 @@ func (e *WriteError) Unwrap() error {
 	return e.Err
 }
 
-// A Change is the new content for one file.
+// A Change is the new content for one file, with the content WriteAll expects
+// it to hold: what redit sent, or what it held when the user agreed to write
+// over it.
 type Change struct {
-	File    string
-	Content []byte
+	File     string
+	Content  []byte
+	Original []byte
+}
+
+// ConflictError is files that no longer hold their Change's Original, so
+// WriteAll wrote nothing: redit asks the user before it writes over another
+// change (.claude/rules/safety.md). Holds is what each file held, so a write
+// over it can expect exactly that, and a change made after the question is
+// found too.
+type ConflictError struct {
+	Files []string
+	Holds [][]byte
+}
+
+func (e *ConflictError) Error() string {
+	return "changed on the server since redit sent them: " + strings.Join(e.Files, ", ")
 }
 
 // ErrStopped is a signal that came before every file was written.
@@ -95,8 +114,12 @@ func (e *BatchError) Unwrap() error {
 // returned as an error that matches fs.ErrPermission; a file that is not a
 // regular one is refused; and the content about to be replaced is read
 // through the same open file and kept in a private copy in the copies
-// folder. Then each file in turn is truncated, written and synced, unless a
-// value on stop came first.
+// folder. A file that no longer holds its Original makes it a ConflictError
+// naming every such file, and nothing is written; a file that already holds
+// its new content, as when someone made the same change, is no conflict and
+// is not written again, since callers count rewritten bytes as a change. Then
+// each other file in turn is truncated, written and synced, unless a value on
+// stop came first.
 //
 // A failure after a truncation is undone through the same file: the original
 // content goes back, and so does the modification time, because sudoedit,
@@ -106,23 +129,15 @@ func (e *BatchError) Unwrap() error {
 // signal, are put back the same way, and any that cannot be are in the
 // BatchError's NotPutBack.
 func WriteAll(changes []Change, copies string, stop <-chan struct{}) error {
-	opened := make([]*pending, 0, len(changes))
-	defer func() {
-		for _, p := range opened {
-			// The data is synced or the error is decided; a failed close cannot
-			// lose what Sync wrote, so its error adds nothing.
-			_ = p.f.Close()
-		}
-	}()
-	for _, c := range changes {
-		p, err := prepare(c.File, copies)
-		if err != nil {
-			discard(opened)
-			return &BatchError{File: c.File, Err: err}
-		}
-		opened = append(opened, p)
+	opened, err := prepareAll(changes, copies)
+	if err != nil {
+		return err
 	}
+	defer closeAll(opened)
 	for i, c := range changes {
+		if opened[i].done {
+			continue
+		}
 		err := ErrStopped
 		select {
 		case <-stop:
@@ -145,14 +160,53 @@ func WriteAll(changes []Change, copies string, stop <-chan struct{}) error {
 	return nil
 }
 
+// prepareAll opens every file and keeps a copy of each (prepare), or, when one
+// fails or no longer holds its Original, discards what it made, closes what
+// it opened, and says why: a BatchError or a ConflictError.
+func prepareAll(changes []Change, copies string) ([]*pending, error) {
+	opened := make([]*pending, 0, len(changes))
+	conflict := &ConflictError{}
+	for _, c := range changes {
+		p, err := prepare(c.File, copies)
+		if err != nil {
+			discard(opened)
+			closeAll(opened)
+			return nil, &BatchError{File: c.File, Err: err}
+		}
+		opened = append(opened, p)
+		// What the file holds now is read through the file that is written.
+		p.done = bytes.Equal(p.original, c.Content)
+		if !p.done && !bytes.Equal(p.original, c.Original) {
+			conflict.Files = append(conflict.Files, c.File)
+			conflict.Holds = append(conflict.Holds, p.original)
+		}
+	}
+	if len(conflict.Files) > 0 {
+		discard(opened)
+		closeAll(opened)
+		return nil, conflict
+	}
+	return opened, nil
+}
+
+// closeAll closes the files. The data is synced or the error is decided; a
+// failed close cannot lose what Sync wrote, so its error adds nothing.
+func closeAll(opened []*pending) {
+	for _, p := range opened {
+		_ = p.f.Close()
+	}
+}
+
 // pending is a file opened for writing: its original content and
-// modification time, and the private copy of that content.
+// modification time, the private copy of that content, and whether it already
+// holds its new content, so it is not written.
 type pending struct {
 	file     string
 	f        openFile
 	original []byte
 	modified time.Time
 	kept     string
+	done     bool
 }
 
 // openFile is an open file that WriteAll writes and closes; tests replace it
@@ -199,6 +253,10 @@ func (p *pending) restoreTime() error {
 func putBack(written []*pending) []*WriteError {
 	var failed []*WriteError
 	for _, p := range written {
+		if p.done { // never written, so only its copy goes
+			discard([]*pending{p})
+			continue
+		}
 		if err := rewrite(p.f, p.original); err != nil {
 			failed = append(failed, &WriteError{File: p.file, Kept: p.kept, Err: err})
 			continue
