@@ -169,6 +169,23 @@ func TestRedit(t *testing.T) {
 				"put it back with: cp /home/u/.redit/copies/a.conf.123 /etc/a.conf",
 		},
 		{
+			"stale removed",
+			StaleRemoved([]string{"/run/user/1000/redit-pc.sock"}, true),
+			"Removed: /run/user/1000/redit-pc.sock, a socket an earlier SSH connection left behind. It may have " +
+				"kept this connection from reaching redit-local; reconnect with ssh to edit on your computer.",
+		},
+		{
+			"stales removed",
+			StaleRemoved([]string{"/a/redit-pc.sock", "/a/redit-laptop.sock"}, false),
+			"Removed: /a/redit-pc.sock and /a/redit-laptop.sock, sockets earlier SSH connections left behind.",
+		},
+		{
+			"stale not removed",
+			StaleNotRemoved("/run/user/1000/redit-pc.sock", syscall.EACCES),
+			"Problem: redit could not remove /run/user/1000/redit-pc.sock, a socket an earlier SSH connection " +
+				"left behind (permission denied). Remove it with: rm /run/user/1000/redit-pc.sock, then reconnect with ssh.",
+		},
+		{
 			"named twice",
 			NamedTwice("/etc/hosts"),
 			"Problem: /etc/hosts is named more than once. Name each file once.",
@@ -407,6 +424,7 @@ func checkSpoken(t *testing.T, line string) {
 		"Which editor? ",
 		"Done: ",
 		"Fallback: ",
+		"Removed: ",
 		"Problem: ",
 	}
 	if !hasAnyPrefix(line, words) && !numberedChoice.MatchString(line) {
