@@ -2,6 +2,7 @@ package local
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"net"
 	"os"
@@ -149,8 +150,8 @@ func (s *scripted) Run(_ context.Context, script string) (string, error) {
 }
 
 // probeAnswer is the probe's answer for a Linux server with /run/user/1000,
-// a key and redit with these checksums ("" for none), ~/.redit as dir, bash
-// as the login shell, and no startup files.
+// a key and redit with these checksums ("" for none), ~/.redit as dir, and
+// bash as the login shell with setup's lines already in .profile.
 func probeAnswer(keySum, reditSum, dir string) string {
 	none := func(sum string) string {
 		if sum == "" {
@@ -163,15 +164,34 @@ func probeAnswer(keySum, reditSum, dir string) string {
 		keySum,
 	) + "\nredit=" + none(
 		reditSum,
-	) + "\nshell=/bin/bash\n" + noStartupFiles()
+	) + "\nshell=/bin/bash\n" + startupLines(
+		"/home/dan",
+	)
 }
 
-// noStartupFiles is the probe's answer for a server with none of the startup
-// files setup may write.
-func noStartupFiles() string {
+// startupLines is the probe's answer on the startup files for a bash user
+// whose .profile already holds setup's lines for redit in home, so setup
+// asks nothing about them; for a home setup cannot offer them in, none.
+func startupLines(home string) string {
+	profile, err := core.ProfileFor(
+		"/bin/bash",
+		func(string) bool { return false },
+		core.InstalledRedit(home),
+	)
+	text := ""
+	if err == nil {
+		text, _, _ = core.SetProfileBlock("", profile)
+	}
 	var lines strings.Builder
 	for _, file := range core.StartupFiles {
-		lines.WriteString("startup " + file + "=none\n")
+		if file != profile.File || text == "" {
+			lines.WriteString("startup " + file + "=none\n")
+			continue
+		}
+		lines.WriteString("startup " + file + "=" + core.Sum([]byte(text)) + "\n")
+		lines.WriteString(
+			"text " + file + "=" + base64.StdEncoding.EncodeToString([]byte(text)) + "\n",
+		)
 	}
 	return lines.String()
 }
@@ -184,6 +204,7 @@ func readTestFile(name string) ([]byte, error) {
 // withoutRunUser is a probe answer for a server without /run/user, with home.
 func withoutRunUser(answer, home string) string {
 	answer = strings.Replace(answer, "runuser=yes", "runuser=no", 1)
+	answer = strings.Replace(answer, startupLines("/home/dan"), startupLines(home), 1)
 	return strings.Replace(answer, "home=/home/dan", "home="+home, 1)
 }
 

@@ -17,7 +17,7 @@ import (
 
 // fakeSSH puts an ssh first on PATH that records its arguments and plays the
 // server: sh -s in REDIT_TEST_HOME, a home whose name holds a space and a
-// quote. It gives the server and its home.
+// quote, with bash as the login shell. It gives the server and its home.
 func fakeSSH(t *testing.T) (SSH, string) {
 	t.Helper()
 	bin := t.TempDir()
@@ -27,7 +27,7 @@ func fakeSSH(t *testing.T) (SSH, string) {
 	}
 	fake := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$REDIT_TEST_ARGS\"\n" +
 		"if [ -n \"${REDIT_TEST_FAIL:-}\" ]; then echo 'ssh: connect to host web1: Connection refused.' >&2; exit 255; fi\n" +
-		"HOME=\"$REDIT_TEST_HOME\" exec sh -s\n"
+		"HOME=\"$REDIT_TEST_HOME\" SHELL=/bin/bash exec sh -s\n"
 	//nolint:gosec // G306: a program.
 	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(fake), 0o700); err != nil {
 		t.Fatal(err)

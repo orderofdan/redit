@@ -1,9 +1,11 @@
 ---
 id: RD-7.3
 title: setup offers EDITOR and VISUAL
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-19T23:55:50Z'
+updated_date: '2026-12-20T00:11:27Z'
 labels:
   - core
 dependencies: []
@@ -13,7 +15,7 @@ ordinal: 39000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 setup lists the startup file change with the others, asks, writes it only when agreed, changes nothing on a second run, and says why when it cannot offer it; the end-to-end test shows a login through sshd gets VISUAL and EDITOR.
+- [x] #1 setup lists the startup file change with the others, asks, writes it only when agreed, changes nothing on a second run, and says why when it cannot offer it; the end-to-end test shows a login through sshd gets VISUAL and EDITOR.
 <!-- AC:END -->
 
 ## Definition of Done
@@ -26,3 +28,27 @@ ordinal: 39000
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+planStartup in setup after the key: ProfileFor and SetProfileBlock on what the probe found, a Change line or a Skipped line saying why, StartupChange in the install. Output lines pinned. The scripted probe answer holds the right block already, so existing tests ask nothing new; the real-script tests and the end-to-end test ask five changes, and the end-to-end test checks a login shell gets EDITOR.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+setup's planStartup runs after the key question.
+- It chooses the file with core.ProfileFor, builds the text with core.SetProfileBlock, and asks with output.ChangeStartup (add, or replace setup's lines).
+- When it cannot offer the change, it says a Skipped line (a new status word) with the reason and the manual step, and goes on. The reasons are an unknown or unseen shell, a path to redit with a space or another character callers split, and a file that is unreadable, larger than 256 KiB, not plain text, or with broken markers.
+- The server's ServerChanged and ServerNotInstalled lines now say 'a file setup changes or wrote' rather than 'the key or redit'.
+
+Tests:
+- TestSetupStartup covers a new block, declining, replacing setup's old block, and the five skip reasons, on scripted answers.
+- The scripted probe answer already holds the right block, so the existing tests ask nothing new.
+- fakeSSH sets SHELL=/bin/bash.
+- TestSetupThroughSSH, with a home whose name has a space, now expects the skip and four changes.
+- TestEditThroughSSHD asks five changes and checks that "$SHELL" -l on the server has VISUAL and EDITOR set to redit.
+
+Docs: DESIGN (Preparing a server), README (Trying it), CHANGELOG, CLAUDE.md (status), and docs/research/shell-startup-files.md.
+<!-- SECTION:NOTES:END -->

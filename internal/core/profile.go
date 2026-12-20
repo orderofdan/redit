@@ -79,3 +79,10 @@ func ProfileFor(shell string, exists func(string) bool, redit string) (Profile, 
 func SetProfileBlock(text string, p Profile) (result string, changed bool, err error) {
 	return setBlock(text, profileBlock, p.Lines)
 }
+
+// HasProfileBlock says whether the startup file's text already holds setup's
+// block.
+func HasProfileBlock(text string) bool {
+	start, _, err := findBlock(text, profileBlock)
+	return err == nil && start >= 0
+}

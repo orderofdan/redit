@@ -192,7 +192,62 @@ func (s *Setup) planServer(
 	if p.KeySum != core.Sum(keyText) && s.ask(ctx, keyChange, true) {
 		in.Key = keyText
 	}
+	in.Startup = s.planStartup(ctx, p)
 	return in
+}
+
+// planStartup works out setup's lines that set VISUAL and EDITOR in the
+// login shell's startup file, and asks about them when they need a change.
+// When setup cannot offer it, for a shell it does not know, a path to redit
+// that callers would split, or a file it cannot change safely, it says why
+// and how to do it by hand, and setup goes on without it.
+func (s *Setup) planStartup(ctx context.Context, p core.Probe) *core.StartupChange {
+	redit := core.InstalledRedit(p.Home)
+	exists := func(file string) bool { return p.Startup[file].Sum != "" }
+	profile, err := core.ProfileFor(p.Shell, exists, redit)
+	switch {
+	case errors.Is(err, core.ErrUnplainPath):
+		s.say(output.StartupUnplainPath(s.Host, redit))
+		return nil
+	case err != nil:
+		s.say(output.StartupUnknownShell(s.Host, p.Shell, redit))
+		return nil
+	}
+	file := p.Startup[profile.File]
+	updated, changed, skip := s.startupText(file, profile, redit)
+	if skip != "" {
+		s.say(skip)
+		return nil
+	}
+	replace := core.HasProfileBlock(string(file.Text))
+	if !changed ||
+		!s.ask(ctx, output.ChangeStartup(s.Host, profile.File, profile.Lines, replace), true) {
+		return nil
+	}
+	return &core.StartupChange{File: profile.File, Text: []byte(updated), Was: file.Sum}
+}
+
+// startupText gives the startup file's text with setup's lines, and whether
+// that changes it, or the line that says why setup cannot change it.
+func (s *Setup) startupText(
+	f core.StartupFile,
+	profile core.Profile,
+	redit string,
+) (string, bool, string) {
+	switch {
+	case f.Sum == core.SumUnreadable:
+		return "", false, output.StartupUnreadable(s.Host, profile.File, redit)
+	case f.TooLarge:
+		return "", false, output.StartupTooLarge(s.Host, profile.File, redit)
+	}
+	updated, changed, err := core.SetProfileBlock(string(f.Text), profile)
+	switch {
+	case errors.Is(err, core.ErrBrokenBlock):
+		return "", false, output.StartupBrokenBlock(s.Host, profile.File, redit)
+	case err != nil:
+		return "", false, output.StartupNotPlainText(s.Host, profile.File, redit)
+	}
+	return updated, changed, ""
 }
 
 // configChange is the SSH config as it was and as setup would write it, the
@@ -255,7 +310,7 @@ func (s *Setup) apply(ctx context.Context, in core.Install, config configChange)
 		s.say(output.SetupNothingAgreed(s.Host))
 		return exitFailed
 	}
-	if in.MakeDir || in.Key != nil || in.Redit != nil {
+	if in.MakeDir || in.Key != nil || in.Redit != nil || in.Startup != nil {
 		if err := InstallOnServer(ctx, s.Server, in); err != nil {
 			return s.problem(ServerProblem(s.Host, err))
 		}

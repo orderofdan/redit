@@ -116,7 +116,7 @@ func ServerMissingTools(host string, tools []string) string {
 // changing it, so setup left it.
 func ServerChanged(host string) string {
 	return problem(
-		"the key or redit on "+host+" changed while setup was running, so setup did not replace it",
+		"a file setup changes on "+host+" changed while setup was running, so setup did not change it",
 		"Run setup again, so it can look and ask again.",
 	)
 }
@@ -132,7 +132,7 @@ func ReditDirLink(host string) string {
 // ServerNotInstalled says the files on the server do not match what was sent.
 func ServerNotInstalled(host string) string {
 	return problem(
-		"the key or redit on "+host+" did not match what setup sent",
+		"a file setup wrote on "+host+" did not match what setup sent",
 		"Run setup again, and if it fails the same way, "+reportIssue,
 	)
 }
@@ -205,6 +205,74 @@ func ChangeConfig(file, host string, lines []string, replace bool) string {
 		lines,
 		", then ",
 	) + "."
+}
+
+// ChangeStartup says setup will add or replace its lines that set VISUAL and
+// EDITOR in a startup file on the server, a path relative to home.
+func ChangeStartup(host, file string, lines []string, replace bool) string {
+	verb := "add these lines to ~/" + file + " on " + host
+	if replace {
+		verb = "replace setup's lines in ~/" + file + " on " + host
+	}
+	return "Change: " + verb + ", between two comment lines that mark them as setup's, so git, crontab -e and " +
+		"sudoedit there open files on your computer: " + strings.Join(
+		lines,
+		", then ",
+	) + "."
+}
+
+// startupSkipped says setup does not offer to set VISUAL and EDITOR on host,
+// why, and how to do it by hand.
+func startupSkipped(host, why, redit string) string {
+	return "Skipped: setting VISUAL and EDITOR on " + host + ", because " + why + ". To have git, crontab -e and " +
+		"sudoedit there use redit, set both to " + redit + " in your shell's startup file yourself."
+}
+
+// StartupUnknownShell says setup does not know the login shell on host, or
+// could not see it.
+func StartupUnknownShell(host, shell, redit string) string {
+	if shell == "" {
+		return startupSkipped(host, "setup could not see your login shell there", redit)
+	}
+	return startupSkipped(
+		host,
+		"your login shell there, "+shell+", is one whose startup files setup does not know",
+		redit,
+	)
+}
+
+// StartupUnplainPath says redit's path on host holds a character callers of
+// EDITOR would split, so redit cannot be the editor there.
+func StartupUnplainPath(host, redit string) string {
+	return "Skipped: setting VISUAL and EDITOR on " + host + ", because the path to redit there, " + redit +
+		", holds a space or another character that sudoedit and others split. Run redit there by its path instead."
+}
+
+// StartupUnreadable says setup cannot read the startup file on host.
+func StartupUnreadable(host, file, redit string) string {
+	return startupSkipped(host, "setup cannot read ~/"+file+" there, or it is not a file", redit)
+}
+
+// StartupTooLarge says the startup file on host is larger than setup takes.
+func StartupTooLarge(host, file, redit string) string {
+	return startupSkipped(host, "~/"+file+" there is larger than 256 KiB", redit)
+}
+
+// StartupBrokenBlock says setup's lines in the startup file on host lack a
+// marker or appear twice.
+func StartupBrokenBlock(host, file, redit string) string {
+	return startupSkipped(
+		host,
+		"~/"+file+" there has setup's begin and end lines missing one, out of order, or "+
+			"twice",
+		redit,
+	)
+}
+
+// StartupNotPlainText says the startup file on host is not plain text setup
+// can add to.
+func StartupNotPlainText(host, file, redit string) string {
+	return startupSkipped(host, "~/"+file+" there is not saved as plain UTF-8 text", redit)
 }
 
 // Ask asks whether to make the change just listed.

@@ -122,6 +122,9 @@ func TestSetProfileBlock(t *testing.T) {
 			}
 		})
 	}
+	if !HasProfileBlock("a\n"+block) || HasProfileBlock("a\n") || HasProfileBlock(block+block) {
+		t.Error("HasProfileBlock is wrong")
+	}
 	if _, _, err := SetProfileBlock("a\x00b", p); !errors.Is(err, ErrConfigEncoding) {
 		t.Errorf("a NUL byte: %v", err)
 	}

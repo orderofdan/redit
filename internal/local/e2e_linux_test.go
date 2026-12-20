@@ -42,7 +42,8 @@ func TestEditThroughSSHD(t *testing.T) {
 		Host: testHost, Name: name, Port: freePort(t), KeyFile: keyFile, ConfigFile: srv.config,
 		Server: SSH{Host: testHost}, Resolve: ResolveWithSSH,
 	}
-	wantAllDone(t, testHost, runSetup(t, setup, strings.Repeat("y\n", 4), redit))
+	wantAllDone(t, testHost, 5, runSetup(t, setup, strings.Repeat("y\n", 5), redit))
+	loginEditor(t, srv)
 	master := masterPID(t)
 	fallBack(t, srv)
 	editorRan := filepath.Join(t.TempDir(), "args")
@@ -154,6 +155,19 @@ func runFallback(t *testing.T, srv sshServer, body, file string) (int, string) {
 		t.Fatalf("ssh: %v; the terminal showed %q", err, shown)
 	}
 	return exitOK, shown
+}
+
+// loginEditor checks that a login shell on the server, the user's own one
+// started as at an SSH login, has VISUAL and EDITOR set to redit by the
+// startup file setup wrote.
+func loginEditor(t *testing.T, srv sshServer) {
+	t.Helper()
+	said, err := sshCommand(t.Context(), "-o", "RemoteCommand=none", testHost,
+		`"$SHELL" -l -c 'echo "$VISUAL $EDITOR"'`).CombinedOutput()
+	redit := filepath.Join(srv.home, ".local", "bin", "redit")
+	if err != nil || strings.TrimSpace(string(said)) != redit+" "+redit {
+		t.Errorf("a login shell has %q, %v; want VISUAL and EDITOR %s", said, err, redit)
+	}
 }
 
 // buildRedit builds redit for this system with the e2e tag (lookup_e2e.go)
