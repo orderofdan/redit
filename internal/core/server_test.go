@@ -12,7 +12,10 @@ import (
 const goodSum = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 
 const goodAnswer = "\nredit-local setup probe\nmissing=\nsystem=Linux\nmachine=x86_64\nuid=1000\nhome=/home/bob\n" +
-	"runuser=yes\nreditdir=private\nkey=none\nredit=" + goodSum + "\n"
+	"runuser=yes\nreditdir=private\nkey=none\nredit=" + goodSum + "\nshell=/bin/bash\n" +
+	"startup .bash_profile=none\nstartup .bash_login=unreadable\nstartup .profile=" + goodSum + "\n" +
+	"text .profile=dGVzdA==\nstartup .zshenv=" + goodSum + "\ntext .zshenv=toolarge\n" +
+	"startup .config/fish/conf.d/redit.fish=none\n"
 
 func TestParseProbe(t *testing.T) {
 	t.Parallel()
@@ -24,6 +27,14 @@ func TestParseProbe(t *testing.T) {
 		RunUser:  true,
 		ReditDir: DirPrivate,
 		ReditSum: goodSum,
+		Shell:    "/bin/bash",
+		Startup: map[string]StartupFile{
+			".bash_profile":                  {},
+			".bash_login":                    {Sum: SumUnreadable},
+			".profile":                       {Sum: goodSum, Text: []byte("test")},
+			".zshenv":                        {Sum: goodSum, TooLarge: true},
+			".config/fish/conf.d/redit.fish": {},
+		},
 	}
 	for name, answer := range map[string]string{
 		"plain":                         goodAnswer,
@@ -59,15 +70,19 @@ func TestParseProbe(t *testing.T) {
 func TestParseProbeRefuses(t *testing.T) {
 	t.Parallel()
 	for name, broken := range map[string]string{
-		"no marker":      strings.Replace(goodAnswer, "redit-local setup probe", "", 1),
-		"no uid":         strings.Replace(goodAnswer, "uid=1000", "uid=", 1),
-		"relative home":  strings.Replace(goodAnswer, "home=/home/bob", "home=bob", 1),
-		"no system":      strings.Replace(goodAnswer, "system=Linux", "", 1),
-		"bad runuser":    strings.Replace(goodAnswer, "runuser=yes", "runuser=maybe", 1),
-		"bad reditdir":   strings.Replace(goodAnswer, "reditdir=private", "reditdir=", 1),
-		"bad checksum":   strings.Replace(goodAnswer, "key=none", "key=", 1),
-		"short checksum": strings.Replace(goodAnswer, goodSum, "abc", 1),
-		"empty":          "",
+		"no marker":        strings.Replace(goodAnswer, "redit-local setup probe", "", 1),
+		"no uid":           strings.Replace(goodAnswer, "uid=1000", "uid=", 1),
+		"relative home":    strings.Replace(goodAnswer, "home=/home/bob", "home=bob", 1),
+		"no system":        strings.Replace(goodAnswer, "system=Linux", "", 1),
+		"bad runuser":      strings.Replace(goodAnswer, "runuser=yes", "runuser=maybe", 1),
+		"bad reditdir":     strings.Replace(goodAnswer, "reditdir=private", "reditdir=", 1),
+		"bad checksum":     strings.Replace(goodAnswer, "key=none", "key=", 1),
+		"short checksum":   strings.Replace(goodAnswer, goodSum, "abc", 1),
+		"no startup line":  strings.Replace(goodAnswer, "startup .bash_profile=none\n", "", 1),
+		"text not base64":  strings.Replace(goodAnswer, "dGVzdA==", "!", 1),
+		"text not its sum": strings.Replace(goodAnswer, "dGVzdA==", "dGVzdHM=", 1),
+		"no text":          strings.Replace(goodAnswer, "text .profile=dGVzdA==\n", "", 1),
+		"empty":            "",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -124,7 +139,8 @@ func TestInstallScript(t *testing.T) {
 	}
 	probe, _ := ProbeScript("pc")
 	for _, want := range []string{
-		"set -eu", `trap 'rm -f "$HOME/.redit/keys/pc.key.new" "$HOME/.local/bin/redit.new"' EXIT`,
+		"set -eu\nwriting=\ncleanup() {\n" + `rm -f "$HOME/.redit/keys/pc.key.new" "$HOME/.local/bin/redit.new"`,
+		"trap cleanup EXIT",
 		"trap 'exit 1' HUP INT TERM",
 		`unchanged "$HOME/.redit/keys/pc.key" none` + "\n" + `unchanged "$HOME/.local/bin/redit" ` + goodSum + "\n" +
 			`(umask 077; mkdir -p "$HOME/.redit/keys")` + "\n" + `chmod 700 "$HOME/.redit" "$HOME/.redit/keys"`,
@@ -155,5 +171,37 @@ func TestInstallScript(t *testing.T) {
 	); strings.Contains(only, "base64 -d") ||
 		strings.Contains(only, "chmod 700") {
 		t.Error("nothing to install still changed something")
+	}
+}
+
+// A startup file is checked as the probe saw it, decoded privately in
+// ~/.redit and checked, copied there, and written over in place with cat,
+// with its folder made first for fish.
+func TestInstallScriptStartup(t *testing.T) {
+	t.Parallel()
+	text := []byte("export EDITOR=/home/u/.local/bin/redit\n")
+	script, err := InstallScript(Install{
+		Name:    "pc",
+		Startup: &StartupChange{File: ".config/fish/conf.d/redit.fish", Text: text, Was: goodSum},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := `"$HOME/.config/fish/conf.d/redit.fish"`
+	for _, want := range []string{
+		`unchanged ` + file + ` ` + goodSum,
+		`mkdir -p "$HOME/.config/fish/conf.d"`,
+		`(umask 077; base64 -d > "$HOME/.redit/startup.new") <<'REDIT_END_OF_FILE'` + "\n" +
+			base64.StdEncoding.EncodeToString(text) + "\nREDIT_END_OF_FILE\n",
+		`if [ "$(sum "$HOME/.redit/startup.new")" != ` + Sum(text) + ` ]`,
+		`(umask 077; cat ` + file + ` > "$HOME/.redit/startup.old")`,
+		"writing=" + file + "\ncat \"$HOME/.redit/startup.new\" > " + file + "\nwriting=\n",
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the script lacks %q", want)
+		}
+	}
+	if strings.Contains(script, "mv -f") {
+		t.Error("a startup file was renamed into place")
 	}
 }

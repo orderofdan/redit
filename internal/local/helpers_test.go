@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
 )
@@ -148,7 +149,8 @@ func (s *scripted) Run(_ context.Context, script string) (string, error) {
 }
 
 // probeAnswer is the probe's answer for a Linux server with /run/user/1000,
-// a key and redit with these checksums ("" for none), and ~/.redit as dir.
+// a key and redit with these checksums ("" for none), ~/.redit as dir, bash
+// as the login shell, and no startup files.
 func probeAnswer(keySum, reditSum, dir string) string {
 	none := func(sum string) string {
 		if sum == "" {
@@ -161,7 +163,17 @@ func probeAnswer(keySum, reditSum, dir string) string {
 		keySum,
 	) + "\nredit=" + none(
 		reditSum,
-	) + "\n"
+	) + "\nshell=/bin/bash\n" + noStartupFiles()
+}
+
+// noStartupFiles is the probe's answer for a server with none of the startup
+// files setup may write.
+func noStartupFiles() string {
+	var lines strings.Builder
+	for _, file := range core.StartupFiles {
+		lines.WriteString("startup " + file + "=none\n")
+	}
+	return lines.String()
 }
 
 // readTestFile reads a file of the test's.

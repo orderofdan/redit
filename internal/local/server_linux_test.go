@@ -288,3 +288,84 @@ func TestSSHFailures(t *testing.T) {
 		t.Errorf("no ssh: %v", err)
 	}
 }
+
+// The real scripts write a startup file in place: an existing .profile keeps
+// its inode and mode, a missing .zshenv is made, fish's folders are made, and
+// no private file is left in ~/.redit. The probe after sees the new text.
+func TestInstallStartupThroughSSH(t *testing.T) {
+	srv, home := fakeSSH(t)
+	profile := filepath.Join(home, ".profile")
+	//nolint:gosec // G306: a startup file with a mode of its own, which the write must keep.
+	if err := os.WriteFile(profile, []byte("umask 022\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.Stat(profile)
+	p, err := ProbeServer(t.Context(), srv, "pc")
+	if err != nil || string(p.Startup[".profile"].Text) != "umask 022\n" ||
+		p.Startup[".zshenv"].Sum != "" {
+		t.Fatalf("probe %+v, %v", p.Startup, err)
+	}
+	for _, file := range []string{".profile", ".zshenv", ".config/fish/conf.d/redit.fish"} {
+		text := []byte("export EDITOR=/x # " + file + "\n")
+		was := p.Startup[file].Sum
+		if err := InstallOnServer(t.Context(), srv, core.Install{
+			Name: "pc", Startup: &core.StartupChange{File: file, Text: text, Was: was},
+		}); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		if got, _ := readTestFile(
+			filepath.Join(home, filepath.FromSlash(file)),
+		); !bytes.Equal(
+			got,
+			text,
+		) {
+			t.Errorf("%s holds %q", file, got)
+		}
+	}
+	after, _ := os.Stat(profile)
+	if !os.SameFile(before, after) || after.Mode().Perm() != 0o640 {
+		t.Errorf(".profile was replaced, or its mode changed to %v", after.Mode())
+	}
+	if left, _ := filepath.Glob(filepath.Join(home, ".redit", "startup.*")); len(left) != 0 {
+		t.Errorf("left behind: %q", left)
+	}
+}
+
+// A write over a startup file that fails half way, here by a cat that writes
+// three bytes and fails, puts the old text back, and the install fails.
+func TestInstallStartupFails(t *testing.T) {
+	srv, home := fakeSSH(t)
+	profile := filepath.Join(home, ".profile")
+	if err := os.WriteFile(profile, []byte("umask 022\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	cat, err := exec.LookPath("cat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failing := "#!/bin/sh\ncase \"$1\" in *startup.new) head -c 3 \"$1\"; exit 1 ;; esac\nexec " + cat + " \"$@\"\n"
+	//nolint:gosec // G306: a program for the test's PATH.
+	if writeErr := os.WriteFile(
+		filepath.Join(bin, "cat"),
+		[]byte(failing),
+		0o700,
+	); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	err = InstallOnServer(t.Context(), srv, core.Install{
+		Name: "pc",
+		Startup: &core.StartupChange{
+			File: ".profile",
+			Text: []byte("export EDITOR=/x\n"),
+			Was:  core.Sum([]byte("umask 022\n")),
+		},
+	})
+	if sshErr, ok := errors.AsType[*SSHError](err); !ok || !sshErr.Install {
+		t.Errorf("the install gave %v", err)
+	}
+	if got, _ := readTestFile(profile); string(got) != "umask 022\n" {
+		t.Errorf(".profile holds %q after the failed write", got)
+	}
+}
