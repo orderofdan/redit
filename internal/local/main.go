@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -22,8 +23,8 @@ const (
 )
 
 // Main runs redit-local with its arguments and returns its exit status: run,
-// the helper, setup HOST, or editor, which chooses the editor; doctor comes
-// later.
+// the helper, setup HOST, editor, which chooses the editor, or doctor, which
+// checks this computer, and doctor HOST, which checks a server too.
 func Main(args []string, in io.Reader, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -42,6 +43,13 @@ func Main(args []string, in io.Reader, out, errs io.Writer) int {
 	case len(args) > 0 && args[0] == "setup":
 		_ = output.Say(errs, output.SetupUsage()) // nowhere else to report it
 		return exitFailed
+	case len(args) == 1 && args[0] == "doctor":
+		return RunDoctor(ctx, out, errs)
+	case len(args) == 2 && args[0] == "doctor":
+		return RunDoctorHost(ctx, args[1], out, errs)
+	case len(args) > 0 && args[0] == "doctor":
+		_ = output.Say(errs, output.DoctorUsage()) // nowhere else to report it
+		return exitFailed
 	default:
 		_ = output.Say(errs, output.LocalUsage(args)) // nowhere else to report it
 		return exitFailed
@@ -51,36 +59,109 @@ func Main(args []string, in io.Reader, out, errs io.Writer) int {
 // RunSetup is redit-local setup HOST: it prepares the server with this
 // computer's settings, key and SSH config, asking on in.
 func RunSetup(ctx context.Context, host string, in io.Reader, out, errs io.Writer) int {
+	s, ok := setupFor(host, in, out, errs, true)
+	if !ok {
+		return exitFailed
+	}
+	return s.Run(ctx)
+}
+
+// RunDoctorHost is redit-local doctor HOST: it checks this computer, then the
+// server, as setup would, saying each change setup would offer without asking
+// or changing anything.
+func RunDoctorHost(ctx context.Context, host string, out, errs io.Writer) int {
+	d, ok := newDoctor(out, errs)
+	if !ok {
+		return exitFailed
+	}
+	return d.RunWithServer(ctx, host, func() (*Setup, bool) {
+		return setupFor(host, strings.NewReader(""), out, errs, false)
+	})
+}
+
+// setupFor makes the setup of a server with this computer's settings, key
+// and SSH config, asking which editor first when chooseEditor is set and
+// the settings name none; it says why when it cannot.
+func setupFor(host string, in io.Reader, out, errs io.Writer, chooseEditor bool) (*Setup, bool) {
 	s := &Setup{
 		Host: host, Server: SSH{Host: host, Errors: errs}, Resolve: ResolveWithSSH,
-		Answers: bufio.NewReader(in), Out: out, Errors: errs,
+		Answers: bufio.NewReader(in), Out: out, Errors: errs, Name: computerName(),
 	}
-	settingsFile, err := SettingsFile()
+	f, err := localFiles()
 	if err == nil {
 		var settings Settings
 		// setup needs only the port, and may ask for the editor; run says
 		// what is wrong with one that is set.
-		settings, err = loadForChoice(settingsFile)
+		settings, err = loadForChoice(f.settings)
 		s.Port = settings.Port
-		if err == nil {
-			s.editor = editorQuestion(settingsFile, settings, InstalledEditors())
+		if err == nil && chooseEditor {
+			s.editor = editorQuestion(f.settings, settings, InstalledEditors())
 		}
 	}
-	if err == nil {
-		s.KeyFile, err = KeyFile()
-	}
-	var home string
-	if err == nil {
-		home, err = os.UserHomeDir()
-		s.ConfigFile = filepath.Join(home, ".ssh", "config")
-	}
 	if err != nil {
-		_ = output.Say(errs, startProblem(err, settingsFile))
+		_ = output.Say(errs, startProblem(err, f.settings))
+		return nil, false
+	}
+	s.KeyFile, s.ConfigFile = f.key, f.config
+	return s, true
+}
+
+// RunDoctor is redit-local doctor: it checks this computer.
+func RunDoctor(ctx context.Context, out, errs io.Writer) int {
+	d, ok := newDoctor(out, errs)
+	if !ok {
 		return exitFailed
 	}
-	hostname, _ := os.Hostname() // an empty name gives the name "computer"
-	s.Name = core.ComputerName(hostname)
-	return s.Run(ctx)
+	return d.Run(ctx)
+}
+
+// newDoctor makes the checks of this computer with its own places; it says
+// why when it cannot.
+func newDoctor(out, errs io.Writer) (*Doctor, bool) {
+	d := &Doctor{Resolve: ResolveWithSSH, Out: out, Errors: errs, Name: computerName()}
+	f, err := localFiles()
+	d.SettingsFile, d.KeyFile, d.ConfigFile = f.settings, f.key, f.config
+	if err != nil {
+		_ = output.Say(errs, startProblem(err, d.SettingsFile))
+		return nil, false
+	}
+	return d, true
+}
+
+// files are this computer's settings file, key and SSH config.
+type files struct {
+	settings, key, config string
+}
+
+// localFiles finds this computer's files; with an error, the settings file
+// as far as it was found, for the line that names it.
+func localFiles() (files, error) {
+	var f files
+	var err error
+	if f.settings, err = SettingsFile(); err != nil {
+		return f, err
+	}
+	if f.key, err = KeyFile(); err != nil {
+		return f, err
+	}
+	f.config, err = sshConfigFile()
+	return f, err
+}
+
+// sshConfigFile is the user's SSH config.
+func sshConfigFile() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err //nolint:wrapcheck // startProblem reads it as it is.
+	}
+	return filepath.Join(home, ".ssh", "config"), nil
+}
+
+// computerName is this computer's name, made from its host name; an empty
+// host name gives the name "computer".
+func computerName() string {
+	hostname, _ := os.Hostname()
+	return core.ComputerName(hostname)
 }
 
 // Run is redit-local run: it reads the settings and the key, removes old

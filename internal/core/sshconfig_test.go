@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -275,5 +276,33 @@ func TestHasHostBlock(t *testing.T) {
 	if !HasHostBlock(config, "web1") || HasHostBlock(config, "web10") ||
 		HasHostBlock("Host a\n", "web1") {
 		t.Error("HasHostBlock does not tell the blocks apart")
+	}
+}
+
+func TestSetupHosts(t *testing.T) {
+	t.Parallel()
+	config := "Host *\n  User u\n# redit-local setup: begin web1\nHost web1\n# redit-local setup: end web1\n" +
+		"  # redit-local setup: begin db.example\n# redit-local setup: end db.example\n" +
+		"# redit-local setup: begin web1\n"
+	if got := SetupHosts(config); !slices.Equal(got, []string{"web1", "db.example"}) {
+		t.Errorf("SetupHosts = %q", got)
+	}
+	if got := SetupHosts("Host a\n"); got != nil {
+		t.Errorf("no blocks: %q", got)
+	}
+}
+
+func TestForwards(t *testing.T) {
+	t.Parallel()
+	resolved := "\nuser dan\nremoteforward /run/user/1000/redit-pc.sock [127.0.0.1]:23348\n" +
+		"remoteforward /home/u/.redit/redit-pc.sock 127.0.0.1:2345\n" +
+		"remoteforward /tmp/x.sock [10.0.0.1]:22\nremoteforward 8080 [localhost]:80\nremoteforward bad\n"
+	want := []Forward{
+		{Socket: "/run/user/1000/redit-pc.sock", Port: 23348},
+		{Socket: "/home/u/.redit/redit-pc.sock", Port: 2345},
+		{Socket: "8080", Port: 80},
+	}
+	if got := Forwards(resolved); !slices.Equal(got, want) {
+		t.Errorf("Forwards = %+v, want %+v", got, want)
 	}
 }

@@ -181,15 +181,15 @@ func TestHelper(t *testing.T) {
 			"no command",
 			LocalUsage(nil),
 			"Problem: redit-local needs a command. Run redit-local setup HOST, which prepares a server for redit, " +
-				"redit-local editor, which chooses your editor, or redit-local run, which waits for redit and opens files " +
-				"in your editor.",
+				"redit-local editor, which chooses your editor, redit-local run, which waits for redit and opens files " +
+				"in your editor, or redit-local doctor, which checks that everything is in place.",
 		},
 		{
 			"unknown command",
-			LocalUsage([]string{"doctor"}),
-			"Problem: redit-local does not know the command doctor. Run redit-local setup HOST, which prepares a " +
-				"server for redit, redit-local editor, which chooses your editor, or redit-local run, which waits for " +
-				"redit and opens files in your editor.",
+			LocalUsage([]string{"check"}),
+			"Problem: redit-local does not know the command check. Run redit-local setup HOST, which prepares a " +
+				"server for redit, redit-local editor, which chooses your editor, redit-local run, which waits for " +
+				"redit and opens files in your editor, or redit-local doctor, which checks that everything is in place.",
 		},
 	}
 	checkLines(t, tests)

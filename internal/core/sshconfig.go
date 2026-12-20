@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -201,4 +202,47 @@ func findBlock(config, name string) (start, end int, err error) {
 		return 0, 0, ErrBrokenBlock
 	}
 	return start, end, nil
+}
+
+// SetupHosts lists the hosts the SSH config has a block of setup's for, in
+// the order of their begin lines.
+func SetupHosts(config string) []string {
+	var hosts []string
+	for line := range strings.Lines(config) {
+		host, ok := strings.CutPrefix(strings.TrimSpace(line), blockBegin)
+		if ok && host != "" && !slices.Contains(hosts, host) {
+			hosts = append(hosts, host)
+		}
+	}
+	return hosts
+}
+
+// A Forward is a RemoteForward ssh would make: the socket on the server and
+// the port on this computer it leads to.
+type Forward struct {
+	Socket string
+	Port   int
+}
+
+// Forwards reads the remoteforward lines of what ssh -G prints, such as
+// "remoteforward /run/user/1000/redit-pc.sock [127.0.0.1]:23348", keeping
+// those to 127.0.0.1 or localhost.
+func Forwards(resolved string) []Forward {
+	var found []Forward
+	for line := range strings.Lines(resolved) {
+		fields := strings.Fields(line)
+		if len(fields) != 3 || fields[0] != "remoteforward" {
+			continue
+		}
+		host, port, ok := strings.Cut(fields[2], "]:")
+		if !ok {
+			host, port, _ = strings.Cut(fields[2], ":")
+		}
+		number, err := strconv.Atoi(port)
+		host = strings.TrimPrefix(host, "[")
+		if err == nil && (host == "127.0.0.1" || host == "localhost") {
+			found = append(found, Forward{Socket: fields[1], Port: number})
+		}
+	}
+	return found
 }

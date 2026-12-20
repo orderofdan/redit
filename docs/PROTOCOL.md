@@ -40,7 +40,7 @@ The helper answers anyone who connects with its challenge and proof. That is saf
 
 The protocol version is not covered by the proofs themselves; the labels are. A later version must change the labels, so that proofs made for version 1 can never complete a handshake of another version.
 
-After `ready`, the session's messages may be sent, and the handshake's messages may not. redit may also close the connection after `ready` without sending anything: it passes the handshake with the helpers on each computer before it asks the user which one to use, closes all of them, and connects again to the one chosen. The helper treats that as no session and says nothing.
+After `ready`, the session's messages may be sent, and the handshake's messages may not. redit may also close the connection after `ready` without sending anything: it passes the handshake with the helpers on each computer before it asks the user which one to use, closes all of them, and connects again to the one chosen. `redit-local doctor` does the same on the user's own computer, to check that `redit-local run` answers with the computer's key. The helper treats that as no session and says nothing; a wrong key or another version is reported as for any connection.
 
 ## Timeouts
 

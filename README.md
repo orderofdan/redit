@@ -6,7 +6,7 @@ Inside an SSH session, `redit /etc/nginx/nginx.conf` opens the file in your edit
 
 redit is made for screen reader users, who find terminal editors such as nano hard to use. Everything it says is short, starts with a status word, and is worded the same way each time.
 
-Status: the first milestone, the first edit, is done, and the second, the everyday editor, is under way: redit already edits several files at once and asks before it writes over a change someone else made meanwhile. `redit`, `redit-local run`, `redit-local setup` and `redit-local editor` exist, are tested together through a real SSH server, and have edited files on a real server from Windows with Notepad++ and NVDA: a file the user owns, a root-owned file through `sudoedit`, and the files git and `crontab -e` open.
+Status: the first two milestones are done: the first edit, and the everyday editor, with several files at once, a check before writing over a change someone else made, sudo, visudo, `systemctl edit` and crontab as callers, the right computer among several, and `redit-local doctor`. The third, comfort, comes next. `redit`, `redit-local run`, `redit-local setup` and `redit-local editor` exist, are tested together through a real SSH server, and have edited files on a real server from Windows with Notepad++ and NVDA: a file the user owns, a root-owned file through `sudoedit`, and the files git and `crontab -e` open.
 
 ## Trying it
 
@@ -14,7 +14,8 @@ Status: the first milestone, the first edit, is done, and the second, the everyd
 2. Choose your editor: `dist/redit-local editor` lists the editors it finds on this computer, such as Notepad++ and Notepad on Windows; each is said on its own line with its number; type the number of yours and press Enter, or press Enter alone to keep the one marked as used now, which saves it. Setup also asks this first when no editor is chosen yet and it finds more than one. On macOS and Linux, where redit-local knows no editors yet, set `editor_command` in the settings file instead (`docs/SETTINGS.md`).
 3. Prepare a server: `dist/redit-local setup HOST`, where HOST is the name you type after `ssh`, with the same capital letters. setup lists each change, one at a time, and asks; type `y` and press Enter for each you want. It makes this computer's key, installs `redit` as `~/.local/bin/redit` on the server, copies the key there, sets `VISUAL` and `EDITOR` to it in your shell's startup file there, such as `~/.profile`, and adds a few lines for HOST to your SSH config, each set of lines between two comment lines that mark them as setup's.
 4. Start the helper and leave it running: `dist/redit-local run`.
-5. Connect with `ssh HOST` and edit: `~/.local/bin/redit FILE`, or `redit FILE` when `~/.local/bin` is on your PATH there; `git commit`, `crontab -e` and `sudoedit FILE` use redit too, and `sudoedit a b` opens both files at once. Press Enter in the SSH terminal to save the changes to the server, or C to cancel.
+5. Check that everything is in place: `dist/redit-local doctor HOST` says, one line for each check, that it is OK or what is wrong and the command that fixes it, without changing anything.
+6. Connect with `ssh HOST` and edit: `~/.local/bin/redit FILE`, or `redit FILE` when `~/.local/bin` is on your PATH there; `git commit`, `crontab -e` and `sudoedit FILE` use redit too, and `sudoedit a b` opens both files at once. Press Enter in the SSH terminal to save the changes to the server, or C to cancel.
 
 ## Working on redit
 
