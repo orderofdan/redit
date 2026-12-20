@@ -203,6 +203,11 @@ func TestMessages(t *testing.T) {
 			msgVerifyingCommit("abc"),
 			"Checking: commit abc with verify in a temporary worktree, which takes a few minutes.",
 		},
+		{
+			"docs only",
+			msgDocsOnly("abc"),
+			"Skipped: verify and fuzzing of commit abc, which changes only Markdown, docs/ and backlog/; CI skips it too.",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

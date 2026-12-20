@@ -36,11 +36,24 @@ func stop(ctx context.Context, e *env) error {
 	return nil
 }
 
+// docsPaths are the files CI does not run verify for, as paths-ignore in
+// .github/workflows/verify.yml lists them: Markdown anywhere, docs/ and
+// backlog/. "**X" matches every file ending in X, and "D/**" every file in D.
+var docsPaths = []string{"**.md", "docs/**", "backlog/**"}
+
 // isCode says whether a changed file is code, settings or tooling, as opposed
-// to tasks and docs.
+// to tasks and docs. Markdown in internal/ and cmd/ is code, because a program
+// can embed it: //go:embed dist needs internal/local/dist/README.md.
 func isCode(name string) bool {
-	return !strings.HasPrefix(name, "backlog/") && !strings.HasPrefix(name, "docs/") &&
-		!strings.HasSuffix(name, ".md")
+	if strings.HasPrefix(name, "internal/") || strings.HasPrefix(name, "cmd/") {
+		return true
+	}
+	return !slices.ContainsFunc(docsPaths, func(pattern string) bool {
+		if end, ok := strings.CutPrefix(pattern, "**"); ok {
+			return strings.HasSuffix(name, end)
+		}
+		return strings.HasPrefix(name, strings.TrimSuffix(pattern, "**"))
+	})
 }
 
 func isTask(name string) bool {

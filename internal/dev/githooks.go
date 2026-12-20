@@ -96,28 +96,83 @@ func notSecret(name string) bool {
 
 // prePush runs verify, then short fuzzing, on each commit being pushed, in a
 // temporary worktree of its own, so unfinished work in the working folder does
-// not count.
+// not count. A commit is not checked when every ref that pushes it changes only
+// docs.
 func prePush(ctx context.Context, e *env) error {
+	refs, err := pushedRefs(e)
+	if err != nil {
+		return err
+	}
 	var commits []string
-	lines := bufio.NewScanner(e.in)
-	for lines.Scan() {
-		// Each line is: local ref, local commit, remote ref, remote commit.
-		fields := strings.Fields(lines.Text())
-		// A ref being deleted has a local commit of all zeros.
-		if len(fields) == 4 && strings.Trim(fields[1], "0") != "" &&
-			!slices.Contains(commits, fields[1]) {
-			commits = append(commits, fields[1])
+	checked := map[string]bool{}
+	for _, ref := range refs {
+		if !slices.Contains(commits, ref.local) {
+			commits = append(commits, ref.local)
+		}
+		if !checked[ref.local] && !changesOnlyDocs(ctx, e, ref) {
+			checked[ref.local] = true
 		}
 	}
-	if err := lines.Err(); err != nil {
-		return errReading("git's list of pushed refs", err)
-	}
 	for _, commit := range commits {
+		if !checked[commit] {
+			e.out.line(msgDocsOnly(shortCommit(commit)))
+			continue
+		}
 		if err := verifyCommit(ctx, e, commit); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// pushedRef is a commit being pushed and the remote's commit it replaces.
+type pushedRef struct{ local, remote string }
+
+// pushedRefs reads git's list of pushed refs, leaving out refs being deleted.
+func pushedRefs(e *env) ([]pushedRef, error) {
+	var refs []pushedRef
+	lines := bufio.NewScanner(e.in)
+	for lines.Scan() {
+		// Each line is: local ref, local commit, remote ref, remote commit.
+		fields := strings.Fields(lines.Text())
+		// A ref being deleted has a local commit of all zeros.
+		if len(fields) == 4 && !isZero(fields[1]) {
+			refs = append(refs, pushedRef{local: fields[1], remote: fields[3]})
+		}
+	}
+	if err := lines.Err(); err != nil {
+		return nil, errReading("git's list of pushed refs", err)
+	}
+	return refs, nil
+}
+
+// changesOnlyDocs says whether a ref changes only files that are not code
+// (isCode). A new branch, which has no remote commit, or a remote commit git
+// cannot compare with, counts as changing everything. Git's diff-tree reads no
+// diff settings and, with --no-renames, lists a renamed file under both names, so a
+// Go file moved into docs/ still counts as code.
+func changesOnlyDocs(ctx context.Context, e *env, ref pushedRef) bool {
+	if isZero(ref.remote) {
+		return false
+	}
+	out, err := e.r.run(ctx, command{args: []string{
+		"git", "diff-tree", "-r", "--name-only", "--no-renames", "-z", ref.remote, ref.local,
+	}})
+	if err != nil {
+		return false
+	}
+	files := strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 })
+	return len(files) > 0 && !slices.ContainsFunc(files, isCode)
+}
+
+// isZero says whether a commit is git's all-zeros name for no commit.
+func isZero(commit string) bool {
+	return strings.Trim(commit, "0") == ""
+}
+
+// shortCommit is the first seven characters of a commit's name.
+func shortCommit(commit string) string {
+	return commit[:min(len(commit), 7)]
 }
 
 func verifyCommit(ctx context.Context, e *env, commit string) error {
@@ -133,7 +188,7 @@ func verifyCommit(ctx context.Context, e *env, commit string) error {
 	defer e.r.run(context.WithoutCancel(ctx), command{ //nolint:errcheck // as above.
 		args: []string{"git", "worktree", "remove", "--force", dir},
 	})
-	short := commit[:min(len(commit), 7)]
+	short := shortCommit(commit)
 	e.out.line(msgVerifyingCommit(short))
 	out, err := e.r.run(
 		ctx,
