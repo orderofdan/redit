@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/orderofdan/redit/internal/core"
@@ -15,9 +16,17 @@ import (
 // by their base name, as the editor's title says them; a full path appears
 // where the next step is a command to type.
 
-// Opened says the files are open and how to finish.
-func Opened(names []string, editor string) string {
-	return "Opened " + List(names) + " in " + editor + ". Press Enter to apply, or C to cancel."
+// Opened says the files are open and how to finish, and on which computer
+// when redit could not tell that it is the one the user is at, so a file that
+// opened elsewhere is heard at once; "" names none.
+func Opened(names []string, editor, computer string) string {
+	where := ""
+	if computer != "" {
+		where = " on " + computer
+	}
+	return "Opened " + List(
+		names,
+	) + " in " + editor + where + ". Press Enter to apply, or C to cancel."
 }
 
 // NothingChanged asks whether the user saved, because an editor can still hold
@@ -296,6 +305,24 @@ func ConnectionClosed(names []string) string {
 	)
 }
 
+// ChooseComputer asks which computer to open the files on, when redit-local
+// answers on several and redit cannot tell which one the user is at, as
+// inside tmux, or on one when REDIT_CHOOSE_COMPUTER asks even then: a Choose
+// line, then each computer on its own line with its number first.
+func ChooseComputer(names []string) []string {
+	head := "Choose: redit-local answers on more than one computer. " +
+		"Press the number of the one you are at, or C to cancel."
+	if len(names) == 1 {
+		head = "Choose: redit-local answers on " + names[0] + ", but redit cannot tell that it is the " +
+			"computer you are at. Press 1 to open the files there, or C to cancel."
+	}
+	lines := []string{head}
+	for i, name := range names {
+		lines = append(lines, numbered(i, name)+".")
+	}
+	return lines
+}
+
 // staleSocket says what a stale socket is, the same way each time.
 const staleSocket = "a socket an earlier SSH connection left behind"
 
@@ -378,6 +405,16 @@ func FallbackNotStarted(program string, err error) string {
 	return problem(
 		noAnswer+", and the fallback editor "+program+" did not start: "+reason(err),
 		setFallback,
+	)
+}
+
+// UnknownChooseSetting says REDIT_CHOOSE_COMPUTER has a value redit does not
+// know, which it then ignores.
+func UnknownChooseSetting(value string) string {
+	return problem(
+		"REDIT_CHOOSE_COMPUTER is set to "+strconv.Quote(value)+", which redit does not know, "+
+			"so redit asks only when several computers answer",
+		"Set it to ask, or unset it.",
 	)
 }
 

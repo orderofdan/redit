@@ -67,3 +67,50 @@ func TestConflictAnswerOf(t *testing.T) {
 		{"another key", "y", NoAnswer},
 	})
 }
+
+func TestChoiceOf(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		chunk  string
+		n      int
+		want   int
+		answer Answer
+	}{
+		{"first", "1", 3, 1, Apply},
+		{"last", "3", 3, 3, Apply},
+		{"past the last", "4", 3, 0, NoAnswer},
+		{"zero", "0", 3, 0, NoAnswer},
+		{"ninth of twelve", "9", 12, 9, Apply},
+		{"Enter", "\r", 3, 0, NoAnswer},
+		{"c", "c", 3, 0, Cancel},
+		{"Ctrl+C", "\x03", 3, 0, Cancel},
+		{"Escape", "\x1b", 3, 0, Cancel},
+		{"an arrow is not Escape", "\x1b[A", 3, 0, NoAnswer},
+		{"keypad 2", "\x1bOr", 3, 2, Apply},
+		{"keypad 0", "\x1bOp", 3, 0, NoAnswer},
+		{"keypad Enter", "\x1bOM", 3, 0, NoAnswer},
+		{"two digits", "12", 12, 0, NoAnswer},
+		{"a digit and Enter", "2\r", 3, 0, NoAnswer},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got, answer := ChoiceOf(
+				[]byte(tt.chunk),
+				tt.n,
+			); got != tt.want ||
+				answer != tt.answer {
+				t.Errorf(
+					"ChoiceOf(%q, %d) = %d, %v; want %d, %v",
+					tt.chunk,
+					tt.n,
+					got,
+					answer,
+					tt.want,
+					tt.answer,
+				)
+			}
+		})
+	}
+}

@@ -2,7 +2,9 @@ package local
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"net"
 	"os"
@@ -236,3 +238,39 @@ func withoutRunUser(answer, home string) string {
 type writerFunc func(p []byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// The decoy helper's settings, when the test binary runs as one: its socket,
+// its key in hexadecimal, and the file it makes when a session opens.
+const (
+	decoySocket = "REDIT_TEST_DECOY_SOCKET"
+	decoyKey    = "REDIT_TEST_DECOY_KEY"
+	decoyOpened = "REDIT_TEST_DECOY_OPENED"
+)
+
+// runDecoy is the test binary as a decoy helper: it listens on the socket,
+// answers the handshake with the key, and makes the opened file when a
+// session sends it files, until it is killed. It returns only when it cannot
+// go on, so the process's status is then 1.
+func runDecoy(socket string) {
+	key, err := hex.DecodeString(os.Getenv(decoyKey))
+	if err != nil {
+		return
+	}
+	l, err := (&net.ListenConfig{}).Listen(context.Background(), "unix", socket)
+	if err != nil {
+		return
+	}
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		if conn, err := proto.HandshakeHelper(c, key, rand.Reader); err == nil {
+			if m, err := conn.Receive(); err == nil && m.Type == proto.TypeOpen {
+				//nolint:gosec // G703: the file the test that started the decoy chose.
+				_ = os.WriteFile(os.Getenv(decoyOpened), nil, 0o600)
+			}
+		}
+		_ = c.Close()
+	}
+}

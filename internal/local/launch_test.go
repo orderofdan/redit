@@ -18,6 +18,11 @@ import (
 const fakeEditorOut = "REDIT_FAKE_EDITOR_OUT"
 
 func TestMain(m *testing.M) {
+	// The decoy first: it starts where the fake editor's variable is set too.
+	if socket := os.Getenv(decoySocket); socket != "" {
+		runDecoy(socket)
+		os.Exit(1)
+	}
 	if out := os.Getenv(fakeEditorOut); out != "" {
 		os.Exit(fakeEditor(out))
 	}

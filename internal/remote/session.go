@@ -49,6 +49,13 @@ type Editor struct {
 	// handshake is how long a socket has to pass the handshake; zero means
 	// handshakeTimeout. Tests shorten it, so a silent socket takes no seconds.
 	handshake time.Duration
+	// AskForOne asks which computer even when only one answers and it is not
+	// proven to be the one the user is at (REDIT_CHOOSE_COMPUTER).
+	AskForOne bool
+	// mine says whether a socket belongs to this SSH connection; nil means
+	// thisConnection. Tests replace it, since their helpers run in the test's
+	// own process.
+	mine func(net.Conn) bool
 }
 
 // Edit runs one session for the files on the command line and returns the
@@ -72,10 +79,9 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 		case <-ctx.Done():
 		}
 	}()
-	c, err := Connect(ctx, ed.Places, cmp.Or(ed.handshake, handshakeTimeout))
-	ed.sayStale(c.Found, errors.Is(err, ErrNoHelper))
-	conn, raw := c.Conn, c.Raw
-	if ctx.Err() != nil { // a signal came while redit was connecting
+	c, err := ed.connect(ctx)
+	raw := c.Raw
+	if ctx.Err() != nil || errors.Is(err, errNotChosen) { // a signal, or C at the question
 		if err == nil {
 			_ = raw.Close()
 		}
@@ -89,7 +95,49 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 		return ed.problem(ConnectProblem(err))
 	}
 	defer raw.Close() //nolint:errcheck // the session's outcome is decided; closing adds nothing.
-	return ed.withHelper(ctx, conn, raw, parsed, names)
+	return ed.withHelper(ctx, c, parsed, names)
+}
+
+// errNotChosen is the question which computer to use, cancelled.
+var errNotChosen = errors.New("no computer was chosen")
+
+// connect finds the helper (Connect), saying which stale sockets it removed.
+// When helpers on several computers answer and none is known to be this
+// connection's, as inside tmux, or one does and AskForOne is set, it asks
+// which computer the user is at, by number, and connects to that one; C
+// cancels.
+func (ed Editor) connect(ctx context.Context) (Connection, error) {
+	o := ConnectOptions{
+		Handshake: cmp.Or(ed.handshake, handshakeTimeout),
+		Mine:      ed.mine,
+		AskForOne: ed.AskForOne,
+	}
+	if o.Mine == nil {
+		o.Mine = thisConnection
+	}
+	c, err := Connect(ctx, ed.Places, o)
+	ed.sayStale(c.Found, errors.Is(err, ErrNoHelper))
+	if err != nil || len(c.Choices) == 0 {
+		return c, err
+	}
+	choices := c.Choices[:min(len(c.Choices), 9)] // one key each
+	computers := make([]string, len(choices))
+	for i, choice := range choices {
+		computers[i] = choice.Computer
+	}
+	for _, line := range output.ChooseComputer(computers) {
+		ed.say(line)
+	}
+	number, err := AskChoice(ed.TTY, ctx.Done(), len(choices))
+	switch {
+	case err != nil:
+		return Connection{}, err
+	case number == 0:
+		return Connection{}, errNotChosen
+	}
+	chosen, err := ConnectTo(ctx, choices[number-1], o.Handshake)
+	ed.sayStale(chosen.Found, false)
+	return chosen, err
 }
 
 // sayStale says which stale sockets Connect removed, whatever came after,
@@ -108,11 +156,11 @@ func (ed Editor) sayStale(found Found, noHelper bool) {
 
 // withHelper edits the files through the helper that answered, after
 // checking that redit can: each exists and is a text file it may write, each
-// is named once, and together they fit in one message.
+// is named once, and together they fit in one message. A helper not proven to
+// be on the computer the user is at is named when the files open.
 func (ed Editor) withHelper(
 	ctx context.Context,
-	conn *proto.Conn,
-	raw net.Conn,
+	c Connection,
 	parsed core.Args,
 	names []string,
 ) int {
@@ -120,7 +168,10 @@ func (ed Editor) withHelper(
 	if problem != "" {
 		return ed.problem(problem)
 	}
-	s := session{ed: ed, ctx: ctx, conn: conn, raw: raw, targets: targets}
+	s := session{ed: ed, ctx: ctx, conn: c.Conn, raw: c.Raw, targets: targets}
+	if !c.Proven {
+		s.computer = c.Computer
+	}
 	return s.run(parsed.Line)
 }
 
@@ -203,6 +254,7 @@ type session struct {
 	conn       *proto.Conn
 	raw        net.Conn
 	targets    []target
+	computer   string // the helper's computer, named when it is not proven
 	askedTwice bool
 }
 
@@ -232,7 +284,7 @@ func (s *session) run(line int) int {
 		s.finish(proto.OutcomeFailed)
 		return s.ed.problem(OpenProblem(s.names(), err))
 	}
-	s.ed.say(output.Opened(s.names(), opened.Editor))
+	s.ed.say(output.Opened(s.names(), opened.Editor, s.computer))
 	for {
 		answer, err := Ask(s.ed.TTY, s.ctx.Done())
 		if err != nil {

@@ -1,7 +1,5 @@
 package output
 
-import "strconv"
-
 // EditorNow is the editor redit-local uses now, as the list of editors says
 // it: Chosen, the name of the rule the settings choose, or Default, the name
 // of the rule used because none is chosen; Own, the program of the user's own
@@ -24,7 +22,7 @@ func ChooseEditor(names []string, now EditorNow) []string {
 	}
 	lines := []string{head + "."}
 	for i, name := range names {
-		line := strconv.Itoa(i+1) + ", " + name
+		line := numbered(i, name)
 		switch name {
 		case now.Chosen:
 			line += ", chosen now"

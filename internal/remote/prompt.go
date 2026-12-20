@@ -37,6 +37,24 @@ func AskConflict(tty *os.File, stop <-chan struct{}) (core.Answer, error) {
 	return askWith(tty, stop, core.ConflictAnswerOf)
 }
 
+// AskChoice is Ask for a question with choices numbered from 1 to n
+// (core.ChoiceOf): it gives the number pressed, or 0 when the user cancelled
+// or a signal came.
+func AskChoice(tty *os.File, stop <-chan struct{}, n int) (int, error) {
+	choice := 0 // set by the reader, which askWith waits for before it returns
+	answer, err := askWith(tty, stop, func(chunk []byte) core.Answer {
+		number, answer := core.ChoiceOf(chunk, n)
+		if answer == core.Apply {
+			choice = number
+		}
+		return answer
+	})
+	if answer != core.Apply {
+		return 0, err
+	}
+	return choice, err
+}
+
 // askWith waits for an answer, reading each chunk of keys with answerOf.
 func askWith(
 	tty *os.File,

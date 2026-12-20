@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- redit opens files on the computer you are connected from when several computers' redit-local could answer. Inside tmux, where it cannot tell, it uses the computer whose redit-local answers and names it, and asks which one you are at when several do, or always with `REDIT_CHOOSE_COMPUTER=ask`.
 - redit removes a socket an earlier SSH connection left behind on the server, which stops later connections from reaching redit-local, says so, and tells you to reconnect when that was the cause.
 - Notepad++ opens a file at the line a program asks for, such as the line `systemctl edit` puts the cursor on, when the session has one file.
 - When a file changed on the server while you edited it, redit writes nothing and asks: press O to write your edit over the other change, or C to cancel and keep your edited copy; Enter does nothing at that question.

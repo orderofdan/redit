@@ -93,3 +93,32 @@ func TestNotWrittenEnd(t *testing.T) {
 		t.Errorf("one file: %q, %q", problems, status)
 	}
 }
+
+// REDIT_CHOOSE_COMPUTER asks for one computer when it is ask, in any case;
+// another value is said and ignored.
+func TestAskForOne(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		value   string
+		want    bool
+		problem string
+	}{
+		{"ask", true, ""},
+		{"ASK", true, ""},
+		{"", false, ""},
+		{"yes", false, output.UnknownChooseSetting("yes") + "\n"},
+	}
+	for _, tt := range tests {
+		var errs bytes.Buffer
+		if got := askForOne(tt.value, &errs); got != tt.want || errs.String() != tt.problem {
+			t.Errorf(
+				"%q: %v, said %q; want %v, %q",
+				tt.value,
+				got,
+				errs.String(),
+				tt.want,
+				tt.problem,
+			)
+		}
+	}
+}

@@ -2,8 +2,10 @@ package remote
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/orderofdan/redit/internal/output"
@@ -29,8 +31,26 @@ func Main(args []string) int {
 	ed := Editor{
 		Places: places, TTY: tty, Errors: errs, Stop: stopOnSignals(), Host: host,
 		FindFallback: userFallback, Exec: execProgram,
+		AskForOne: askForOne(os.Getenv(chooseSetting), errs),
 	}
 	return ed.Edit(context.Background(), args)
+}
+
+// chooseSetting names the variable that, set to "ask", makes redit ask which
+// computer even when only one answers and it cannot tell that it is the one
+// the user is at (owner, 2026-12-20).
+const chooseSetting = "REDIT_CHOOSE_COMPUTER"
+
+// askForOne reads REDIT_CHOOSE_COMPUTER: "ask", in any case, asks even for
+// one computer; unset or empty does not; another value is said, and does not.
+func askForOne(value string, errs io.Writer) bool {
+	switch {
+	case strings.EqualFold(value, "ask"):
+		return true
+	case value != "":
+		_ = output.Say(errs, output.UnknownChooseSetting(value)) // the session goes on
+	}
+	return false
 }
 
 // stopOnSignals catches SIGHUP, from a dropped SSH connection, SIGTERM and
