@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/orderofdan/redit/internal/core"
@@ -61,10 +62,7 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 	if err != nil {
 		return ed.problem(output.Problem("", err))
 	}
-	names := make([]string, 0, len(parsed.Files))
-	for _, file := range parsed.Files {
-		names = append(names, filepath.Base(file))
-	}
+	names := core.DisplayNames(parsed.Files)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {
@@ -89,52 +87,88 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 		return ed.problem(ConnectProblem(err))
 	}
 	defer raw.Close() //nolint:errcheck // the session's outcome is decided; closing adds nothing.
-	return ed.withHelper(ctx, conn, raw, parsed)
+	return ed.withHelper(ctx, conn, raw, parsed, names)
 }
 
-// withHelper edits the file through the helper that answered, after checking
-// that redit can: one file, which exists and is a text file it may write.
+// withHelper edits the files through the helper that answered, after
+// checking that redit can: each exists and is a text file it may write, each
+// is named once, and together they fit in one message.
 func (ed Editor) withHelper(
 	ctx context.Context,
 	conn *proto.Conn,
 	raw net.Conn,
 	parsed core.Args,
+	names []string,
 ) int {
-	if len(parsed.Files) > 1 {
-		return ed.problem(output.OneFileOnly())
+	targets, problem := readTargets(parsed.Files, names)
+	if problem != "" {
+		return ed.problem(problem)
 	}
-	file := parsed.Files[0]
-	original, err := readOriginal(file)
-	if err != nil {
-		return ed.problem(FileProblem(file, err))
-	}
-	s := session{ed: ed, ctx: ctx, conn: conn, raw: raw, file: file, original: original}
+	s := session{ed: ed, ctx: ctx, conn: conn, raw: raw, targets: targets}
 	return s.run(parsed.Line)
+}
+
+// A target is a file the session edits: its path as named, the name messages
+// use, and the content sent.
+type target struct {
+	file, name string
+	original   []byte
+	info       os.FileInfo
+}
+
+// readTargets reads each file to edit, with its name for messages, or gives
+// the line that says why it cannot: the first file redit refuses, a file
+// named twice, through a link or another path, or files too large together
+// for one message.
+func readTargets(files, names []string) ([]target, string) {
+	targets := make([]target, 0, len(files))
+	total := 0
+	for i, file := range files {
+		original, info, err := readOriginal(file)
+		if err != nil {
+			return nil, FileProblem(file, err)
+		}
+		for _, t := range targets {
+			if os.SameFile(t.info, info) {
+				return nil, output.NamedTwice(file)
+			}
+		}
+		total += len(original)
+		targets = append(
+			targets,
+			target{file: file, name: names[i], original: original, info: info},
+		)
+	}
+	if total > proto.MaxTotalSize {
+		return nil, output.TooMuch()
+	}
+	return targets, ""
 }
 
 // readOriginal reads a file to edit, refusing before anything is sent a file
 // that is missing, a folder, special, too large, not writable or not text.
-func readOriginal(file string) ([]byte, error) {
+// The file's information lets readTargets find a file named twice.
+func readOriginal(file string) ([]byte, os.FileInfo, error) {
 	info, err := os.Stat(file)
 	switch {
 	case err != nil:
-		return nil, err //nolint:wrapcheck // FileProblem reads it as it is.
+		return nil, nil, err //nolint:wrapcheck // FileProblem reads it as it is.
 	case info.IsDir():
-		return nil, ErrFolder
+		return nil, nil, ErrFolder
 	case !info.Mode().IsRegular():
-		return nil, ErrNotRegular
+		return nil, nil, ErrNotRegular
 	case info.Size() > proto.MaxFileSize:
-		return nil, core.ErrTooLarge
+		return nil, nil, core.ErrTooLarge
 	}
 	err = writable(file)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	content, err := os.ReadFile(file) //nolint:gosec // G304: the file the user asked redit to edit.
 	if err != nil {
-		return nil, err //nolint:wrapcheck // FileProblem reads it as it is.
+		return nil, nil, err //nolint:wrapcheck // FileProblem reads it as it is.
 	}
-	return content, core.Editable(content)
+	return content, info, core.Editable(content)
 }
 
 func (ed Editor) problem(line string) int {
@@ -146,24 +180,33 @@ func (ed Editor) say(line string) {
 	_ = output.Say(ed.TTY, line) // the terminal is gone if this fails, and the answer decides
 }
 
-// session is one file sent to a helper that passed the handshake.
+// session is the files sent to a helper that passed the handshake.
 type session struct {
 	ed         Editor
 	ctx        context.Context //nolint:containedctx // the session's lifetime, ended by a signal.
 	conn       *proto.Conn
 	raw        net.Conn
-	file       string
-	original   []byte
+	targets    []target
 	askedTwice bool
 }
 
-func (s *session) name() string { return filepath.Base(s.file) }
+// names are the files' names for messages, in order.
+func (s *session) names() []string {
+	names := make([]string, len(s.targets))
+	for i, t := range s.targets {
+		names[i] = t.name
+	}
+	return names
+}
 
-// run sends the file, then asks until the user decides.
+// run sends the files, then asks until the user decides.
 func (s *session) run(line int) int {
+	files := make([]proto.File, len(s.targets))
+	for i, t := range s.targets {
+		files[i] = proto.File{Path: displayPath(t.file), Content: t.original}
+	}
 	open := proto.Message{
-		Type: proto.TypeOpen, Host: proto.Printable(s.ed.Host), Line: line,
-		Files: []proto.File{{Path: displayPath(s.file), Content: s.original}},
+		Type: proto.TypeOpen, Host: proto.Printable(s.ed.Host), Line: line, Files: files,
 	}
 	opened, err := s.exchange(open, openTimeout, proto.TypeOpened)
 	if err != nil {
@@ -171,9 +214,9 @@ func (s *session) run(line int) int {
 			return s.cancel()
 		}
 		s.finish(proto.OutcomeFailed)
-		return s.ed.problem(OpenProblem(s.name(), err))
+		return s.ed.problem(OpenProblem(s.names(), err))
 	}
-	s.ed.say(output.Opened([]string{s.name()}, opened.Editor))
+	s.ed.say(output.Opened(s.names(), opened.Editor))
 	for {
 		answer, err := Ask(s.ed.TTY, s.ctx.Done())
 		if err != nil {
@@ -188,20 +231,20 @@ func (s *session) run(line int) int {
 	}
 }
 
-// apply fetches the edited content and writes it when it changed. It returns
-// done false when the user is asked again: nothing changed the first time, or
-// the edited copy is not text.
+// apply fetches the edited contents and writes each file that changed. It
+// returns done false when the user is asked again: nothing changed the first
+// time, or an edited copy is not text or could not be read.
 func (s *session) apply() (int, bool) {
 	content, err := s.exchange(
 		proto.Message{Type: proto.TypeFetch},
 		fetchTimeout,
 		proto.TypeContent,
 	)
-	if err == nil && len(content.Files) != 1 {
+	if err == nil && len(content.Files) != len(s.targets) {
 		err = proto.ErrBadMessage
 	}
 	if proto.Reported(err, proto.CodeNotRead) {
-		s.ed.problem(output.CopyNotRead(s.name())) // the copy may be fixed, as when it is not text
+		s.ed.problem(output.CopyNotRead(s.names())) // a copy may be fixed, as when it is not text
 		return 0, false
 	}
 	if err != nil {
@@ -210,27 +253,114 @@ func (s *session) apply() (int, bool) {
 	if s.ctx.Err() != nil { // a signal came while the content was on its way
 		return s.cancel(), true
 	}
-	decision, err := core.Decide(s.original, content.Files[0].Content)
+	decisions, ok := s.decide(content.Files)
 	switch {
-	case err != nil:
-		s.ed.problem(output.EditedNotText(s.name(), err))
+	case !ok:
 		return 0, false
-	case !decision.Changed && !s.askedTwice:
+	case slices.ContainsFunc(decisions, func(d core.Decision) bool { return d.Changed }):
+		return s.write(decisions), true
+	case !s.askedTwice:
 		s.askedTwice = true
-		s.ed.say(output.NothingChanged([]string{s.name()}))
+		s.ed.say(output.NothingChanged(s.names()))
 		return 0, false
-	case !decision.Changed:
+	default:
 		s.finish(proto.OutcomeUnchanged)
-		s.ed.say(output.Unchanged([]string{s.name()}))
+		s.ed.say(output.Unchanged(s.names()))
 		return exitOK, true
 	}
-	if err := WriteInPlace(s.file, decision.Content, s.ed.Places.Copies); err != nil {
-		s.finish(proto.OutcomeFailed)
-		return s.ed.problem(WriteProblem(s.file, err)), true
+}
+
+// decide compares each edited copy with its original. An edited copy that is
+// not editable text is said, and nothing is written: the user is asked again.
+func (s *session) decide(files []proto.File) ([]core.Decision, bool) {
+	decisions := make([]core.Decision, len(files))
+	for i, f := range files {
+		decision, err := core.Decide(s.targets[i].original, f.Content)
+		if err != nil {
+			s.ed.problem(output.EditedNotText(s.targets[i].name, err))
+			return nil, false
+		}
+		decisions[i] = decision
+	}
+	return decisions, true
+}
+
+// write writes the files that changed, all or none (WriteAll), and says how
+// the session ended. When not every file was written, the outcome is a
+// failure or a cancel, so the helper keeps the copies, and the status 1.
+func (s *session) write(decisions []core.Decision) int {
+	var changes []Change
+	var unchanged []string
+	for i, decision := range decisions {
+		if decision.Changed {
+			changes = append(changes, Change{File: s.targets[i].file, Content: decision.Content})
+		} else {
+			unchanged = append(unchanged, s.targets[i].name)
+		}
+	}
+	if err := WriteAll(changes, s.ed.Places.Copies, s.ctx.Done()); err != nil {
+		return s.notWritten(err)
 	}
 	s.finish(proto.OutcomeSaved)
-	s.ed.say(output.Saved(s.name(), decision.Repairs))
-	return exitOK, true
+	for i, decision := range decisions {
+		if decision.Changed {
+			s.ed.say(output.Saved(s.targets[i].name, decision.Repairs))
+		}
+	}
+	if len(unchanged) > 0 {
+		s.ed.say(output.AlsoUnchanged(unchanged))
+	}
+	return exitOK
+}
+
+// notWritten ends a session whose files WriteAll did not write.
+func (s *session) notWritten(err error) int {
+	batch, ok := errors.AsType[*BatchError](err)
+	if !ok {
+		return s.fail(err)
+	}
+	outcome, problems, status := notWrittenEnd(s.targets, batch)
+	s.finish(outcome)
+	for _, line := range problems {
+		s.ed.problem(line)
+	}
+	if status != "" {
+		s.ed.say(status)
+	}
+	return exitFailed
+}
+
+// notWrittenEnd is how a session ends when WriteAll wrote none of its files:
+// the outcome for the helper; the problem lines, first the file that failed
+// unless a signal stopped the write, then each file that could not be put
+// back, which may be incomplete; and the line that names the rest, which are
+// untouched, or "" when there are none.
+func notWrittenEnd(targets []target, batch *BatchError) (proto.Outcome, []string, string) {
+	stopped := errors.Is(batch.Err, ErrStopped)
+	var untouched []string
+	for _, t := range targets {
+		failed := !stopped && t.file == batch.File
+		notPutBack := slices.ContainsFunc(batch.NotPutBack,
+			func(w *WriteError) bool { return w.File == t.file })
+		if !failed && !notPutBack {
+			untouched = append(untouched, t.name)
+		}
+	}
+	outcome, problems := proto.OutcomeCancelled, []string(nil)
+	if !stopped {
+		outcome, problems = proto.OutcomeFailed, []string{WriteProblem(batch.File, batch.Err)}
+	}
+	for _, w := range batch.NotPutBack {
+		problems = append(problems, output.NotPutBack(w.File, w.Kept, w.Err))
+	}
+	switch {
+	case stopped:
+		return outcome, problems, output.Cancelled(untouched)
+	case len(untouched) > 0:
+		return outcome, problems, output.NoneWritten(untouched)
+	default:
+		return outcome, problems, ""
+	}
 }
 
 // exchange sends a message and waits, up to the timeout or until a signal
@@ -278,7 +408,7 @@ func (s *session) finish(outcome proto.Outcome) {
 // cancel ends the session without writing, by the user's choice or a signal.
 func (s *session) cancel() int {
 	s.finish(proto.OutcomeCancelled)
-	s.ed.say(output.Cancelled([]string{s.name()}))
+	s.ed.say(output.Cancelled(s.names()))
 	return exitFailed
 }
 
@@ -289,7 +419,7 @@ func (s *session) fail(err error) int {
 		return s.cancel()
 	}
 	s.finish(proto.OutcomeFailed)
-	return s.ed.problem(SessionProblem(s.name(), err))
+	return s.ed.problem(SessionProblem(s.names(), err))
 }
 
 // displayPath is the file's absolute path for the helper to show, made

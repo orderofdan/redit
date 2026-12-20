@@ -133,6 +133,18 @@ func TestHelper(t *testing.T) {
 				`\1\hosts, because redit-local was stopped. It is removed after 14 days.`,
 		},
 		{
+			"kept when not every window opened",
+			HelperKept([]string{"a", "b"}, []string{dir + `\1\a`, dir + `\2\b`}, KeptNotAllOpened),
+			"Kept: a at " + dir + `\1\a and b at ` + dir + `\2\b, because not every window opened, so redit ` +
+				"writes nothing from them. They are removed after 14 days.",
+		},
+		{
+			"too much together",
+			HelperTooMuch([]string{"a", "b"}),
+			"Problem: your edited copies of a and b are larger than 40 MiB together. Make them smaller in your " +
+				"editor, then press Enter in the SSH terminal again.",
+		},
+		{
 			"two kept",
 			HelperKept([]string{"a", "b"}, []string{dir + `\1\a`, dir + `\2\b`}, KeptCancelled),
 			"Kept: a at " + dir + `\1\a and b at ` + dir + `\2\b, because the edit was cancelled. They are removed ` +

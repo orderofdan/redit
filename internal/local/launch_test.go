@@ -31,10 +31,10 @@ const (
 	edited = "edited\n"
 )
 
-// fakeEditor records the arguments it was started with, and its session in a
-// file named like the first with .session added. First it changes each file
-// whose text is editMe to edited, so a test that finds the record knows the
-// edit is saved.
+// fakeEditor adds a line to its record for each start: its arguments,
+// separated by NUL bytes; and it writes its session to a file named like the
+// record with .session added. First it changes each file whose text is editMe
+// to edited, so a test that finds the record knows the edit is saved.
 func fakeEditor(out string) int {
 	for _, file := range os.Args[1:] {
 		//nolint:gosec // G304: a session's copy, from the helper the test started.
@@ -43,23 +43,48 @@ func fakeEditor(out string) int {
 			return 1
 		}
 	}
-	args := []byte(strings.Join(os.Args[1:], "\n"))
 	session := []byte(strconv.Itoa(processSession()))
 	//nolint:gosec // G703: the test that started this fake editor chose the file, in its temporary folder.
-	if os.WriteFile(out, args, 0o600) != nil ||
-		os.WriteFile(out+".session", session, 0o600) != nil {
+	if os.WriteFile(out+".session", session, 0o600) != nil {
+		return 1
+	}
+	//nolint:gosec // G304, G703: as above.
+	record, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return 1
+	}
+	// One write per start, so starts at the same time do not mix their lines.
+	_, err = record.WriteString(strings.Join(os.Args[1:], "\x00") + "\n")
+	if errors.Join(err, record.Close()) != nil {
 		return 1
 	}
 	return 0
 }
 
-// startFake starts the test binary as the editor on the files, waits for it,
-// and gives the file it wrote its arguments to.
-func startFake(t *testing.T, args, files []string) string {
+// readStarts reads the fake editor's record: the arguments of each start, in
+// any order, as the starts may run at the same time.
+func readStarts(t *testing.T, out string) [][]string {
+	t.Helper()
+	record, err := os.ReadFile(out) //nolint:gosec // G304: a file in the test's temporary folder.
+	if err != nil {
+		t.Fatal(err)
+	}
+	var starts [][]string
+	for line := range strings.Lines(string(record)) {
+		starts = append(starts, strings.Split(strings.TrimSuffix(line, "\n"), "\x00"))
+	}
+	slices.SortFunc(starts, slices.Compare)
+	return starts
+}
+
+// startFake starts the test binary as the editor on the files, once or once
+// per file, waits for it, and gives the file it records its starts in.
+func startFake(t *testing.T, rule EditorRule, files []string, perFile bool) string {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "args")
 	t.Setenv(fakeEditorOut, out)
-	wait, err := EditorRule{Display: "Fake", Program: os.Args[0], Args: args}.Start(files)
+	rule.Display, rule.Program = "Fake", os.Args[0]
+	wait, err := rule.Start(files, perFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,13 +103,56 @@ func TestStart(t *testing.T) {
 		filepath.Join(t.TempDir(), "a&b %PATH% ^x $HOME !y.txt"),
 	}
 	args := []string{"-multiInst", "two words"}
-	out := startFake(t, args, files)
-	got, err := os.ReadFile(out) //nolint:gosec // G304: a file in the test's temporary folder.
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := slices.Concat(args, files); !slices.Equal(strings.Split(string(got), "\n"), want) {
+	out := startFake(t, EditorRule{Args: args}, files, false)
+	want := [][]string{slices.Concat(args, files)}
+	if got := readStarts(t, out); !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("the editor got %q, want %q", got, want)
+	}
+}
+
+// With a window per file, or for an editor that opens one file per start, the
+// editor is started once for each file, with its arguments each time.
+func TestStartPerFile(t *testing.T) {
+	files := []string{
+		filepath.Join(t.TempDir(), "a.conf"),
+		filepath.Join(t.TempDir(), "b.conf"),
+	}
+	want := [][]string{{"-n", files[0]}, {"-n", files[1]}}
+	slices.SortFunc(want, slices.Compare)
+	for _, tt := range []struct {
+		name    string
+		rule    EditorRule
+		perFile bool
+	}{
+		{"a window per file", EditorRule{Args: []string{"-n"}}, true},
+		{"one file per start", EditorRule{Args: []string{"-n"}, oneFile: true}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			out := startFake(t, tt.rule, files, tt.perFile)
+			if got := readStarts(t, out); !slices.EqualFunc(got, want, slices.Equal) {
+				t.Errorf("the editor got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// When a later start fails, here on a NUL byte, which no system takes in an
+// argument, Start says why and still gives wait, which collects the editor
+// that started.
+func TestStartPartly(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "args")
+	t.Setenv(fakeEditorOut, out)
+	good := filepath.Join(t.TempDir(), "a.conf")
+	rule := EditorRule{Display: "Fake", Program: os.Args[0]}
+	wait, err := rule.Start([]string{good, "b\x00c"}, true)
+	if _, ok := errors.AsType[*LaunchError](err); !ok || wait == nil {
+		t.Fatalf("error %v, wait %v; want a LaunchError and a wait", err, wait != nil)
+	}
+	if err := wait(); err != nil {
+		t.Fatalf("the fake editor failed: %v", err)
+	}
+	if starts := readStarts(t, out); !slices.EqualFunc(starts, [][]string{{good}}, slices.Equal) {
+		t.Errorf("the editor got %q, want only %s", starts, good)
 	}
 }
 
@@ -98,7 +166,7 @@ func TestStartMissing(t *testing.T) {
 		{"redit-no-such-editor", output.EditorNotOnPath("redit-no-such-editor", "s.toml")},
 	}
 	for _, tt := range tests {
-		_, err := EditorRule{Display: "Notepad++", Program: tt.program}.Start([]string{"x"})
+		_, err := EditorRule{Display: "Notepad++", Program: tt.program}.Start([]string{"x"}, false)
 		launchErr, ok := errors.AsType[*LaunchError](err)
 		if !ok || !launchErr.NotFound || launchErr.Program != tt.program {
 			t.Fatalf("%s: error %v, want a LaunchError saying it was not found", tt.program, err)
@@ -125,7 +193,7 @@ func TestStartCurrentFolder(t *testing.T) {
 	}
 	t.Chdir(dir)
 	t.Setenv("PATH", ".")
-	_, err := EditorRule{Display: name, Program: name}.Start([]string{"x"})
+	_, err := EditorRule{Display: name, Program: name}.Start([]string{"x"}, false)
 	launchErr, ok := errors.AsType[*LaunchError](err)
 	if !ok || !errors.Is(err, exec.ErrDot) || !launchErr.NotFound {
 		t.Fatalf("error %v, want ErrDot as not found", err)

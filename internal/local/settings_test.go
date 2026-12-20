@@ -28,9 +28,15 @@ func TestLoadSettings(t *testing.T) {
 	t.Parallel()
 	command := "editor_command = ['C:\\Tools\\ed.exe', '--wait']\n"
 	got, err := LoadSettings(writeSettings(t, "port = 2345\n"+command))
-	if err != nil || got.Port != 2345 || got.Editor != "" ||
+	if err != nil || got.Port != 2345 || got.Editor != "" || got.WindowPerFile ||
 		!slices.Equal(got.EditorCommand, []string{`C:\Tools\ed.exe`, "--wait"}) {
 		t.Errorf("a port and a command: %+v, %v", got, err)
+	}
+	for several, want := range map[string]bool{"tabs": false, "windows": true} {
+		got, err := LoadSettings(writeSettings(t, "several_files = '"+several+"'\n"+command))
+		if err != nil || got.WindowPerFile != want {
+			t.Errorf("several_files %s: %+v, %v", several, got, err)
+		}
 	}
 	if defaultEditor == "" {
 		t.Skip("no default editor on this system until M3")
@@ -106,6 +112,16 @@ func TestLoadSettingsRefuses(t *testing.T) {
 			"editor_command = ['ed', 5]\n",
 			SettingsError{Kind: SettingsWrongType, Key: "editor_command", Found: "a list"},
 		},
+		{
+			"several files as a number",
+			"several_files = 2\n",
+			SettingsError{Kind: SettingsWrongType, Key: "several_files", Found: "a whole number"},
+		},
+		{
+			"several files in another case",
+			"several_files = 'Tabs'\n",
+			SettingsError{Kind: SettingsBadSeveralFiles, Value: "Tabs"},
+		},
 		{"port too high", "port = 70000\n", SettingsError{Kind: SettingsBadPort, Value: "70000"}},
 		{"port zero", "port = 0\n", SettingsError{Kind: SettingsBadPort, Value: "0"}},
 		{"unknown rule", "editor = 'vi'\n", SettingsError{Kind: SettingsUnknownRule, Value: "vi"}},
@@ -172,13 +188,17 @@ func TestSettingsProblem(t *testing.T) {
 		{SettingsError{Kind: SettingsNotTOML, Line: 3}, output.SettingsNotTOML(file, 3)},
 		{
 			SettingsError{Kind: SettingsUnknownKeys, Keys: []string{"a"}},
-			output.SettingsUnknownKeys(file, []string{"a"}),
+			output.SettingsUnknownKeys(file, []string{"a"}, settingsKeys),
 		},
 		{
 			SettingsError{Kind: SettingsWrongType, Key: "port", Found: "text"},
 			output.SettingsWrongType(file, "port", "text"),
 		},
 		{SettingsError{Kind: SettingsBadPort, Value: "0"}, output.SettingsBadPort(file, "0")},
+		{
+			SettingsError{Kind: SettingsBadSeveralFiles, Value: "x"},
+			output.SettingsBadSeveralFiles(file, "x"),
+		},
 		{SettingsError{Kind: SettingsBothEditors}, output.SettingsBothEditors(file)},
 		{
 			SettingsError{Kind: SettingsUnknownRule, Value: "vi"},
@@ -243,6 +263,18 @@ func TestSaveEditor(t *testing.T) {
 		{
 			"an empty command",
 			"editor_command = []\n",
+			settingsHeader + "editor = \"notepad++\"\n",
+			false,
+		},
+		{
+			"windows per file and a bad command",
+			"several_files = 'windows'\neditor_command = []\n",
+			settingsHeader + "several_files = \"windows\"\neditor = \"notepad++\"\n",
+			false,
+		},
+		{
+			"tabs, the default",
+			"several_files = 'tabs'\n",
 			settingsHeader + "editor = \"notepad++\"\n",
 			false,
 		},

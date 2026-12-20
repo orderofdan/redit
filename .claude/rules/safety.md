@@ -10,7 +10,7 @@ paths:
 
 redit writes files on servers, some of them system configuration. Decision 0004 is the standard.
 
-- A server file is written only when the user applied and the bytes differ. Cancel, a dropped connection, SIGINT, SIGTERM, SIGHUP and every error leave it untouched, and `redit` exits 1.
+- A server file is written only when the user applied and the bytes differ. Cancel, a dropped connection, SIGINT, SIGTERM, SIGHUP and every error leave it untouched, and `redit` exits 1. A session of several files writes all of them or none: a failure or a signal between writes puts back the files already written (decision 0004, Update 2026-12-20).
 - Writes to the user's files are in place: truncate, write, sync. Never write a new file and rename it, never change mode or owner, and never create backup, swap or lock files next to the target. Before truncating, keep a private copy of the original in redit's own state folder, readable only by the running user, and delete it after the write has finished.
 - The exception is redit's own files that `redit-local setup` installs on a server, the key and `redit` itself: they are written under a new name and renamed, so each is either as it was or fully replaced, after checking that it is still what setup saw (docs/DESIGN.md, decision 0004 Update 2026-12-19).
 - Before writing, check that the file on the server still has the content that was sent; if not, ask the user, and never overwrite silently. This check comes in M2.

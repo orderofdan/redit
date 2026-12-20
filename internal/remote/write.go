@@ -37,9 +37,11 @@ func (e *UndoneError) Unwrap() error {
 	return e.Err
 }
 
-// WriteError is a write that failed and could not be undone, so the file may
-// be incomplete. Kept is the private copy of the original.
+// WriteError is a write that failed and could not be undone, or a file
+// WriteAll wrote and could not put back, so the file may be incomplete. Kept
+// is the private copy of the original.
 type WriteError struct {
+	File string
 	Kept string
 	Err  error
 }
@@ -52,67 +54,184 @@ func (e *WriteError) Unwrap() error {
 	return e.Err
 }
 
-// WriteInPlace replaces a file's content and keeps the file itself: its inode,
-// mode and owner, because sudoedit, visudo and vipw refuse or misbehave when
-// the file is replaced by a new one (decision 0004). It opens the file before
-// anything changes, so a permission problem leaves it untouched and is
-// returned as an error that matches fs.ErrPermission, and it refuses a file
-// that is not a regular one. It reads the content it is about to replace
-// through the same open file and keeps a private copy of it in the copies
-// folder. Then it truncates, writes and syncs.
+// A Change is the new content for one file.
+type Change struct {
+	File    string
+	Content []byte
+}
+
+// ErrStopped is a signal that came before every file was written.
+var ErrStopped = errors.New("stopped by a signal")
+
+// BatchError is a write of files that did not finish, so no file holds its
+// new content, unless NotPutBack names it. File is the file that failed: Err
+// is an error from opening, reading or copying it, which left every file
+// untouched, or an UndoneError or WriteError from writing it. When Err is
+// ErrStopped, File is the file that was next. NotPutBack are the files
+// written before, whose originals could not be put back.
+type BatchError struct {
+	File       string
+	Err        error
+	NotPutBack []*WriteError
+}
+
+func (e *BatchError) Error() string {
+	return e.File + ": " + e.Err.Error()
+}
+
+func (e *BatchError) Unwrap() error {
+	return e.Err
+}
+
+// WriteAll replaces the files' content, all of them or none (owner,
+// 2026-12-20): systemctl edit and sudo-rs's sudoedit discard every file when
+// redit exits 1, so a file written before another failed would be said to be
+// saved and then thrown away, while the original sudoedit would install it.
 //
-// A failure after that is undone through the same file: the original content
-// goes back and so does the modification time, because sudoedit, visudo and
-// crontab ignore redit's exit status and install a file whose size or time
-// changed. That is an UndoneError. Only when the undoing fails too is it a
-// WriteError, naming the kept copy.
-func WriteInPlace(file string, content []byte, copies string) error {
-	// A special file is refused before it is opened: opening some devices has
-	// effects of its own. The open file is checked again below.
+// Each file is written in place and kept itself: its inode, mode and owner,
+// because sudoedit, visudo and vipw refuse or misbehave when the file is
+// replaced by a new one (decision 0004). First every file is opened, before
+// anything changes, so a permission problem leaves them all untouched and is
+// returned as an error that matches fs.ErrPermission; a file that is not a
+// regular one is refused; and the content about to be replaced is read
+// through the same open file and kept in a private copy in the copies
+// folder. Then each file in turn is truncated, written and synced, unless a
+// value on stop came first.
+//
+// A failure after a truncation is undone through the same file: the original
+// content goes back, and so does the modification time, because sudoedit,
+// visudo and crontab ignore redit's exit status and install a file whose size
+// or time changed. That is an UndoneError, or a WriteError naming the kept
+// copy when undoing fails too. The files written before it, or before a
+// signal, are put back the same way, and any that cannot be are in the
+// BatchError's NotPutBack.
+func WriteAll(changes []Change, copies string, stop <-chan struct{}) error {
+	opened := make([]*pending, 0, len(changes))
+	defer func() {
+		for _, p := range opened {
+			// The data is synced or the error is decided; a failed close cannot
+			// lose what Sync wrote, so its error adds nothing.
+			_ = p.f.Close()
+		}
+	}()
+	for _, c := range changes {
+		p, err := prepare(c.File, copies)
+		if err != nil {
+			discard(opened)
+			return &BatchError{File: c.File, Err: err}
+		}
+		opened = append(opened, p)
+	}
+	for i, c := range changes {
+		err := ErrStopped
+		select {
+		case <-stop:
+		default:
+			err = replace(opened[i].f, opened[i].original, c.Content)
+		}
+		if err == nil {
+			continue
+		}
+		notPutBack := putBack(opened[:i])
+		if errors.Is(err, ErrStopped) {
+			discard(opened[i:])
+		} else {
+			err = settle(err, opened[i])
+			discard(opened[i+1:])
+		}
+		return &BatchError{File: c.File, Err: err, NotPutBack: notPutBack}
+	}
+	discard(opened)
+	return nil
+}
+
+// pending is a file opened for writing: its original content and
+// modification time, and the private copy of that content.
+type pending struct {
+	file     string
+	f        openFile
+	original []byte
+	modified time.Time
+	kept     string
+}
+
+// openFile is an open file that WriteAll writes and closes; tests replace it
+// to fail.
+type openFile interface {
+	rewritable
+	Close() error
+}
+
+// prepare opens a file for writing and keeps a copy of its content, changing
+// nothing in it. A special file is refused before it is opened: opening some
+// devices has effects of its own. The open file is checked again.
+func prepare(file, copies string) (*pending, error) {
 	if info, err := os.Stat(file); err == nil && !info.Mode().IsRegular() && !info.IsDir() {
-		return fmt.Errorf("%s %w", file, ErrNotRegular)
+		return nil, fmt.Errorf("%s %w", file, ErrNotRegular)
 	}
 	//nolint:gosec // G304: the file the user asked redit to edit.
 	f, err := os.OpenFile(file, os.O_RDWR|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return fmt.Errorf("open %s for writing: %w", file, err)
+		return nil, fmt.Errorf("open %s for writing: %w", file, err)
 	}
 	original, modified, err := readRegular(f)
 	if err != nil {
 		_ = f.Close() // nothing was written; the reading error is the one to report
-		return err
+		return nil, err
 	}
 	kept, err := keepCopy(copies, filepath.Base(file), original)
 	if err != nil {
 		_ = f.Close()
-		return err
+		return nil, err
 	}
-	err = replace(f, original, content)
-	// The data is synced or the error is decided; a failed close cannot lose
-	// what Sync wrote, so its error adds nothing.
-	_ = f.Close()
-	return settle(err, kept, func() error { return os.Chtimes(file, time.Time{}, modified) })
+	return &pending{file: file, f: f, original: original, modified: modified, kept: kept}, nil
 }
 
-// settle finishes a write that replace tried: a finished or undone write
-// deletes the kept copy, and an undone one gets its modification time back;
-// a write that could not be undone keeps the copy and names it.
-func settle(err error, kept string, restoreTime func() error) error {
+// restoreTime gives the file its modification time back.
+func (p *pending) restoreTime() error {
+	// Its callers ignore the error, as settle explains.
+	return os.Chtimes(p.file, time.Time{}, p.modified) //nolint:wrapcheck // see above.
+}
+
+// putBack writes the originals back over files already written, with their
+// modification times, and gives the ones it could not put back, whose kept
+// copies stay.
+func putBack(written []*pending) []*WriteError {
+	var failed []*WriteError
+	for _, p := range written {
+		if err := rewrite(p.f, p.original); err != nil {
+			failed = append(failed, &WriteError{File: p.file, Kept: p.kept, Err: err})
+			continue
+		}
+		_ = os.Remove(p.kept)
+		_ = p.restoreTime() // as in settle
+	}
+	return failed
+}
+
+// discard deletes the kept copies of files that are as they were.
+func discard(untouched []*pending) {
+	for _, p := range untouched {
+		// A copy that cannot be deleted is private to the user and harmless.
+		_ = os.Remove(p.kept)
+	}
+}
+
+// settle finishes a write that replace tried and that failed: an undone write
+// deletes the kept copy and gets its modification time back; a write that
+// could not be undone keeps the copy and names it.
+func settle(err error, p *pending) error {
 	var undone *UndoneError
 	switch {
-	case err == nil:
-		// A copy that cannot be deleted is private to the user and harmless.
-		_ = os.Remove(kept)
-		return nil
 	case errors.As(err, &undone):
-		_ = os.Remove(kept)
+		_ = os.Remove(p.kept)
 		// Setting a time needs the file's owner. Without it the time stays
 		// new, and a caller that compares times installs the original
 		// content, which is harmless, so the error changes nothing.
-		_ = restoreTime()
+		_ = p.restoreTime()
 		return undone
 	default:
-		return &WriteError{Kept: kept, Err: err}
+		return &WriteError{File: p.file, Kept: p.kept, Err: err}
 	}
 }
 

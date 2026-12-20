@@ -19,7 +19,7 @@ func TestRulesOnWindows(t *testing.T) {
 	if !strings.HasSuffix(strings.ToLower(notepad.Program), `\system32\notepad.exe`) {
 		t.Errorf("notepad's program: %s", notepad.Program)
 	}
-	if len(notepad.Args) > 0 || notepad.Display != "Notepad" {
+	if len(notepad.Args) > 0 || notepad.Display != "Notepad" || !notepad.oneFile {
 		t.Errorf("notepad: %+v", notepad)
 	}
 	npp := Rule("notepad++")
@@ -27,10 +27,10 @@ func TestRulesOnWindows(t *testing.T) {
 		t.Fatal("no notepad++ rule")
 	}
 	if !strings.HasSuffix(npp.Program, `\Notepad++\notepad++.exe`) ||
-		npp.Display != "Notepad++" {
+		npp.Display != "Notepad++" || npp.oneFile {
 		t.Errorf("notepad++: %+v", npp)
 	}
-	if want := []string{"-multiInst", "-nosession", "-notabbar"}; !slices.Equal(npp.Args, want) {
+	if want := []string{"-multiInst", "-nosession"}; !slices.Equal(npp.Args, want) {
 		t.Errorf("notepad++'s arguments: %q", npp.Args)
 	}
 	if names := RuleNames(); !slices.Equal(names, []string{"notepad", "notepad++"}) {

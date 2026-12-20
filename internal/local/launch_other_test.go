@@ -26,7 +26,7 @@ func processSession() int {
 // The editor runs in a session of its own, so Ctrl+C in redit-local's
 // terminal, or closing it, does not reach the editor.
 func TestStartDetached(t *testing.T) {
-	out := startFake(t, nil, []string{"x"})
+	out := startFake(t, EditorRule{}, []string{"x"}, false)
 	session := out + ".session"
 	got, err := os.ReadFile(session) //nolint:gosec // G304: a file in the test's temporary folder.
 	if err != nil {
@@ -50,7 +50,7 @@ func TestStartFails(t *testing.T) {
 	if err := os.WriteFile(script, []byte("#!/nonexistent/interpreter\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	_, err := EditorRule{Display: "ed", Program: script}.Start([]string{"x"})
+	_, err := EditorRule{Display: "ed", Program: script}.Start([]string{"x"}, false)
 	launchErr, ok := errors.AsType[*LaunchError](err)
 	if !ok || launchErr.NotFound {
 		t.Fatalf("error %v, want a LaunchError for a program that is there", err)

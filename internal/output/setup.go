@@ -106,7 +106,7 @@ func ServerNotLinux(host string) string {
 // ServerMissingTools says the server lacks commands setup needs.
 func ServerMissingTools(host string, tools []string) string {
 	return problem(
-		host+" lacks "+list(tools)+", which setup needs",
+		host+" lacks "+List(tools)+", which setup needs",
 		"Install them there, usually with the coreutils package, then run setup again.",
 	)
 }

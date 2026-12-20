@@ -24,7 +24,7 @@ func TestWriteInPlaceKeepsTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := statOf(t, file)
-	if err := WriteInPlace(file, []byte("new\n"), t.TempDir()); err != nil {
+	if err := writeInPlace(file, []byte("new\n"), t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	after := statOf(t, file)
@@ -46,7 +46,7 @@ func TestWriteInPlaceNoPermission(t *testing.T) {
 		t.Fatal(err)
 	}
 	copies := filepath.Join(t.TempDir(), "copies")
-	err := WriteInPlace(file, []byte("new\n"), copies)
+	err := writeInPlace(file, []byte("new\n"), copies)
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("error %v, want fs.ErrPermission", err)
 	}
@@ -72,7 +72,7 @@ func TestWriteInPlaceRefusesAPipe(t *testing.T) {
 		t.Skipf("no pipes here: %v", err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- WriteInPlace(pipe, []byte("x"), t.TempDir()) }()
+	go func() { done <- writeInPlace(pipe, []byte("x"), t.TempDir()) }()
 	select {
 	case err := <-done:
 		if !errors.Is(err, ErrNotRegular) {

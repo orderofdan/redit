@@ -8,6 +8,7 @@ import (
 	"slices"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/orderofdan/redit/internal/output"
 )
@@ -16,7 +17,7 @@ func TestWriteInPlace(t *testing.T) {
 	t.Parallel()
 	file := writeTestFile(t, "old\n")
 	copies := filepath.Join(t.TempDir(), "copies")
-	if err := WriteInPlace(file, []byte("new\n"), copies); err != nil {
+	if err := writeInPlace(file, []byte("new\n"), copies); err != nil {
 		t.Fatal(err)
 	}
 	if got := readTestFile(t, file); got != "new\n" {
@@ -27,11 +28,90 @@ func TestWriteInPlace(t *testing.T) {
 	}
 }
 
+// WriteAll writes every file, or none: a signal before the first write, or a
+// file it cannot open after one it can, leaves each file as it was, with its
+// modification time, and no copy behind.
+func TestWriteAll(t *testing.T) {
+	t.Parallel()
+	stopped := make(chan struct{})
+	close(stopped)
+	tests := []struct {
+		name     string
+		missing  bool
+		stop     <-chan struct{}
+		want     []string
+		wantErr  error
+		errIndex int
+	}{
+		{name: "written", want: []string{"A\n", "B\n"}},
+		{name: "stopped", stop: stopped, want: []string{"a\n", "b\n"}, wantErr: ErrStopped},
+		{
+			name: "second missing", missing: true, want: []string{"a\n"},
+			wantErr: fs.ErrNotExist, errIndex: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+			changes := []Change{
+				{File: filepath.Join(dir, "a"), Content: []byte("A\n")},
+				{File: filepath.Join(dir, "b"), Content: []byte("B\n")},
+			}
+			for i, c := range changes {
+				if tt.missing && i == 1 {
+					continue
+				}
+				writeDated(t, c.File, "abc"[i:i+1]+"\n", old)
+			}
+			copies := filepath.Join(t.TempDir(), "copies")
+			err := WriteAll(changes, copies, tt.stop)
+			batch, _ := errors.AsType[*BatchError](err)
+			switch {
+			case tt.wantErr == nil && err != nil:
+				t.Fatal(err)
+			case tt.wantErr != nil && (!errors.Is(err, tt.wantErr) || batch == nil ||
+				batch.File != changes[tt.errIndex].File || len(batch.NotPutBack) > 0):
+				t.Fatalf(
+					"error %v, want a BatchError for %s with %v",
+					err,
+					changes[tt.errIndex].File,
+					tt.wantErr,
+				)
+			}
+			for i, want := range tt.want {
+				if got := readTestFile(t, changes[i].File); got != want {
+					t.Errorf("%s holds %q, want %q", changes[i].File, got, want)
+				}
+				if info, statErr := os.Stat(changes[i].File); tt.wantErr != nil &&
+					(statErr != nil || !info.ModTime().Equal(old)) {
+					t.Errorf("%s was touched: %v", changes[i].File, statErr)
+				}
+			}
+			if left, _ := os.ReadDir(copies); len(left) > 0 {
+				t.Errorf("copies of the originals were left behind: %v", left)
+			}
+		})
+	}
+}
+
+// writeDated makes a file with content and a modification time.
+func writeDated(t *testing.T, file, content string, modified time.Time) {
+	t.Helper()
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(file, modified, modified); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A shorter content leaves nothing of the longer original behind.
 func TestWriteInPlaceShorter(t *testing.T) {
 	t.Parallel()
 	file := writeTestFile(t, "a long original line\n")
-	if err := WriteInPlace(file, []byte("x\n"), t.TempDir()); err != nil {
+	if err := writeInPlace(file, []byte("x\n"), t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	if got := readTestFile(t, file); got != "x\n" {
@@ -43,7 +123,7 @@ func TestWriteInPlaceShorter(t *testing.T) {
 func TestWriteInPlaceMissing(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), "missing")
-	err := WriteInPlace(file, []byte("x"), t.TempDir())
+	err := writeInPlace(file, []byte("x"), t.TempDir())
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("error %v, want fs.ErrNotExist", err)
 	}
@@ -63,7 +143,7 @@ func TestWriteInPlaceNoCopy(t *testing.T) {
 	if err := os.WriteFile(blocker, nil, 0o600); err != nil { // a file where the folder should be
 		t.Fatal(err)
 	}
-	if err := WriteInPlace(file, []byte("new\n"), blocker); err == nil {
+	if err := writeInPlace(file, []byte("new\n"), blocker); err == nil {
 		t.Fatal("the write went ahead without a copy of the original")
 	}
 	if got := readTestFile(t, file); got != "old\n" {
@@ -99,6 +179,8 @@ func (f *fakeFile) WriteAt(b []byte, _ int64) (int, error) {
 }
 
 func (*fakeFile) Sync() error { return nil }
+
+func (*fakeFile) Close() error { return nil }
 
 // A failure partway is undone: the original goes back. Only when that fails
 // too is the file left incomplete.
@@ -145,37 +227,56 @@ func TestReplace(t *testing.T) {
 	}
 }
 
-// settle keeps the copy, holding the original, only when the write could not
-// be undone, and restores the time only for an undone write.
+// fakePending is a file WriteAll opened, with f in place of the open file: a
+// real file holding the original, with an old modification time, and a kept
+// copy of it.
+func fakePending(t *testing.T, f *fakeFile) *pending {
+	t.Helper()
+	old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	file := filepath.Join(t.TempDir(), "hosts")
+	writeDated(t, file, "old", old)
+	if err := os.Chtimes(file, time.Now(), time.Now()); err != nil { // as a write leaves it
+		t.Fatal(err)
+	}
+	kept, err := keepCopy(t.TempDir(), "hosts", []byte("old"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &pending{file: file, f: f, original: []byte("old"), modified: old, kept: kept}
+}
+
+// timeRestored says whether the file has its original modification time back.
+func timeRestored(t *testing.T, p *pending) bool {
+	t.Helper()
+	info, err := os.Stat(p.file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.ModTime().Equal(p.modified)
+}
+
+// settle keeps the copy, holding the original, only when the failed write
+// could not be undone, and restores the time only for an undone write.
 func TestSettle(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name     string
 		failing  []int
 		keptLeft bool
-		timeSet  bool
 	}{
-		{name: "written"},
-		{name: "undone", failing: []int{1}, timeSet: true},
+		{name: "undone", failing: []int{1}},
 		{name: "not undone", failing: []int{1, 2}, keptLeft: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			kept, err := keepCopy(t.TempDir(), "hosts", []byte("old"))
-			if err != nil {
-				t.Fatal(err)
-			}
 			f := &fakeFile{content: []byte("old"), failing: tt.failing}
-			timeSet := false
-			err = settle(replace(f, []byte("old"), []byte("new!")), kept, func() error {
-				timeSet = true
-				return errors.New("operation not permitted") // ignored: the content is the original
-			})
-			if timeSet != tt.timeSet {
-				t.Errorf("time restored %v, want %v", timeSet, tt.timeSet)
+			p := fakePending(t, f)
+			err := settle(replace(f, []byte("old"), []byte("new!")), p)
+			if timeRestored(t, p) == tt.keptLeft {
+				t.Errorf("time restored %v, want %v", !tt.keptLeft, tt.keptLeft)
 			}
-			_, statErr := os.Stat(kept)
+			_, statErr := os.Stat(p.kept)
 			if (statErr == nil) != tt.keptLeft {
 				t.Fatalf("copy kept %v, want %v", statErr == nil, tt.keptLeft)
 			}
@@ -183,13 +284,35 @@ func TestSettle(t *testing.T) {
 				return
 			}
 			var failed *WriteError
-			if !errors.As(err, &failed) || failed.Kept != kept || readTestFile(t, kept) != "old" {
+			if !errors.As(err, &failed) || failed.Kept != p.kept || failed.File != p.file ||
+				readTestFile(t, p.kept) != "old" {
 				t.Errorf(
-					"error %v; want a WriteError naming the copy, which holds the original",
+					"error %v; want a WriteError naming the file and the copy, which holds the original",
 					err,
 				)
 			}
 		})
+	}
+}
+
+// putBack writes the originals back with their times and deletes their
+// copies; a file it cannot put back keeps its copy and is named.
+func TestPutBack(t *testing.T) {
+	t.Parallel()
+	good := fakePending(t, &fakeFile{content: []byte("new!")})
+	bad := fakePending(t, &fakeFile{content: []byte("new!"), failing: []int{1}})
+	failed := putBack([]*pending{good, bad})
+	if len(failed) != 1 || failed[0].File != bad.file || failed[0].Kept != bad.kept {
+		t.Fatalf("failed %+v, want only the second file", failed)
+	}
+	if f, _ := good.f.(*fakeFile); string(f.content) != "old" || !timeRestored(t, good) {
+		t.Errorf("the first file holds %q, time restored %v", f.content, timeRestored(t, good))
+	}
+	if _, err := os.Stat(good.kept); err == nil {
+		t.Error("the first file's copy was left")
+	}
+	if readTestFile(t, bad.kept) != "old" {
+		t.Error("the second file's copy is not the original")
 	}
 }
 

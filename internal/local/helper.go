@@ -7,9 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"path"
 	"sync"
 	"time"
+
+	"github.com/orderofdan/redit/internal/core"
 
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
@@ -74,11 +75,12 @@ func (h *Helper) serve(ctx context.Context, raw net.Conn) {
 	if !ok {
 		return
 	}
-	paths, names := make([]string, len(open.Files)), make([]string, len(open.Files))
+	paths := make([]string, len(open.Files))
 	for i, f := range open.Files {
-		paths[i], names[i] = f.Path, path.Base(f.Path)
+		paths[i] = f.Path
 	}
-	s, editor, err := h.open(open, paths)
+	names := core.DisplayNames(paths) // as redit names them
+	s, editor, err := h.open(open, paths, names)
 	if err != nil {
 		h.openProblem(err, names)
 		_ = send(
@@ -121,8 +123,11 @@ func (h *Helper) greet(raw net.Conn) (*proto.Conn, proto.Message, bool) {
 }
 
 // open makes the session's folder, writes the files and starts the editor. A
-// session that does not open leaves no folder: nothing was edited yet.
-func (h *Helper) open(m proto.Message, paths []string) (*Session, EditorRule, error) {
+// session that does not open leaves no folder, since nothing was edited yet,
+// unless an editor started before a later start failed: that editor may still
+// save its copy, so the folder stays, for RemoveOld, and the helper says
+// where the copies are and that nothing is written from them.
+func (h *Helper) open(m proto.Message, paths, names []string) (*Session, EditorRule, error) {
 	s, err := NewSession(h.Sessions, paths, time.Now())
 	if err != nil {
 		return nil, EditorRule{}, err
@@ -135,21 +140,31 @@ func (h *Helper) open(m proto.Message, paths []string) (*Session, EditorRule, er
 	}
 	var wait func() error
 	if err == nil {
-		wait, err = editor.Start(s.Files)
+		wait, err = editor.Start(s.Files, h.Settings.WindowPerFile)
 	}
-	if err != nil {
-		_ = s.Remove() // a new copy, never edited; a failure leaves it for RemoveOld
+	if wait != nil {
+		go h.collect(wait)
+	}
+	switch {
+	case err != nil && wait == nil:
+		_ = s.Remove() // a failure leaves the copies for RemoveOld
+		return nil, EditorRule{}, err
+	case err != nil:
+		_ = s.Close() // the folder stays; only the handle goes
+		h.say(output.HelperKept(names, s.Files, output.KeptNotAllOpened))
 		return nil, EditorRule{}, err
 	}
-	// M1 does not wait for the editor; this only collects it when it closes,
-	// and its exit status means nothing to the session.
-	go func() {
-		err := wait()
-		if h.editorExited != nil {
-			h.editorExited(err)
-		}
-	}()
 	return s, editor, nil
+}
+
+// collect waits for the editors of a session to end. The helper does not
+// wait for the editor until M3; this only collects it when it closes, and its
+// exit status means nothing to the session.
+func (h *Helper) collect(wait func() error) {
+	err := wait()
+	if h.editorExited != nil {
+		h.editorExited(err)
+	}
 }
 
 // answer sends the edited copies whenever redit fetches them, until redit
@@ -177,6 +192,7 @@ func (h *Helper) answer(raw net.Conn, conn *proto.Conn, s *Session, names []stri
 // user again.
 func (h *Helper) fetch(s *Session, names []string) proto.Message {
 	files := make([]proto.File, len(s.Files))
+	total := 0
 	for i := range s.Files {
 		content, err := s.Read(i)
 		if err != nil {
@@ -184,6 +200,11 @@ func (h *Helper) fetch(s *Session, names []string) proto.Message {
 			return proto.Message{Type: proto.TypeError, Code: proto.CodeNotRead}
 		}
 		files[i] = proto.File{Path: names[i], Content: content}
+		total += len(content)
+	}
+	if total > proto.MaxTotalSize { // each fits, but together they are more than one message holds
+		h.problemLine(output.HelperTooMuch(names))
+		return proto.Message{Type: proto.TypeError, Code: proto.CodeNotRead}
 	}
 	return proto.Message{Type: proto.TypeContent, Files: files}
 }

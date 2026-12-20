@@ -23,11 +23,14 @@ const DefaultPort = 23348
 
 // Settings are redit-local's settings (docs/SETTINGS.md). Editor names a
 // built-in rule; EditorCommand is an exact command instead, to which the
-// file's path is added.
+// files' paths are added. WindowPerFile starts the editor once per file when
+// redit sends several, rather than once with all of them, which an editor
+// such as Notepad++ opens as tabs.
 type Settings struct {
 	Port          int
 	Editor        string
 	EditorCommand []string
+	WindowPerFile bool
 }
 
 // The keys of the settings file.
@@ -35,26 +38,34 @@ const (
 	keyPort          = "port"
 	keyEditor        = "editor"
 	keyEditorCommand = "editor_command"
+	keySeveralFiles  = "several_files"
+)
+
+// The values of several_files.
+const (
+	severalTabs    = "tabs"
+	severalWindows = "windows"
 )
 
 // settingsKeys are all the keys a settings file may hold; SaveEditor writes
 // each that it keeps.
-var settingsKeys = []string{keyPort, keyEditor, keyEditorCommand}
+var settingsKeys = []string{keyPort, keyEditor, keyEditorCommand, keySeveralFiles}
 
 // A SettingsKind is what is wrong with a settings file.
 type SettingsKind int
 
 // The kinds of settings problems; output words each one.
 const (
-	SettingsUnreadable   SettingsKind = iota // the file cannot be read
-	SettingsNotTOML                          // the file is not valid TOML; Line says where
-	SettingsUnknownKeys                      // Keys are not settings
-	SettingsWrongType                        // Key's value has the wrong type, Found
-	SettingsBadPort                          // Value is not a port
-	SettingsBothEditors                      // editor and editor_command are both set
-	SettingsUnknownRule                      // Value names no built-in rule
-	SettingsEmptyCommand                     // editor_command has no program
-	SettingsNoEditor                         // no editor, and no default here
+	SettingsUnreadable      SettingsKind = iota // the file cannot be read
+	SettingsNotTOML                             // the file is not valid TOML; Line says where
+	SettingsUnknownKeys                         // Keys are not settings
+	SettingsWrongType                           // Key's value has the wrong type, Found
+	SettingsBadPort                             // Value is not a port
+	SettingsBadSeveralFiles                     // Value is not a way to open several files
+	SettingsBothEditors                         // editor and editor_command are both set
+	SettingsUnknownRule                         // Value names no built-in rule
+	SettingsEmptyCommand                        // editor_command has no program
+	SettingsNoEditor                            // no editor, and no default here
 )
 
 // SettingsError is a settings file redit-local cannot use, with what is wrong.
@@ -133,15 +144,44 @@ func fromRaw(raw map[string]any) (Settings, *SettingsError) {
 		return Settings{}, &SettingsError{Kind: SettingsUnknownKeys, Keys: unknown}
 	}
 	s := Settings{Port: DefaultPort}
-	if problem := readPort(raw, &s); problem != nil {
-		return Settings{}, problem
+	for _, read := range []func(map[string]any, *Settings) *SettingsError{readPort, readSeveral} {
+		if problem := read(raw, &s); problem != nil {
+			return Settings{}, problem
+		}
 	}
 	for _, read := range []func(map[string]any, *Settings) *SettingsError{readEditor, readCommand} {
 		if problem := read(raw, &s); problem != nil {
-			return Settings{Port: s.Port}, problem // the port is good, for setup and SaveEditor
+			return s.withoutEditor(), problem
 		}
 	}
 	return checkEditor(s)
+}
+
+// withoutEditor is the settings without the editor, for a problem only with
+// the editor: the rest is good, for setup and SaveEditor.
+func (s Settings) withoutEditor() Settings {
+	s.Editor, s.EditorCommand = "", nil
+	return s
+}
+
+func readSeveral(raw map[string]any, s *Settings) *SettingsError {
+	value, ok := raw[keySeveralFiles]
+	if !ok {
+		return nil
+	}
+	several, isText := value.(string)
+	switch {
+	case !isText:
+		return &SettingsError{
+			Kind:  SettingsWrongType,
+			Key:   keySeveralFiles,
+			Found: valueKind(value),
+		}
+	case several != severalTabs && several != severalWindows:
+		return &SettingsError{Kind: SettingsBadSeveralFiles, Value: several}
+	}
+	s.WindowPerFile = several == severalWindows
+	return nil
 }
 
 func readPort(raw map[string]any, s *Settings) *SettingsError {
@@ -203,7 +243,7 @@ func checkEditor(s Settings) (Settings, *SettingsError) {
 	hasRule, hasCommand := s.Editor != "", s.EditorCommand != nil
 	switch {
 	case hasRule && hasCommand:
-		return Settings{Port: s.Port}, &SettingsError{Kind: SettingsBothEditors}
+		return s.withoutEditor(), &SettingsError{Kind: SettingsBothEditors}
 	case hasRule || hasCommand:
 		return s, nil
 	case defaultEditor == "":
@@ -279,13 +319,14 @@ const settingsHeader = "# redit-local's settings (docs/SETTINGS.md). redit-local
 	"this file when you choose an editor.\n"
 
 // SaveEditor writes the settings file with the built-in editor rule chosen,
-// making its folder when missing. It keeps the port; any editor or
+// making its folder when missing. It keeps the port and several_files; any editor or
 // editor_command is replaced, and comments are not kept. A file with any
 // other problem is left as it is, and its problem returned, so nothing in it
 // is lost. The file is written whole under a new name and renamed into
 // place, so redit-local never reads half of it; it is redit-local's own file,
 // not one the user edits, so the safety rules for those do not apply. Its
-// keys are port and the editor's two (settingsKeys), so nothing else is lost.
+// keys are port, several_files and the editor's two (settingsKeys), so
+// nothing else is lost.
 func SaveEditor(file, rule string) error {
 	s, err := loadForChoice(file)
 	if err != nil {
@@ -299,6 +340,9 @@ func SaveEditor(file, rule string) error {
 	text := settingsHeader
 	if s.Port != DefaultPort {
 		text += keyPort + " = " + strconv.Itoa(s.Port) + "\n"
+	}
+	if s.WindowPerFile {
+		text += keySeveralFiles + " = " + strconv.Quote(severalWindows) + "\n"
 	}
 	text += keyEditor + " = " + strconv.Quote(rule) + "\n"
 	return replaceFile(file, []byte(text))

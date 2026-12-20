@@ -23,16 +23,16 @@ func HelperReady(port int) string {
 
 // HelperOpened says which files from which server opened in which editor.
 func HelperOpened(names []string, host, editor string) string {
-	return "Opened " + list(names) + server("from", host) + " in " + editor + "."
+	return "Opened " + List(names) + server("from", host) + " in " + editor + "."
 }
 
 // HelperFinished says a session ended with the files saved or unchanged, and
 // its copies are removed.
 func HelperFinished(names []string, host string, saved bool) string {
 	if saved {
-		return "Saved " + list(names) + server("on", host) + "."
+		return "Saved " + List(names) + server("on", host) + "."
 	}
-	return "Unchanged: " + list(names) + server("on", host) + "."
+	return "Unchanged: " + List(names) + server("on", host) + "."
 }
 
 // KeptBecause is why a session's edited copies are kept.
@@ -44,6 +44,7 @@ const (
 	KeptCancelled
 	KeptFailed
 	KeptStopped
+	KeptNotAllOpened
 )
 
 func (why KeptBecause) text() string {
@@ -54,6 +55,8 @@ func (why KeptBecause) text() string {
 		return "the edit failed"
 	case KeptStopped:
 		return "redit-local was stopped"
+	case KeptNotAllOpened:
+		return "not every window opened, so redit writes nothing from them"
 	default:
 		return "the connection to redit ended"
 	}
@@ -69,7 +72,7 @@ func HelperKept(names, files []string, why KeptBecause) string {
 	if len(names) > 1 {
 		pronoun = "They are"
 	}
-	return "Kept: " + list(
+	return "Kept: " + List(
 		places,
 	) + ", because " + why.text() + ". " + pronoun + " removed after 14 days."
 }
@@ -77,7 +80,7 @@ func HelperKept(names, files []string, why KeptBecause) string {
 // HelperNotRemoved says the copies of a finished session could not be removed.
 func HelperNotRemoved(names []string, dir string, err error) string {
 	return problem(
-		"redit-local could not remove the copy of "+list(names)+" in "+dir+": "+reason(err),
+		"redit-local could not remove the copy of "+List(names)+" in "+dir+": "+reason(err),
 		"Close it in your editor; redit-local removes it after 14 days.",
 	)
 }
@@ -85,7 +88,7 @@ func HelperNotRemoved(names []string, dir string, err error) string {
 // HelperNotOpened says the helper could not make its copies of the files.
 func HelperNotOpened(names []string, root string, err error) string {
 	return problem(
-		"redit-local could not make its copy of "+list(names)+" in "+root+": "+reason(err),
+		"redit-local could not make its copy of "+List(names)+" in "+root+": "+reason(err),
 		"Check that you can write to that folder, then run redit again.",
 	)
 }
@@ -101,6 +104,14 @@ func HelperNotRead(name, file string, err error) string {
 		"redit-local could not read your edited copy of "+name+" at "+file+": "+reason(err),
 		"Check that your editor saved it, then press Enter in the SSH terminal again.",
 	)
+}
+
+// HelperTooMuch says the edited copies are each small enough but together
+// larger than one message holds, and how to go on: redit asks again.
+func HelperTooMuch(names []string) string {
+	return "Problem: your edited copies of " + List(names) + " are larger than " +
+		proto.SizeText(proto.MaxTotalSize) + " together. Make them smaller in your editor, " +
+		"then press Enter in the SSH terminal again."
 }
 
 // HelperWrongKey says a connection did not prove it holds this computer's key.

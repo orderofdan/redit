@@ -101,22 +101,27 @@ var _ net.Error = timeout{}
 
 func TestSessionProblem(t *testing.T) {
 	t.Parallel()
+	names := []string{"hosts", "motd"}
 	tests := []struct {
 		name string
 		err  error
 		want string
 	}{
-		{"timed out", &net.OpError{Op: "read", Err: timeout{}}, output.HelperStopped("hosts")},
-		{"closed", proto.ErrClosed, output.ConnectionClosed("hosts")},
+		{"timed out", &net.OpError{Op: "read", Err: timeout{}}, output.HelperStopped(names)},
+		{"closed", proto.ErrClosed, output.ConnectionClosed(names)},
 		{
 			"reset",
 			&net.OpError{Op: "read", Err: syscall.ECONNRESET},
-			output.ConnectionClosed("hosts"),
+			output.ConnectionClosed(names),
 		},
-		{"other", proto.ErrWrongKey, output.Problem("hosts", proto.ErrWrongKey, output.CopyStays)},
+		{
+			"other",
+			proto.ErrWrongKey,
+			output.Problem("hosts and motd", proto.ErrWrongKey, output.CopiesStay),
+		},
 	}
 	for _, tt := range tests {
-		if got := SessionProblem("hosts", tt.err); got != tt.want {
+		if got := SessionProblem(names, tt.err); got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
 	}

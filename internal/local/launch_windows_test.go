@@ -53,7 +53,13 @@ func TestStartBatchFile(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			wait, err := EditorRule{Display: "Edit", Program: tt.program}.Start([]string{"a&b.txt"})
+			wait, err := EditorRule{
+				Display: "Edit",
+				Program: tt.program,
+			}.Start(
+				[]string{"a&b.txt"},
+				false,
+			)
 			if wait != nil {
 				_ = wait()
 			}

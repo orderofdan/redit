@@ -31,7 +31,7 @@ func FileProblem(file string, err error, extra ...string) string {
 	}
 }
 
-// WriteProblem chooses the line for an error from WriteInPlace. The write
+// WriteProblem chooses the line for a file's error from WriteAll. The write
 // comes after the edit, so every line says the edited copy is kept.
 func WriteProblem(file string, err error) string {
 	var undone *UndoneError
@@ -51,30 +51,30 @@ func WriteProblem(file string, err error) string {
 	}
 }
 
-// OpenProblem chooses the line for a session whose file was never opened:
+// OpenProblem chooses the line for a session whose files were never opened:
 // there is no edited copy.
-func OpenProblem(name string, err error) string {
+func OpenProblem(names []string, err error) string {
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {
-		return output.OpenTimedOut(name)
+		return output.OpenTimedOut(names)
 	}
 	if proto.Reported(err, proto.CodeNotOpened) {
-		return output.NotOpened(name)
+		return output.NotOpened(names)
 	}
-	return output.Problem(name, err)
+	return output.Problem(output.List(names), err)
 }
 
 // SessionProblem chooses the line for a session that ended in an error after
-// the file was opened: nothing was written, and the edited copy is kept.
-func SessionProblem(name string, err error) string {
+// the files were opened: nothing was written, and the edited copies are kept.
+func SessionProblem(names []string, err error) string {
 	var netErr net.Error
 	switch {
 	case errors.As(err, &netErr) && netErr.Timeout():
-		return output.HelperStopped(name)
+		return output.HelperStopped(names)
 	case connectionLost(err):
-		return output.ConnectionClosed(name)
+		return output.ConnectionClosed(names)
 	default:
-		return output.Problem(name, err, output.CopyStays)
+		return output.Problem(output.List(names), err, output.CopiesStayFor(names))
 	}
 }
 

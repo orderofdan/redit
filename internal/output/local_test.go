@@ -32,10 +32,14 @@ func TestLocal(t *testing.T) {
 		},
 		{
 			"unknown keys",
-			SettingsUnknownKeys(file, []string{"edtor", "extra"}),
+			SettingsUnknownKeys(
+				file,
+				[]string{"edtor", "extra"},
+				[]string{"port", "editor", "editor_command", "several_files"},
+			),
 			"Problem: the settings file " + file +
 				" has keys redit-local does not know: edtor and extra. Remove them or fix their spelling; the keys are port, " +
-				"editor and editor_command, in lower case.",
+				"editor, editor_command and several_files, in lower case.",
 		},
 		{
 			"wrong type",
@@ -54,6 +58,18 @@ func TestLocal(t *testing.T) {
 			SettingsBadPort(file, "70000"),
 			"Problem: the settings file " + file + " sets port to 70000, " +
 				"which is not a port. Use a whole number from 1 to 65535; the default is 23348.",
+		},
+		{
+			"several files as a number",
+			SettingsWrongType(file, "several_files", "a whole number"),
+			"Problem: the settings file " + file +
+				` sets several_files to a whole number. It must be "tabs" or "windows", in quotes.`,
+		},
+		{
+			"bad several files",
+			SettingsBadSeveralFiles(file, "tab"),
+			"Problem: the settings file " + file + ` sets several_files to "tab". Use "tabs", to open several ` +
+				`files in one editor, or "windows", to open each in a window of its own.`,
 		},
 		{"both editors", SettingsBothEditors(file), "Problem: the settings file " + file +
 			" sets both editor and editor_command. Keep one of them."},
