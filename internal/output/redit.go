@@ -296,6 +296,35 @@ func ConnectionClosed(names []string) string {
 	)
 }
 
+// staleSocket says what a stale socket is, the same way each time.
+const staleSocket = "a socket an earlier SSH connection left behind"
+
+// StaleRemoved names the sockets redit removed because nothing listened on
+// them: an earlier SSH connection left them behind. When no socket answered at
+// all, one of them most likely kept this connection's forward from being made,
+// so it says to reconnect.
+func StaleRemoved(paths []string, reconnect bool) string {
+	line := "Removed: " + List(paths) + ", " + staleSocket + "."
+	if len(paths) > 1 {
+		line = "Removed: " + List(paths) + ", sockets earlier SSH connections left behind."
+	}
+	if reconnect {
+		line += " It may have kept this connection from reaching redit-local; reconnect with ssh to edit on your computer."
+	}
+	return line
+}
+
+// StaleNotRemoved says a stale socket could not be removed, and how to remove
+// it.
+func StaleNotRemoved(path string, err error) string {
+	return problem(
+		"redit could not remove "+path+", a socket an earlier SSH connection left behind ("+reason(
+			err,
+		)+")",
+		"Remove it with: rm "+shellQuote(path)+", then reconnect with ssh.",
+	)
+}
+
 // noAnswer starts every line about no redit-local answering.
 const noAnswer = "redit-local did not answer"
 

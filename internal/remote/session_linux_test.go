@@ -801,27 +801,14 @@ func TestEditKeysAndSockets(t *testing.T) {
 	t.Run("stale socket without key", func(t *testing.T) {
 		t.Parallel()
 		e := newEditTest(t, nil)
-		var lc net.ListenConfig
-		l, err := lc.Listen(
-			t.Context(),
-			"unix",
-			filepath.Join(e.ed.Places.SocketDirs[0], "redit-old.sock"),
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ul, ok := l.(*net.UnixListener)
-		if !ok {
-			t.Fatal("not a Unix listener")
-		}
-		ul.SetUnlinkOnClose(false)
-		_ = l.Close() // the socket file stays, with nothing listening
+		stale := staleSocket(t, e.ed.Places.SocketDirs[0], "old")
 		e.start(e.file)
-		if status := e.finish(
-			t,
-		); status != 1 ||
-			e.errs.String() != noHelper+"\n" {
+		if status := e.finish(t); status != 1 || e.errs.String() != noHelper+"\n" {
 			t.Errorf("status %d, problems %q", status, e.errs.String())
+		}
+		e.waitForScreen(t, output.StaleRemoved([]string{stale}, true))
+		if _, err := os.Lstat(stale); err == nil {
+			t.Error("the stale socket is still there")
 		}
 	})
 	t.Run("wrong key and silent socket", func(t *testing.T) {
@@ -1086,4 +1073,124 @@ func TestEditConflictInOneOfSeveral(t *testing.T) {
 			}
 		})
 	}
+}
+
+// staleSocket makes dir/redit-NAME.sock with nothing listening on it, as a
+// released sshd leaves it, and gives its path.
+func staleSocket(t *testing.T, dir, name string) string {
+	t.Helper()
+	path := filepath.Join(dir, core.SocketFile(name))
+	var lc net.ListenConfig
+	l, err := lc.Listen(t.Context(), "unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ul, ok := l.(*net.UnixListener)
+	if !ok {
+		t.Fatal("not a Unix listener")
+	}
+	ul.SetUnlinkOnClose(false)
+	_ = l.Close() // the socket file stays, with nothing listening
+	return path
+}
+
+// Connect removes a socket nothing listens on, and only that: a file or a
+// folder named like a socket, a socket that accepts, a stale socket with a
+// name redit does not use, and a link named like a socket that leads to a
+// stale socket outside the folder all stay. One socket accepted, so the
+// result says a socket was reached.
+func TestConnectRemovesStale(t *testing.T) {
+	t.Parallel()
+	dir, outside := t.TempDir(), t.TempDir()
+	stale := staleSocket(t, dir, "old")
+	file := filepath.Join(dir, core.SocketFile("file"))
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(dir, core.SocketFile("folder"))
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	otherName := filepath.Join(dir, "other.sock")
+	if err := os.Rename(staleSocket(t, dir, "x"), otherName); err != nil {
+		t.Fatal(err)
+	}
+	target := staleSocket(t, outside, "target")
+	link := filepath.Join(dir, core.SocketFile("link"))
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	listenOnce(t, dir, "live", func(c net.Conn) { _ = c.Close() })
+	places := Places{SocketDirs: []string{dir}, Keys: t.TempDir()}
+	if err := os.WriteFile(
+		filepath.Join(places.Keys, "live.key"),
+		[]byte(strings.Repeat("00", proto.KeySize)),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Connect(t.Context(), places, time.Second)
+	found := c.Found
+	if !errors.Is(err, ErrNoHelper) || !slices.Equal(found.Removed, []string{stale}) ||
+		len(found.NotRemoved) > 0 || !found.Reached {
+		t.Fatalf(
+			"found %+v, error %v; want only the stale socket removed, and a socket reached",
+			found,
+			err,
+		)
+	}
+	live := filepath.Join(dir, core.SocketFile("live"))
+	for _, kept := range []string{file, folder, otherName, link, target, live} {
+		if _, err := os.Lstat(kept); err != nil {
+			t.Errorf("%s was removed: %v", kept, err)
+		}
+	}
+}
+
+// A stale socket in a folder the user cannot change is said, with how to
+// remove it, before redit falls back; the socket stays.
+func TestEditStaleNotRemoved(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root can remove a file in a read-only folder")
+	}
+	e := newEditTest(t, nil)
+	locked := filepath.Join(e.ed.Places.SocketDirs[0], "locked")
+	if err := os.Mkdir(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stale := staleSocket(t, locked, "pc")
+	//nolint:gosec // G302: a folder the user can read but not change.
+	if err := os.Chmod(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		//nolint:gosec // G302: a folder needs its execute bit, so the test can clean up.
+		_ = os.Chmod(locked, 0o700)
+	})
+	e.ed.Places.SocketDirs = []string{locked}
+	e.start(e.file)
+	want := output.StaleNotRemoved(stale, syscall.EACCES) + "\n" + noHelper + "\n"
+	if status := e.finish(t); status != 1 || e.errs.String() != want {
+		t.Errorf("status %d, problems %q; want %q", status, e.errs.String(), want)
+	}
+	if _, err := os.Lstat(stale); err != nil {
+		t.Errorf("the socket is gone: %v", err)
+	}
+}
+
+// A removed stale socket is said even when another socket's problem ends the
+// session, without the advice to reconnect, since a socket was reached.
+func TestEditStaleAndKeyMissing(t *testing.T) {
+	t.Parallel()
+	e := newEditTest(t, nil)
+	dir := e.ed.Places.SocketDirs[0]
+	stale := staleSocket(t, dir, "pc")
+	newFakeHelper(make([]byte, proto.KeySize)).listen(t, dir, "laptop")
+	e.start(e.file)
+	want := output.KeyMissing(filepath.Join(e.ed.Places.Keys, "laptop.key"))
+	if status := e.finish(t); status != 1 || e.errs.String() != want+"\n" {
+		t.Errorf("status %d, problems %q", status, e.errs.String())
+	}
+	e.waitForScreen(t, output.StaleRemoved([]string{stale}, false))
 }

@@ -72,7 +72,9 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 		case <-ctx.Done():
 		}
 	}()
-	conn, raw, err := Connect(ctx, ed.Places, cmp.Or(ed.handshake, handshakeTimeout))
+	c, err := Connect(ctx, ed.Places, cmp.Or(ed.handshake, handshakeTimeout))
+	ed.sayStale(c.Found, errors.Is(err, ErrNoHelper))
+	conn, raw := c.Conn, c.Raw
 	if ctx.Err() != nil { // a signal came while redit was connecting
 		if err == nil {
 			_ = raw.Close()
@@ -88,6 +90,20 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 	}
 	defer raw.Close() //nolint:errcheck // the session's outcome is decided; closing adds nothing.
 	return ed.withHelper(ctx, conn, raw, parsed, names)
+}
+
+// sayStale says which stale sockets Connect removed, whatever came after,
+// and which it could not remove. When no helper answered and no socket
+// accepted, one of them most likely stopped this connection's forward, since
+// a stale socket of this computer's stops it for every later connection, so
+// it says to reconnect.
+func (ed Editor) sayStale(found Found, noHelper bool) {
+	for _, failed := range found.NotRemoved {
+		ed.problem(output.StaleNotRemoved(failed.Path, failed.Err))
+	}
+	if len(found.Removed) > 0 {
+		ed.say(output.StaleRemoved(found.Removed, noHelper && !found.Reached))
+	}
 }
 
 // withHelper edits the files through the helper that answered, after
