@@ -31,7 +31,8 @@ func Main(args []string) int {
 	ed := Editor{
 		Places: places, TTY: tty, Errors: errs, Stop: stopOnSignals(), Host: host,
 		FindFallback: userFallback, Exec: execProgram,
-		AskForOne: askForOne(os.Getenv(chooseSetting), errs),
+		AskForOne:  askForOne(os.Getenv(chooseSetting), errs),
+		ParentArgs: parentArgs(),
 	}
 	return ed.Edit(context.Background(), args)
 }

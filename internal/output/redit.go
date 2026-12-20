@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,15 +19,41 @@ import (
 
 // Opened says the files are open and how to finish, and on which computer
 // when redit could not tell that it is the one the user is at, so a file that
-// opened elsewhere is heard at once; "" names none.
-func Opened(names []string, editor, computer string) string {
+// opened elsewhere is heard at once; "" names none. When files are callers'
+// temporary copies, it says whose copies of which real files they are.
+func Opened(names []string, editor, computer string, copies []core.Copy) string {
 	where := ""
 	if computer != "" {
 		where = " on " + computer
 	}
-	return "Opened " + List(
-		names,
-	) + " in " + editor + where + ". Press Enter to apply, or C to cancel."
+	return "Opened " + List(names) + " in " + editor + where + copiesOf(names, copies) +
+		". Press Enter to apply, or C to cancel."
+}
+
+// copiesOf says whose copies of which files a session's files are, such as
+// " (sudoedit of /etc/hosts and /etc/hostname)", or "" when there are none. A
+// file whose name is already its whole path, as when two share a base name,
+// is left out, so no path is said twice.
+func copiesOf(names []string, copies []core.Copy) string {
+	var callers []string
+	reals := map[string][]string{}
+	for _, c := range copies {
+		if slices.Contains(names, c.Real) {
+			continue
+		}
+		if reals[c.Caller] == nil {
+			callers = append(callers, c.Caller)
+		}
+		reals[c.Caller] = append(reals[c.Caller], c.Real)
+	}
+	parts := make([]string, len(callers))
+	for i, caller := range callers {
+		parts[i] = caller + " of " + List(reals[caller])
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(parts, "; ") + ")"
 }
 
 // NothingChanged asks whether the user saved, because an editor can still hold

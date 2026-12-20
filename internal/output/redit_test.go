@@ -22,7 +22,7 @@ func TestRedit(t *testing.T) {
 	tests := []lineTest{
 		{
 			"opened",
-			Opened(one, "Notepad++", ""),
+			Opened(one, "Notepad++", "", nil),
 			"Opened nginx.conf in Notepad++. Press Enter to apply, or C to cancel.",
 		},
 		{
@@ -44,7 +44,7 @@ func TestRedit(t *testing.T) {
 				"computer for why, then press Enter to apply again, or C to cancel.",
 		},
 		{
-			"opened several", Opened([]string{"a", "b", "c"}, "Notepad", ""),
+			"opened several", Opened([]string{"a", "b", "c"}, "Notepad", "", nil),
 			"Opened a, b and c in Notepad. Press Enter to apply, or C to cancel.",
 		},
 		{
@@ -167,6 +167,54 @@ func TestRedit(t *testing.T) {
 			"Problem: redit could not put the original of /etc/a.conf back (no space left on device), so it may be " +
 				"incomplete, while the other files are unchanged. Your edited copy stays on your computer. The original is kept; " +
 				"put it back with: cp /home/u/.redit/copies/a.conf.123 /etc/a.conf",
+		},
+		{
+			"choose one computer",
+			ChooseComputer([]string{"laptop"})[0],
+			"Choose: redit-local answers on laptop, but redit cannot tell that it is the computer you are at. " +
+				"Press 1 to open the files there, or C to cancel.",
+		},
+		{
+			"opened on a computer",
+			Opened(one, "Notepad++", "laptop", nil),
+			"Opened nginx.conf in Notepad++ on laptop. Press Enter to apply, or C to cancel.",
+		},
+		{
+			"opened a copy",
+			Opened([]string{"override.conf"}, "Notepad++", "", []core.Copy{
+				{Real: "/etc/systemd/system/ssh.service.d/override.conf", Caller: "systemctl edit"},
+			}),
+			"Opened override.conf in Notepad++ (systemctl edit of /etc/systemd/system/ssh.service.d/override.conf). " +
+				"Press Enter to apply, or C to cancel.",
+		},
+		{
+			"opened copies on a computer",
+			Opened([]string{"a.conf", "b.conf"}, "Notepad++", "laptop", []core.Copy{
+				{
+					Real:   "/root/a.conf",
+					Caller: "sudoedit",
+				},
+				{Real: "/root/b.conf", Caller: "sudoedit"},
+			}),
+			"Opened a.conf and b.conf in Notepad++ on laptop (sudoedit of /root/a.conf and /root/b.conf). " +
+				"Press Enter to apply, or C to cancel.",
+		},
+		{
+			"opened copies named by their paths",
+			Opened([]string{"/root/a/same.conf", "/root/b/same.conf"}, "Notepad++", "", []core.Copy{
+				{
+					Real:   "/root/a/same.conf",
+					Caller: "sudoedit",
+				},
+				{Real: "/root/b/same.conf", Caller: "sudoedit"},
+			}),
+			"Opened /root/a/same.conf and /root/b/same.conf in Notepad++. Press Enter to apply, or C to cancel.",
+		},
+		{
+			"unknown choose setting",
+			UnknownChooseSetting("yes"),
+			`Problem: REDIT_CHOOSE_COMPUTER is set to "yes", which redit does not know, so redit asks only when ` +
+				"several computers answer. Set it to ask, or unset it.",
 		},
 		{
 			"choose computer, head",

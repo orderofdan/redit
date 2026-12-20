@@ -149,3 +149,114 @@ func TestDisplayNames(t *testing.T) {
 		})
 	}
 }
+
+// The copies seen on Debian 13 (docs/research/editor-callers.md) lead to
+// their real files; a file that cannot be told keeps no Copy, and sudoedit's
+// files are named only when every one pairs with its argument in order.
+func TestCopiesOf(t *testing.T) {
+	t.Parallel()
+	systemctl := []string{"systemctl", "--user", "edit", "dbus.service"}
+	drop := "/etc/systemd/system/ssh.service.d/.#override.conf6a8f5d40485a762e"
+	sudoedit := []string{"sudoedit", "-n", "/root/.rd39rc", "/root/rd39.tar.gz", "/etc/hostname"}
+	edited := []string{
+		"/var/tmp/UO5OxJR1.rd39rc",
+		"/var/tmp/rd39.tarfkicr9UQ.gz",
+		"/var/tmp/hostnameAb3dE6gH",
+	}
+	none := Copy{}
+	tests := []struct {
+		name          string
+		files, parent []string
+		want          []Copy
+	}{
+		{
+			"systemctl drop-in",
+			[]string{drop},
+			systemctl,
+			[]Copy{
+				{Real: "/etc/systemd/system/ssh.service.d/override.conf", Caller: "systemctl edit"},
+			},
+		},
+		{
+			"systemctl full",
+			[]string{"/home/u/.config/systemd/user/.#dbus.service3090eb4641548ccf"},
+			systemctl,
+			[]Copy{{Real: "/home/u/.config/systemd/user/dbus.service", Caller: "systemctl edit"}},
+		},
+		{
+			"a leftover of systemd's form, another parent",
+			[]string{drop},
+			[]string{"bash"},
+			[]Copy{none},
+		},
+		{
+			"systemctl, not hexadecimal",
+			[]string{"/etc/x/.#a.confZZZZZZZZZZZZZZZZ"},
+			systemctl,
+			[]Copy{none},
+		},
+		{"systemctl, too short", []string{"/etc/x/.#0123456789abcdef"}, systemctl, []Copy{none}},
+		{
+			"sudoedit: a dotfile, two dots, no dot", edited, sudoedit,
+			[]Copy{
+				{Real: "/root/.rd39rc", Caller: "sudoedit"},
+				{Real: "/root/rd39.tar.gz", Caller: "sudoedit"},
+				{Real: "/etc/hostname", Caller: "sudoedit"},
+			},
+		},
+		{
+			"sudoedit: the same name in two folders",
+			[]string{"/var/tmp/sameihiqXx5Z.conf", "/var/tmp/same7e6lmLXt.conf"},
+			[]string{"sudoedit", "/root/a/same.conf", "/root/b/same.conf"},
+			[]Copy{
+				{Real: "/root/a/same.conf", Caller: "sudoedit"},
+				{Real: "/root/b/same.conf", Caller: "sudoedit"},
+			},
+		},
+		{
+			"sudoedit: an option's value named like the file",
+			[]string{"/var/tmp/rootAb3dE6gH"},
+			[]string{"sudoedit", "-u", "root", "/etc/hosts"},
+			[]Copy{none},
+		},
+		{
+			"sudo with -e among short options",
+			[]string{"/var/tmp/hostnameAb3dE6gH"},
+			[]string{"/usr/bin/sudo", "-ne", "/etc/hostname"},
+			[]Copy{{Real: "/etc/hostname", Caller: "sudoedit"}},
+		},
+		{
+			"sudoedit: one pair does not fit, so none is named",
+			[]string{"/var/tmp/hostnameAb3dE6gH", "/var/tmp/other"},
+			[]string{"sudoedit", "/etc/hostname", "/etc/hosts"},
+			[]Copy{none, none},
+		},
+		{
+			"sudoedit, seven letters",
+			[]string{"/var/tmp/hostnameAb3dE6g"},
+			sudoedit[:3],
+			[]Copy{none},
+		},
+		{
+			"another parent",
+			[]string{"/var/tmp/hostnameAb3dE6gH"},
+			[]string{"git", "/etc/hostname"},
+			[]Copy{none},
+		},
+		{"no parent", []string{"/var/tmp/hostnameAb3dE6gH"}, nil, []Copy{none}},
+		{
+			"more files than arguments",
+			[]string{"/a", "/b"},
+			[]string{"sudoedit"},
+			[]Copy{none, none},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := CopiesOf(tt.files, tt.parent); !slices.Equal(got, tt.want) {
+				t.Errorf("CopiesOf(%q, %q) = %+v, want %+v", tt.files, tt.parent, got, tt.want)
+			}
+		})
+	}
+}

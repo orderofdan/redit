@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/orderofdan/redit/internal/core"
@@ -29,5 +30,20 @@ func TestPeerPID(t *testing.T) {
 	}
 	if thisConnection(c) {
 		t.Error("a socket this process listens on is taken as an ancestor's")
+	}
+}
+
+// parentArgs reads the command line of the process that started this one,
+// here go test or the shell, split into arguments without NUL bytes.
+func TestParentArgs(t *testing.T) {
+	t.Parallel()
+	args := parentArgs()
+	if len(args) == 0 || args[0] == "" {
+		t.Fatalf("parent's arguments %q", args)
+	}
+	for _, arg := range args {
+		if strings.ContainsRune(arg, 0) {
+			t.Errorf("an argument holds a NUL byte: %q", arg)
+		}
 	}
 }

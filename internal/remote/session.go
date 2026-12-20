@@ -49,6 +49,9 @@ type Editor struct {
 	// handshake is how long a socket has to pass the handshake; zero means
 	// handshakeTimeout. Tests shorten it, so a silent socket takes no seconds.
 	handshake time.Duration
+	// ParentArgs is the command line of the program that started redit,
+	// which names the real files behind sudoedit's copies.
+	ParentArgs []string
 	// AskForOne asks which computer even when only one answers and it is not
 	// proven to be the one the user is at (REDIT_CHOOSE_COMPUTER).
 	AskForOne bool
@@ -69,7 +72,8 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 	if err != nil {
 		return ed.problem(output.Problem("", err))
 	}
-	names := core.DisplayNames(parsed.Files)
+	naming := nameFiles(parsed.Files, ed.ParentArgs)
+	names := naming.names
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {
@@ -95,7 +99,7 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 		return ed.problem(ConnectProblem(err))
 	}
 	defer raw.Close() //nolint:errcheck // the session's outcome is decided; closing adds nothing.
-	return ed.withHelper(ctx, c, parsed, names)
+	return ed.withHelper(ctx, c, parsed, naming)
 }
 
 // errNotChosen is the question which computer to use, cancelled.
@@ -158,36 +162,61 @@ func (ed Editor) sayStale(found Found, noHelper bool) {
 // checking that redit can: each exists and is a text file it may write, each
 // is named once, and together they fit in one message. A helper not proven to
 // be on the computer the user is at is named when the files open.
-func (ed Editor) withHelper(
-	ctx context.Context,
-	c Connection,
-	parsed core.Args,
-	names []string,
-) int {
-	targets, problem := readTargets(parsed.Files, names)
+func (ed Editor) withHelper(ctx context.Context, c Connection, parsed core.Args, n naming) int {
+	targets, problem := readTargets(parsed.Files, n)
 	if problem != "" {
 		return ed.problem(problem)
 	}
-	s := session{ed: ed, ctx: ctx, conn: c.Conn, raw: c.Raw, targets: targets}
+	s := session{ed: ed, ctx: ctx, conn: c.Conn, raw: c.Raw, targets: targets, copies: n.copies}
 	if !c.Proven {
 		s.computer = c.Computer
 	}
 	return s.run(parsed.Line)
 }
 
-// A target is a file the session edits: its path as named, the name messages
-// use, and the content sent.
+// naming is how a session's files are named: the path to show for each,
+// which is the real file when the file is a caller's temporary copy, the
+// names messages use, and the copies found (RD-3.9).
+type naming struct {
+	shown, names []string
+	copies       []core.Copy
+}
+
+// nameFiles names the files, taking the real files of a caller's copies from
+// their paths and the command line of the program that started redit
+// (core.CopiesOf). Problem lines and the commands in them keep the path of
+// the copy, the file redit writes.
+func nameFiles(files, parent []string) naming {
+	n := naming{shown: slices.Clone(files)}
+	abs := slices.Clone(files)
+	for i, file := range files {
+		if a, err := filepath.Abs(file); err == nil {
+			abs[i] = a
+		}
+	}
+	for i, c := range core.CopiesOf(abs, parent) {
+		if c.Real != "" {
+			n.shown[i] = c.Real
+			n.copies = append(n.copies, c)
+		}
+	}
+	n.names = core.DisplayNames(n.shown)
+	return n
+}
+
+// A target is a file the session edits: its path as named, the path shown
+// for it, the name messages use, and the content sent.
 type target struct {
-	file, name string
-	original   []byte
-	info       os.FileInfo
+	file, shown, name string
+	original          []byte
+	info              os.FileInfo
 }
 
 // readTargets reads each file to edit, with its name for messages, or gives
 // the line that says why it cannot: the first file redit refuses, a file
 // named twice, through a link or another path, or files too large together
 // for one message.
-func readTargets(files, names []string) ([]target, string) {
+func readTargets(files []string, n naming) ([]target, string) {
 	targets := make([]target, 0, len(files))
 	total := 0
 	for i, file := range files {
@@ -203,7 +232,7 @@ func readTargets(files, names []string) ([]target, string) {
 		total += len(original)
 		targets = append(
 			targets,
-			target{file: file, name: names[i], original: original, info: info},
+			target{file: file, shown: n.shown[i], name: n.names[i], original: original, info: info},
 		)
 	}
 	if total > proto.MaxTotalSize {
@@ -254,7 +283,8 @@ type session struct {
 	conn       *proto.Conn
 	raw        net.Conn
 	targets    []target
-	computer   string // the helper's computer, named when it is not proven
+	computer   string      // the helper's computer, named when it is not proven
+	copies     []core.Copy // the callers' copies among the files, said when they open
 	askedTwice bool
 }
 
@@ -271,7 +301,7 @@ func (s *session) names() []string {
 func (s *session) run(line int) int {
 	files := make([]proto.File, len(s.targets))
 	for i, t := range s.targets {
-		files[i] = proto.File{Path: displayPath(t.file), Content: t.original}
+		files[i] = proto.File{Path: displayPath(t.shown), Content: t.original}
 	}
 	open := proto.Message{
 		Type: proto.TypeOpen, Host: proto.Printable(s.ed.Host), Line: line, Files: files,
@@ -284,7 +314,7 @@ func (s *session) run(line int) int {
 		s.finish(proto.OutcomeFailed)
 		return s.ed.problem(OpenProblem(s.names(), err))
 	}
-	s.ed.say(output.Opened(s.names(), opened.Editor, s.computer))
+	s.ed.say(output.Opened(s.names(), opened.Editor, s.computer, s.copies))
 	for {
 		answer, err := Ask(s.ed.TTY, s.ctx.Done())
 		if err != nil {

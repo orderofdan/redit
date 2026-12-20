@@ -262,7 +262,7 @@ func TestEditApplies(t *testing.T) {
 	h := newFakeHelper(make([]byte, proto.KeySize), "new\r\n")
 	e := newEditTest(t, h)
 	e.start(e.file)
-	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", ""))
+	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil))
 	e.answer(t, "\r")
 	if status := e.finish(t); status != 0 {
 		t.Fatalf("status %d, problems %q", status, e.errs.String())
@@ -857,7 +857,7 @@ func TestEditNoPermission(t *testing.T) {
 	h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
 	e := newEditTest(t, h)
 	e.start(e.file)
-	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", ""))
+	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil))
 	if err := os.Chmod(e.file, 0o400); err != nil {
 		t.Fatal(err)
 	}
@@ -918,7 +918,7 @@ func TestEditSeveralFiles(t *testing.T) {
 	files := severalFiles(t)
 	names := []string{"a.conf", "b.conf", "c.conf"}
 	e.start(append([]string{"+3"}, files...)...)
-	e.waitForScreen(t, output.Opened(names, "Fake", ""))
+	e.waitForScreen(t, output.Opened(names, "Fake", "", nil))
 	e.answer(t, "\r")
 	e.waitForScreen(t, output.NothingChanged(names))
 	e.answer(t, "\r")
@@ -956,7 +956,7 @@ func TestEditSeveralFilesOneFails(t *testing.T) {
 	e := newEditTest(t, h)
 	files := severalFiles(t)
 	e.start(files...)
-	e.waitForScreen(t, output.Opened([]string{"a.conf", "b.conf", "c.conf"}, "Fake", ""))
+	e.waitForScreen(t, output.Opened([]string{"a.conf", "b.conf", "c.conf"}, "Fake", "", nil))
 	if err := os.Chmod(files[1], 0o400); err != nil {
 		t.Fatal(err)
 	}
@@ -987,7 +987,7 @@ func TestEditSeveralFilesSameName(t *testing.T) {
 	other := writeTestFile(t, "old\n")
 	e.start(e.file, other)
 	names := []string{e.file, other}
-	e.waitForScreen(t, output.Opened(names, "Fake", ""))
+	e.waitForScreen(t, output.Opened(names, "Fake", "", nil))
 	e.answer(t, "c")
 	if status := e.finish(t); status != 1 {
 		t.Errorf("status %d, want 1", status)
@@ -1015,7 +1015,7 @@ func TestEditConflict(t *testing.T) {
 			h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
 			e := newEditTest(t, h)
 			e.start(e.file)
-			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", ""))
+			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil))
 			if err := os.WriteFile(e.file, []byte("someone else's\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -1048,7 +1048,10 @@ func TestEditConflictInOneOfSeveral(t *testing.T) {
 			e := newEditTest(t, h)
 			files := severalFiles(t)
 			e.start(files...)
-			e.waitForScreen(t, output.Opened([]string{"a.conf", "b.conf", "c.conf"}, "Fake", ""))
+			e.waitForScreen(
+				t,
+				output.Opened([]string{"a.conf", "b.conf", "c.conf"}, "Fake", "", nil),
+			)
 			if err := os.WriteFile(files[1], []byte("someone else's\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -1279,7 +1282,7 @@ func TestEditChoosesComputer(t *testing.T) {
 				}
 				return
 			}
-			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", ""))
+			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil))
 			e.answer(t, "c")
 			e.finish(t)
 			if o := outcomeOf(t, pc); o != proto.OutcomeCancelled {
@@ -1309,7 +1312,7 @@ func TestEditChoosesSameName(t *testing.T) {
 		e.waitForScreen(t, line)
 	}
 	e.answer(t, "1")
-	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", ""))
+	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil))
 	e.answer(t, "c")
 	if status := e.finish(t); status != 1 {
 		t.Errorf("status %d, problems %q", status, e.errs.String())
@@ -1331,9 +1334,9 @@ func TestEditUnprovenComputer(t *testing.T) {
 				e.waitForScreen(t, line)
 			}
 			e.answer(t, "1")
-			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", ""))
+			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil))
 		} else {
-			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "pc"))
+			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "pc", nil))
 		}
 		e.answer(t, "c")
 		if status := e.finish(t); status != 1 {
@@ -1399,5 +1402,70 @@ func TestConnectOtherOwner(t *testing.T) {
 	}
 	if _, err := os.Lstat(stale); err != nil {
 		t.Errorf("another user's stale socket was removed: %v", err)
+	}
+}
+
+// A caller's temporary copy, here one named as systemctl edit names it, is
+// said and sent to the helper by its real file, and the line that says it
+// opened says whose copy it is; the copy is what redit writes.
+func TestEditCallersCopy(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+	e := newEditTest(t, h)
+	dir := filepath.Dir(e.file)
+	copyFile := filepath.Join(dir, ".#override.conf0123456789abcdef")
+	if err := os.WriteFile(copyFile, []byte("old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	realFile := filepath.Join(dir, "override.conf")
+	e.ed.ParentArgs = []string{"systemctl", "edit", "ssh.service"}
+	e.start(copyFile)
+	e.waitForScreen(t, output.Opened([]string{"override.conf"}, "Fake", "",
+		[]core.Copy{{Real: realFile, Caller: "systemctl edit"}}))
+	e.answer(t, "\r")
+	if status := e.finish(t); status != 0 || readTestFile(t, copyFile) != "new\n" {
+		t.Errorf("status %d, the copy holds %q", status, readTestFile(t, copyFile))
+	}
+	e.waitForScreen(t, output.Saved("override.conf", core.Repairs{}))
+	if opened := <-h.opened; opened.Files[0].Path != realFile {
+		t.Errorf("the helper was sent %q, want the real file %q", opened.Files[0].Path, realFile)
+	}
+}
+
+// sudoedit's copies of two files of the same name are named by their real
+// files, in the order sudoedit gave them, so neither is said as the other;
+// their paths are their names, so the line does not say them again.
+func TestEditSudoeditCopies(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize))
+	h.replies = [][]string{{"a\n", "b\n"}}
+	e := newEditTest(t, h)
+	dir := t.TempDir()
+	copies := []string{
+		filepath.Join(dir, "sameihiqXx5Z.conf"),
+		filepath.Join(dir, "same7e6lmLXt.conf"),
+	}
+	for i, file := range copies {
+		if err := os.WriteFile(file, []byte("abc"[i:i+1]+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.ed.ParentArgs = []string{"sudoedit", "/root/a/same.conf", "/root/b/same.conf"}
+	e.start(copies...)
+	e.waitForScreen(
+		t,
+		output.Opened([]string{"/root/a/same.conf", "/root/b/same.conf"}, "Fake", "", []core.Copy{
+			{
+				Real:   "/root/a/same.conf",
+				Caller: "sudoedit",
+			},
+			{Real: "/root/b/same.conf", Caller: "sudoedit"},
+		}),
+	)
+	e.answer(t, "c")
+	e.finish(t)
+	opened := <-h.opened
+	if opened.Files[0].Path != "/root/a/same.conf" || opened.Files[1].Path != "/root/b/same.conf" {
+		t.Errorf("the helper was sent %q and %q", opened.Files[0].Path, opened.Files[1].Path)
 	}
 }

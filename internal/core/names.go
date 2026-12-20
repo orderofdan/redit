@@ -169,3 +169,88 @@ func DisplayNames(files []string) []string {
 	}
 	return names
 }
+
+// A Copy is a temporary copy a caller passed to redit in place of the real
+// file: the real file, and the program that made the copy.
+type Copy struct {
+	Real, Caller string
+}
+
+// copyLetters are the characters of sudoedit's and systemctl's random parts.
+const copyLetters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+// CopiesOf works out the real files behind a caller's temporary copies, one
+// Copy for each file, empty for a file it cannot tell, from the files' paths
+// and the command line of the program that started redit
+// (docs/research/editor-callers.md, "Update 2026-12-20, the copies of sudoedit
+// and systemctl edit"). The copy of systemctl edit sits beside the real file
+// as .# and the real name followed by sixteen hexadecimal digits, and counts
+// only when systemctl edit started redit, as other programs leave files of
+// that form behind. The copies of sudoedit sit in a temporary folder, each the
+// real name with eight random letters or digits before its extension, in the
+// order of sudoedit's files, which end its command line; so the files are
+// paired with the last arguments in order, and named only when every pair
+// fits, which also keeps two files of the same name apart.
+func CopiesOf(files, parentArgs []string) []Copy {
+	copies := make([]Copy, len(files))
+	switch {
+	case isSystemctlEdit(parentArgs):
+		for i, file := range files {
+			copies[i] = systemctlCopy(file)
+		}
+	case isSudoedit(parentArgs) && len(parentArgs) > len(files):
+		operands := parentArgs[len(parentArgs)-len(files):]
+		for i, file := range files {
+			if !isSudoeditCopy(path.Base(file), path.Base(operands[i])) {
+				return make([]Copy, len(files))
+			}
+			copies[i] = Copy{Real: operands[i], Caller: "sudoedit"}
+		}
+	}
+	return copies
+}
+
+// systemctlCopy gives the real file of a copy named as systemctl edit names
+// it, or an empty Copy.
+func systemctlCopy(file string) Copy {
+	dir, base := path.Split(file)
+	name, ok := strings.CutPrefix(base, ".#")
+	if !ok || len(name) <= 16 || strings.Trim(name[len(name)-16:], "0123456789abcdef") != "" {
+		return Copy{}
+	}
+	return Copy{Real: dir + name[:len(name)-16], Caller: "systemctl edit"}
+}
+
+// isSudoeditCopy says whether a copy's name is the real name with eight
+// random letters or digits before the extension, which sudo takes from the
+// last dot, so .bashrc has an empty stem.
+func isSudoeditCopy(copyName, realName string) bool {
+	ext := path.Ext(realName)
+	rest, hasStem := strings.CutPrefix(copyName, strings.TrimSuffix(realName, ext))
+	middle, hasExt := strings.CutSuffix(rest, ext)
+	return hasStem && hasExt && len(middle) == 8 && strings.Trim(middle, copyLetters) == ""
+}
+
+// isSystemctlEdit says whether a command line is systemctl's edit.
+func isSystemctlEdit(args []string) bool {
+	return len(args) > 1 && path.Base(args[0]) == "systemctl" && slices.Contains(args[1:], "edit")
+}
+
+// isSudoedit says whether a command line is sudoedit's, or sudo's with -e,
+// --edit, or -e among short options written together, such as -ne.
+func isSudoedit(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	switch path.Base(args[0]) {
+	case "sudoedit":
+		return true
+	case "sudo":
+		return slices.ContainsFunc(args[1:], func(arg string) bool {
+			return arg == "--edit" || len(arg) > 1 && arg[0] == '-' && arg[1] != '-' &&
+				strings.ContainsRune(arg[1:], 'e')
+		})
+	default:
+		return false
+	}
+}
