@@ -37,3 +37,7 @@ Sockets are named `redit-NAME.sock`, where NAME is the computer's name that `red
 ## Update 2026-12-20, choosing among sockets
 
 How redit picks a socket is settled (RD-3.5). It connects to every `redit-NAME.sock` socket first. The sockets whose listening sshd is one of redit's ancestors, found through `SO_PEERCRED` and `/proc`, belong to this SSH connection, and when there is such a socket, only it is tried: when its helper does not answer, redit falls back to a terminal editor rather than open the files on another computer, where a screen reader user would wait for a window that never appears. Only when no socket is this connection's, as inside tmux or screen, or on a server other than Linux, does redit try every live socket, running the handshakes at the same time so a silent one delays no other. When helpers on several computers pass, it asks which computer the user is at, each on its own line with its number. When one passes, it opens the files there and names that computer in the line that says they opened, so a file that went to another computer is heard at once; `REDIT_CHOOSE_COMPUTER=ask` on the server makes it ask even then (owner, 2026-12-20).
+
+## Update 2026-12-21
+
+Besides `redit-NAME.sock`, `redit` now also connects through `redit-NAME.ID.sock`, a socket `redit-local ssh` forwards for one connection; decision 0008, Update 2026-12-21, has the details (RD-4.5.1).

@@ -1165,6 +1165,38 @@ func TestConnectRemovesStale(t *testing.T) {
 	}
 }
 
+// A file is edited through a socket redit-local ssh made for one connection,
+// with the key of its computer's name, and a dead socket of another
+// connection is removed without a word, while a dead redit-NAME.sock is
+// still said.
+func TestEditThroughConnectionSocket(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+	e := newEditTest(t, nil)
+	dir := e.ed.Places.SocketDirs[0]
+	h.listen(t, dir, "pc.0123456789abcdef")
+	deadOnce := staleSocket(t, dir, "pc.fedcba9876543210")
+	deadFixed := staleSocket(t, dir, "pc")
+	e.start(e.file)
+	e.waitForScreen(t, output.StaleRemoved([]string{deadFixed}, false))
+	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil, false))
+	e.answer(t, "\r")
+	if status := e.finish(t); status != 0 {
+		t.Fatalf("status %d, problems %q", status, e.errs.String())
+	}
+	if got := readTestFile(t, e.file); got != "new\n" {
+		t.Errorf("file holds %q", got)
+	}
+	for _, dead := range []string{deadOnce, deadFixed} {
+		if _, err := os.Lstat(dead); err == nil {
+			t.Errorf("%s stayed", dead)
+		}
+	}
+	if strings.Contains(e.screen.String(), deadOnce) {
+		t.Errorf("the dead socket of one connection was said: %q", e.screen.String())
+	}
+}
+
 // A stale socket in a folder the user cannot change is said, with how to
 // remove it, before redit falls back; the socket stays.
 func TestEditStaleNotRemoved(t *testing.T) {
@@ -1188,7 +1220,7 @@ func TestEditStaleNotRemoved(t *testing.T) {
 	})
 	e.ed.Places.SocketDirs = []string{locked}
 	e.start(e.file)
-	want := output.StaleNotRemoved(stale, syscall.EACCES) + "\n" + noHelper + "\n"
+	want := output.StaleNotRemoved(stale, syscall.EACCES, true) + "\n" + noHelper + "\n"
 	if status := e.finish(t); status != 1 || e.errs.String() != want {
 		t.Errorf("status %d, problems %q; want %q", status, e.errs.String(), want)
 	}
@@ -1320,25 +1352,52 @@ func TestEditChoosesComputer(t *testing.T) {
 	}
 }
 
-// A computer whose socket is in both socket folders is one choice per socket,
-// and the one chosen is connected to by its socket, never asked about again.
-func TestEditChoosesSameName(t *testing.T) {
+// A computer with several live sockets, in both socket folders and one for
+// one connection, is one computer: its name picks its key, so it is the same
+// helper, and the files open without asking which, inside tmux, where none is
+// proven and the computer is named, and when every one is this connection's.
+func TestEditSameComputerTwice(t *testing.T) {
 	t.Parallel()
-	pc := newFakeHelper(make([]byte, proto.KeySize), "new\n")
-	e := newEditTest(t, pc)
-	second := t.TempDir()
-	e.ed.Places.SocketDirs = append(e.ed.Places.SocketDirs, second)
-	newFakeHelper(make([]byte, proto.KeySize)).listen(t, second, "pc")
-	e.ed.mine = func(net.Conn) bool { return false }
-	e.start(e.file)
-	for _, line := range output.ChooseComputer([]string{"pc", "pc"}) {
-		e.waitForScreen(t, line)
+	for _, proven := range []bool{false, true} {
+		pc := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+		e := newEditTest(t, pc)
+		second := t.TempDir()
+		e.ed.Places.SocketDirs = append(e.ed.Places.SocketDirs, second)
+		newFakeHelper(make([]byte, proto.KeySize)).listen(t, second, "pc")
+		newFakeHelper(make([]byte, proto.KeySize)).listen(t, second, "pc.0123456789abcdef")
+		e.ed.mine = func(net.Conn) bool { return proven }
+		e.start(e.file)
+		named := "pc"
+		if proven {
+			named = ""
+		}
+		e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", named, nil, false))
+		if strings.Contains(e.screen.String(), "Choose:") {
+			t.Errorf("proven %v: asked which computer: %q", proven, e.screen.String())
+		}
+		e.answer(t, "c")
+		if status := e.finish(t); status != 1 {
+			t.Errorf("proven %v: status %d, problems %q", proven, status, e.errs.String())
+		}
 	}
-	e.answer(t, "1")
-	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil, false))
-	e.answer(t, "c")
-	if status := e.finish(t); status != 1 {
-		t.Errorf("status %d, problems %q", status, e.errs.String())
+}
+
+// Only a dead socket for one connection, and no helper: it is removed without
+// a word, and redit falls back as with no socket at all, without the advice
+// to reconnect, since such a socket never stops a later forward.
+func TestEditOnlyDeadConnectionSocket(t *testing.T) {
+	t.Parallel()
+	e := newEditTest(t, nil)
+	dead := staleSocket(t, e.ed.Places.SocketDirs[0], "pc.0123456789abcdef")
+	e.start(e.file)
+	if status := e.finish(t); status != 1 || e.errs.String() != noHelper+"\n" {
+		t.Errorf("status %d, problems %q; want only %q", status, e.errs.String(), noHelper)
+	}
+	if strings.Contains(e.screen.String(), "Removed") {
+		t.Errorf("the removal was said: %q", e.screen.String())
+	}
+	if _, err := os.Lstat(dead); err == nil {
+		t.Error("the dead socket stayed")
 	}
 }
 

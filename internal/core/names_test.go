@@ -64,21 +64,38 @@ func TestSafeName(t *testing.T) {
 func TestSocketName(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		file, name string
-		ok         bool
+		file, name        string
+		oneConnection, ok bool
 	}{
-		{"redit-pc.sock", "pc", true},
-		{"redit-bob-laptop2.sock", "bob-laptop2", true},
-		{"redit-.sock", "", false},
-		{"redit-PC.sock", "PC", false},
-		{"redit-a.b.sock", "a.b", false},
-		{"redit-pc.socket", "", false},
-		{"pc.sock", "", false},
-		{"redit--x.sock", "-x", false},
+		{"redit-pc.sock", "pc", false, true},
+		{"redit-bob-laptop2.sock", "bob-laptop2", false, true},
+		{"redit-pc.0123456789abcdef.sock", "pc", true, true},
+		{"redit-bob-laptop2.ffffffffffffffff.sock", "bob-laptop2", true, true},
+		{"redit-.sock", "", false, false},
+		{"redit-PC.sock", "PC", false, false},
+		{"redit-a.b.sock", "a", true, false},
+		{"redit-pc.0123456789ABCDEF.sock", "pc", true, false},
+		{"redit-pc.0123456789abcde.sock", "pc", true, false},
+		{"redit-pc.0123456789abcdef0.sock", "pc", true, false},
+		{"redit-pc.0123456789abcdef.x.sock", "pc", true, false},
+		{"redit-.0123456789abcdef.sock", "", true, false},
+		{"redit-pc.socket", "", false, false},
+		{"pc.sock", "", false, false},
+		{"redit--x.sock", "-x", false, false},
 	}
 	for _, tt := range tests {
-		if name, ok := SocketName(tt.file); ok != tt.ok || ok && name != tt.name {
-			t.Errorf("SocketName(%q) = %q, %v; want %q, %v", tt.file, name, ok, tt.name, tt.ok)
+		name, oneConnection, ok := SocketName(tt.file)
+		if ok != tt.ok || ok && (name != tt.name || oneConnection != tt.oneConnection) {
+			t.Errorf(
+				"SocketName(%q) = %q, %v, %v; want %q, %v, %v",
+				tt.file,
+				name,
+				oneConnection,
+				ok,
+				tt.name,
+				tt.oneConnection,
+				tt.ok,
+			)
 		}
 	}
 }

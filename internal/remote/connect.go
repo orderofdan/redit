@@ -60,40 +60,50 @@ type ConnectOptions struct {
 }
 
 // Found is what Connect found on the way, whatever it returns: the stale
-// sockets it removed and those it could not, and whether any socket accepted
-// a connection, which a live sshd's socket does even when no helper answers.
+// redit-NAME.sock sockets it removed (a stale socket for one connection is
+// removed without being listed), the stale sockets it could not remove, and
+// whether any socket accepted a connection, which a live sshd's socket does
+// even when no helper answers.
 type Found struct {
 	Removed    []string
 	NotRemoved []NotRemoved
 	Reached    bool
 }
 
-// NotRemoved is a stale socket that could not be removed, and why.
+// NotRemoved is a stale socket that could not be removed, and why, and
+// whether it was made for one connection, which never stops a later
+// forward.
 type NotRemoved struct {
-	Path string
-	Err  error
+	Path          string
+	Err           error
+	OneConnection bool
 }
 
 // A socket is a forwarded socket, the name of the computer it leads to, that
-// computer's key, and the ID of the user both belong to.
+// computer's key, and the ID of the user both belong to. A socket for one
+// connection, which redit-local ssh makes (oneConnection), is left behind by every
+// connection that ends, so a dead one is removed without a word.
 type socket struct {
 	path, name, key string
 	owner           int
+	oneConnection   bool
 }
 
-// sockets lists the forwarded sockets, redit-NAME.sock, in the order of the
-// places' folders, each with the key of the same name (decision 0008).
+// sockets lists the forwarded sockets, redit-NAME.sock and
+// redit-NAME.ID.sock, in the order of the places' folders, each with the key
+// of the computer's name (decision 0008).
 func sockets(places Places) []socket {
 	var found []socket
 	for _, dir := range places.SocketDirs {
 		entries, _ := os.ReadDir(dir) // a folder that is missing or unreadable holds no sockets
 		for _, entry := range entries {
-			if name, ok := core.SocketName(entry.Name()); ok {
+			if name, oneConnection, ok := core.SocketName(entry.Name()); ok {
 				found = append(found, socket{
-					path:  filepath.Join(dir, entry.Name()),
-					name:  name,
-					key:   filepath.Join(places.Keys, name+".key"),
-					owner: places.Owner,
+					path:          filepath.Join(dir, entry.Name()),
+					name:          name,
+					key:           filepath.Join(places.Keys, name+".key"),
+					owner:         places.Owner,
+					oneConnection: oneConnection,
 				})
 			}
 		}
@@ -108,7 +118,7 @@ func sockets(places Places) []socket {
 // ones Mine says belong to this SSH connection are the only ones tried when
 // there are any, so files never open on another computer than the one the
 // user types at; otherwise, as inside tmux, every one is tried. A socket's key
-// is read only once it accepts, so a stale socket from another computer is not
+// is read only oneConnection it accepts, so a stale socket from another computer is not
 // mistaken for a missing key. The handshakes run at the same time, each
 // within the Handshake time, so a silent socket, such as a sleeping laptop's,
 // delays no other, nor uses up another helper's time to be greeted. When one
@@ -141,6 +151,11 @@ func connect(ctx context.Context, candidates []socket, o ConnectOptions) (Connec
 	for i, err := range results {
 		var key *KeyError
 		switch {
+		case err == nil && slices.ContainsFunc(passed, func(p Choice) bool { return p.Computer == live[i].name }):
+			// Another socket of the same computer passed: its name picks its
+			// key, so it is the same helper, and the user is not asked to
+			// choose between two of one name.
+			_ = live[i].raw.Close()
 		case err == nil:
 			passed = append(passed, Choice{Computer: live[i].name, socket: live[i].socket})
 			c = Connection{Conn: conns[i], Raw: live[i].raw, Computer: live[i].name, Proven: proven}
@@ -159,7 +174,7 @@ func connect(ctx context.Context, candidates []socket, o ConnectOptions) (Connec
 	default:
 		for i, err := range results {
 			if err == nil {
-				_ = live[i].raw.Close() // the chosen one is connected to again
+				_ = live[i].raw.Close() // the chosen one is connected to again; a closed one stays closed
 			}
 		}
 		return Connection{Choices: passed, Found: found}, nil
@@ -234,19 +249,26 @@ func (f *Found) reach(ctx context.Context, candidates []socket) []reached {
 // removeStale removes a socket that refused a connection, a socket of the
 // places' owner (reach), when it is still the file it was before: sshd with
 // StreamLocalBindUnlink may have replaced it with a live one meanwhile, and
-// the window left for that is a few system calls wide. Only redit-NAME.sock
+// the window left for that is a few system calls wide. Only the sockets'
 // files listed in redit's own folders come here (sockets), and only sockets:
-// Lstat sees a link as a link, so a link to a socket elsewhere is not one.
+// Lstat sees a link as a link, so a link to a socket elsewhere is not one. A
+// socket for one connection is not listed as removed, so nothing is said of
+// it; one that cannot be removed is.
 func (f *Found) removeStale(s socket, before os.FileInfo) {
 	path := s.path
 	if now, err := os.Lstat(path); err != nil || !os.SameFile(before, now) {
 		return
 	}
 	if err := os.Remove(path); err != nil {
-		f.NotRemoved = append(f.NotRemoved, NotRemoved{Path: path, Err: err})
+		f.NotRemoved = append(
+			f.NotRemoved,
+			NotRemoved{Path: path, Err: err, OneConnection: s.oneConnection},
+		)
 		return
 	}
-	f.Removed = append(f.Removed, path)
+	if !s.oneConnection {
+		f.Removed = append(f.Removed, path)
+	}
 }
 
 // first keeps the first error.
@@ -260,7 +282,7 @@ func first(kept, next error) error {
 // shake reads the key of a socket that accepted and runs the handshake
 // within the time given, closing the connection when it fails.
 func shake(ctx context.Context, r reached, handshake time.Duration) (*proto.Conn, error) {
-	// A signal ends the handshake at once rather than at its deadline.
+	// A signal ends the handshake at oneConnection rather than at its deadline.
 	stopHandshake := context.AfterFunc(ctx, func() { _ = r.raw.SetDeadline(time.Now()) })
 	defer stopHandshake()
 	key, err := readKey(r.key, r.owner)

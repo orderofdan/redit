@@ -380,13 +380,17 @@ func StaleRemoved(paths []string, reconnect bool) string {
 }
 
 // StaleNotRemoved says a stale socket could not be removed, and how to remove
-// it.
-func StaleNotRemoved(path string, err error) string {
+// it, then to reconnect when it is one that stops later forwards.
+func StaleNotRemoved(path string, err error, reconnect bool) string {
+	next := "Remove it with: rm " + core.ShellQuote(path) + "."
+	if reconnect {
+		next = "Remove it with: rm " + core.ShellQuote(path) + ", then reconnect with ssh."
+	}
 	return problem(
 		"redit could not remove "+path+", a socket an earlier SSH connection left behind ("+reason(
 			err,
 		)+")",
-		"Remove it with: rm "+core.ShellQuote(path)+", then reconnect with ssh.",
+		next,
 	)
 }
 

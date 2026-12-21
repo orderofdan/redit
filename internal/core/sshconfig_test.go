@@ -33,11 +33,18 @@ func FuzzComputerName(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, host string) {
 		name := ComputerName(host)
-		if got, ok := SocketName(
+		if got, oneConnection, ok := SocketName(
 			SocketFile(name),
-		); !ok || got != name || name == "" ||
+		); !ok || oneConnection || got != name ||
+			name == "" ||
 			len(name) > maxComputerName {
 			t.Errorf("ComputerName(%q) = %q", host, name)
+		}
+		if got, oneConnection, ok := SocketName(
+			"redit-" + name + ".0123456789abcdef.sock",
+		); !ok || !oneConnection ||
+			got != name {
+			t.Errorf("one connection's socket for %q gave %q, %v, %v", name, got, oneConnection, ok)
 		}
 	})
 }
@@ -91,7 +98,7 @@ func TestForwardLine(t *testing.T) {
 		},
 		{"longest", "/" + strings.Repeat("d", 103-len("/redit-pc.sock")-1), "", nil},
 		{
-			"too long once % is doubled",
+			"too long oneConnection % is doubled",
 			"/%" + strings.Repeat("d", 103-len("/redit-pc.sock")-2),
 			"",
 			ErrLongSocketPath,
