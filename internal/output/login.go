@@ -11,6 +11,7 @@ const loginUndo = "Run redit-local login off to undo this."
 const (
 	LoginWindowWindows = "in a minimized window"
 	LoginWindowMac     = "in a Terminal window, with Terminal in the background"
+	LoginWindowLinux   = "in a terminal window"
 )
 
 // LoginOn says redit-local run now starts when the user logs in, in a
@@ -69,11 +70,25 @@ func LoginNotChanged(err error, on bool, hint string) string {
 	)
 }
 
-// LoginNotHere says redit-local login does not work on this system yet.
-func LoginNotHere() string {
+// LoginHintLinux is what to check on Linux when what starts at login
+// cannot be changed: the autostart folder, or where it usually is when
+// folder is "", as when it could not be found.
+func LoginHintLinux(folder string) string {
+	if folder == "" {
+		folder = "~/.config/autostart"
+	}
+	return "Check that you can write to " + folder
+}
+
+// LoginNoTerminal says login = "window" found none of the terminals it
+// runs redit-local run in, named.
+func LoginNoTerminal(names []string) string {
 	return problem(
-		"redit-local login does not work on this system yet",
-		"Start redit-local run yourself for now.",
+		`redit-local login on found no terminal to start redit-local run in for login = "window": it looked `+
+			"for "+List(
+			names,
+		)+", and none is installed",
+		`Install one, or set login to "hidden", then run redit-local login on again.`,
 	)
 }
 
