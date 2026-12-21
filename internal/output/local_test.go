@@ -82,7 +82,7 @@ func TestLocal(t *testing.T) {
 		},
 		{
 			"bad several files",
-			SettingsBadSeveralFiles(file, "tab"),
+			SettingsBadWord(file, "several_files", "tab"),
 			"Problem: the settings file " + file + ` sets several_files to "tab". Use "tabs", to open several ` +
 				`files in one editor, or "windows", to open each in a window of its own.`,
 		},
@@ -225,6 +225,49 @@ func TestLogLines(t *testing.T) {
 			"usage",
 			LogUsage(),
 			"Problem: redit-local log takes nothing after it. Run redit-local log alone.",
+		},
+	})
+}
+
+// The notification lines, pinned.
+func TestNotifyLines(t *testing.T) {
+	t.Parallel()
+	checkLines(t, []lineTest{
+		{
+			"failed",
+			NotifyFailed(
+				windowsError("Access is denied."),
+				"check X, then start redit-local run again.",
+			),
+			"Problem: redit-local run cannot show notifications: Access is denied. Its lines still go to its window " +
+				"and its log, which redit-local log says; check X, then start redit-local run again.",
+		},
+		{
+			"Windows",
+			NotifyFailed(windowsError("Element not found."), NotifyHintWindows),
+			"Problem: redit-local run cannot show notifications: Element not found. Its lines still go to its " +
+				"window and its log, which redit-local log says; check that Windows can show notifications and that " +
+				"you can change your own registry settings, then start redit-local run again.",
+		},
+		{
+			"macOS",
+			NotifyFailed(errors.New("execution error"), NotifyHintMac),
+			"Problem: redit-local run cannot show notifications: execution error. Its lines still go to its window " +
+				"and its log, which redit-local log says; check in System Settings, Notifications, that Script " +
+				"Editor or osascript may show notifications, then start redit-local run again.",
+		},
+		{
+			"Linux",
+			NotifyFailed(errors.New("couldn't determine address of session bus"), NotifyHintLinux),
+			"Problem: redit-local run cannot show notifications: couldn't determine address of session bus. Its " +
+				"lines still go to its window and its log, which redit-local log says; check that your desktop " +
+				"shows notifications, then start redit-local run again.",
+		},
+		{
+			"bad notifications",
+			SettingsBadWord("s.toml", "notifications", "errors"),
+			`Problem: the settings file s.toml sets notifications to "errors". Use "problems", to be told of problems ` +
+				`only, "all", to hear every line of redit-local run, or "none".`,
 		},
 	})
 }

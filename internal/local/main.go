@@ -174,25 +174,31 @@ func computerName() string {
 // session folders, and serves redit until ctx ends. Every line it says also
 // goes to its log.
 func Run(ctx context.Context, out, errs io.Writer) int {
-	out, errs = logged(out, errs)
+	out, errs, logProblem := logged(out, errs)
 	h, err := newHelper(out, errs)
+	h.Notify = notifyHere
+	h.startNotifications()
+	defer h.stopNotifications(notifyWait)
+	if logProblem != "" {
+		h.problemLine(logProblem)
+	}
 	if err != nil {
-		_ = output.Say(errs, startProblem(err, h.SettingsFile))
+		h.problemLine(startProblem(err, h.SettingsFile))
 		return exitFailed
 	}
 	ln, err := Listen(ctx, h.Settings.Port)
 	if err != nil {
-		_ = output.Say(errs, startProblem(err, h.SettingsFile))
+		h.problemLine(startProblem(err, h.SettingsFile))
 		return exitFailed
 	}
 	// Holding the port makes this the only redit-local run, so no session is
 	// open yet and none of the old folders can be in use.
 	if oldErr := RemoveOld(h.Sessions, time.Now()); oldErr != nil {
-		_ = output.Say(errs, output.OldNotRemoved(h.Sessions, oldErr))
+		h.problemLine(output.OldNotRemoved(h.Sessions, oldErr))
 	}
-	_ = output.Say(out, output.HelperReady(h.Settings.Port))
+	h.say(output.HelperReady(h.Settings.Port))
 	if line := defaultLine(h.Settings, h.SettingsFile); line != "" {
-		_ = output.Say(out, line)
+		h.say(line)
 	}
 	if h.Serve(ctx, ln) != nil { // Serve said why
 		return exitFailed
@@ -213,6 +219,14 @@ func defaultLine(s Settings, settingsFile string) string {
 		len(rules()) > 0,
 	)
 }
+
+// notifyWait is how long redit-local run waits, as it ends, for the
+// notifications still to be shown, such as the problem that stops it.
+const notifyWait = 15 * time.Second
+
+// notifyHere shows the helper's notifications; tests replace it, so they
+// never show one.
+var notifyHere = systemNotify
 
 // newHelper finds the helper's places and reads its settings and key.
 func newHelper(out, errs io.Writer) (*Helper, error) {

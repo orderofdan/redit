@@ -32,6 +32,7 @@ type Settings struct {
 	EditorCommand []string
 	EditorWaits   bool // editor_command's program stays until its window closes
 	WindowPerFile bool
+	Notifications string // notifyProblems, notifyAll or notifyNone
 	// system is the system's text editor, found once when the settings were
 	// read and name no editor; nil when they name one, or there is none.
 	system *EditorRule
@@ -44,6 +45,7 @@ const (
 	keyEditorCommand = "editor_command"
 	keySeveralFiles  = "several_files"
 	keyEditorWaits   = "editor_waits"
+	keyNotifications = "notifications"
 )
 
 // The values of several_files.
@@ -52,9 +54,24 @@ const (
 	severalWindows = "windows"
 )
 
+// The values of notifications: which of the helper's lines also come as the
+// system's notifications.
+const (
+	notifyProblems = "problems"
+	notifyAll      = "all"
+	notifyNone     = "none"
+)
+
 // settingsKeys are all the keys a settings file may hold; SaveEditor writes
 // each that it keeps.
-var settingsKeys = []string{keyPort, keyEditor, keyEditorCommand, keyEditorWaits, keySeveralFiles}
+var settingsKeys = []string{
+	keyPort,
+	keyEditor,
+	keyEditorCommand,
+	keyEditorWaits,
+	keySeveralFiles,
+	keyNotifications,
+}
 
 // A SettingsKind is what is wrong with a settings file.
 type SettingsKind int
@@ -66,7 +83,7 @@ const (
 	SettingsUnknownKeys                             // Keys are not settings
 	SettingsWrongType                               // Key's value has the wrong type, Found
 	SettingsBadPort                                 // Value is not a port
-	SettingsBadSeveralFiles                         // Value is not a way to open several files
+	SettingsBadWord                                 // Value is not one of Key's words
 	SettingsBothEditors                             // editor and editor_command are both set
 	SettingsUnknownRule                             // Value names no built-in rule
 	SettingsEmptyCommand                            // editor_command has no program
@@ -155,8 +172,8 @@ func fromRaw(raw map[string]any, system func() (EditorRule, bool)) (Settings, *S
 		slices.Sort(unknown)
 		return Settings{}, &SettingsError{Kind: SettingsUnknownKeys, Keys: unknown}
 	}
-	s := Settings{Port: DefaultPort}
-	for _, read := range []func(map[string]any, *Settings) *SettingsError{readPort, readSeveral} {
+	s := Settings{Port: DefaultPort, Notifications: notifyProblems}
+	for _, read := range []func(map[string]any, *Settings) *SettingsError{readPort, readSeveral, readNotifications} {
 		if problem := read(raw, &s); problem != nil {
 			return Settings{}, problem
 		}
@@ -195,24 +212,45 @@ func readWaits(raw map[string]any, s *Settings) *SettingsError {
 	return nil
 }
 
+// readSeveral reads several_files: tabs, the default, or windows.
 func readSeveral(raw map[string]any, s *Settings) *SettingsError {
-	value, ok := raw[keySeveralFiles]
-	if !ok {
-		return nil
+	several, problem := readWord(raw, keySeveralFiles)
+	s.WindowPerFile = several == severalWindows
+	return problem
+}
+
+// readNotifications reads notifications: problems, the default, all or none.
+func readNotifications(raw map[string]any, s *Settings) *SettingsError {
+	word, problem := readWord(raw, keyNotifications)
+	if word != "" {
+		s.Notifications = word
 	}
-	several, isText := value.(string)
+	return problem
+}
+
+// wordSettings are the settings that take one of a few words, and their
+// words; output.SettingsBadWord says each one's words when another is set.
+var wordSettings = map[string][]string{
+	keySeveralFiles:  {severalTabs, severalWindows},
+	keyNotifications: {notifyProblems, notifyAll, notifyNone},
+}
+
+// readWord reads a setting that takes one of a few words, exactly as
+// written; "" when the file does not set it.
+func readWord(raw map[string]any, key string) (string, *SettingsError) {
+	words := wordSettings[key]
+	value, ok := raw[key]
+	if !ok {
+		return "", nil
+	}
+	word, isText := value.(string)
 	switch {
 	case !isText:
-		return &SettingsError{
-			Kind:  SettingsWrongType,
-			Key:   keySeveralFiles,
-			Found: valueKind(value),
-		}
-	case several != severalTabs && several != severalWindows:
-		return &SettingsError{Kind: SettingsBadSeveralFiles, Value: several}
+		return "", &SettingsError{Kind: SettingsWrongType, Key: key, Found: valueKind(value)}
+	case !slices.Contains(words, word):
+		return "", &SettingsError{Kind: SettingsBadWord, Key: key, Value: word}
 	}
-	s.WindowPerFile = several == severalWindows
-	return nil
+	return word, nil
 }
 
 func readPort(raw map[string]any, s *Settings) *SettingsError {
@@ -372,8 +410,8 @@ const settingsHeader = "# redit-local's settings (docs/SETTINGS.md). redit-local
 // is lost. The file is written whole under a new name and renamed into
 // place, so redit-local never reads half of it; it is redit-local's own file,
 // not one the user edits, so the safety rules for those do not apply. Its
-// keys are port, several_files and the editor's three (settingsKeys), so
-// nothing else is lost.
+// keys are port, several_files, notifications and the editor's three
+// (settingsKeys), so nothing else is lost.
 func SaveEditor(file, rule string) error {
 	s, err := loadForChoice(file, noSystemEditor) // the choice replaces any default
 	if err != nil {
@@ -390,6 +428,9 @@ func SaveEditor(file, rule string) error {
 	}
 	if s.WindowPerFile {
 		text += keySeveralFiles + " = " + strconv.Quote(severalWindows) + "\n"
+	}
+	if s.Notifications != notifyProblems {
+		text += keyNotifications + " = " + strconv.Quote(s.Notifications) + "\n"
 	}
 	text += keyEditor + " = " + strconv.Quote(rule) + "\n"
 	return replaceFile(file, []byte(text))

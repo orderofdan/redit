@@ -9,8 +9,10 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -288,4 +290,29 @@ func withNotepadSystem(s Settings) Settings {
 		s.system = &r
 	}
 	return s
+}
+
+// notices records the notifications asked of it, safely from several
+// goroutines, and fails with err when it is set.
+
+// noNotify shows nothing, so tests never show a notification.
+func noNotify(string, bool) error { return nil }
+
+type notices struct {
+	mu   sync.Mutex
+	seen []notification
+	err  error
+}
+
+func (n *notices) notify(text string, problem bool) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.seen = append(n.seen, notification{text, problem})
+	return n.err
+}
+
+func (n *notices) all() []notification {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.seen)
 }
