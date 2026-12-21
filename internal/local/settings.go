@@ -32,6 +32,9 @@ type Settings struct {
 	EditorCommand []string
 	EditorWaits   bool // editor_command's program stays until its window closes
 	WindowPerFile bool
+	// system is the system's text editor, found once when the settings were
+	// read and name no editor; nil when they name one, or there is none.
+	system *EditorRule
 }
 
 // The keys of the settings file.
@@ -110,6 +113,12 @@ func SettingsFile() (string, error) {
 // port, so setup, which needs only the port, can go on, and a new choice of
 // editor can replace it.
 func LoadSettings(file string) (Settings, error) {
+	return loadSettings(file, systemEditor)
+}
+
+// loadSettings is LoadSettings with the way to find the system's text editor
+// given, which tests replace; it is asked only when no editor is named.
+func loadSettings(file string, system func() (EditorRule, bool)) (Settings, error) {
 	var raw map[string]any
 	_, err := toml.DecodeFile(file, &raw)
 	var parseErr toml.ParseError
@@ -126,7 +135,7 @@ func LoadSettings(file string) (Settings, error) {
 	case err != nil:
 		return Settings{}, &SettingsError{File: file, Kind: SettingsUnreadable, Err: err}
 	}
-	s, problem := fromRaw(raw)
+	s, problem := fromRaw(raw, system)
 	if problem != nil {
 		problem.File = file
 		return s, problem // with the port when the problem is only with the editor
@@ -135,7 +144,7 @@ func LoadSettings(file string) (Settings, error) {
 }
 
 // fromRaw turns the file's values into settings, or says what is wrong.
-func fromRaw(raw map[string]any) (Settings, *SettingsError) {
+func fromRaw(raw map[string]any, system func() (EditorRule, bool)) (Settings, *SettingsError) {
 	var unknown []string
 	for key := range raw {
 		if !slices.Contains(settingsKeys, key) {
@@ -157,7 +166,7 @@ func fromRaw(raw map[string]any) (Settings, *SettingsError) {
 			return s.withoutEditor(), problem
 		}
 	}
-	return checkEditor(s)
+	return checkEditor(s, system)
 }
 
 // withoutEditor is the settings without the editor, for a problem only with
@@ -259,20 +268,31 @@ func readCommand(raw map[string]any, s *Settings) *SettingsError {
 }
 
 // checkEditor refuses both editor keys together. When neither is set, the
-// settings say so, and ChosenEditor uses the default rule; where there is no
-// default, that is a problem.
-func checkEditor(s Settings) (Settings, *SettingsError) {
+// system's text editor is used, found here once, so every session and check
+// agrees on it; where there is none, that is a problem.
+func checkEditor(s Settings, system func() (EditorRule, bool)) (Settings, *SettingsError) {
 	hasRule, hasCommand := s.Editor != "", s.EditorCommand != nil
 	switch {
 	case hasRule && hasCommand:
 		return s.withoutEditor(), &SettingsError{Kind: SettingsBothEditors}
 	case hasRule || hasCommand:
 		return s, nil
-	case defaultEditor == "":
-		return s, &SettingsError{Kind: SettingsNoEditor} // the port is still good, for setup
-	default:
-		return s, nil // ChosenEditor uses the default; setup can see nothing was chosen
 	}
+	r, ok := system()
+	if !ok {
+		return s, &SettingsError{Kind: SettingsNoEditor} // the port is still good, for setup
+	}
+	s.system = &r
+	return s, nil // ChosenEditor uses it; setup can see nothing was chosen
+}
+
+// systemName is the name of the built-in rule the system's text editor is,
+// or "" when it is none, or there is none.
+func (s Settings) systemName() string {
+	if s.system == nil {
+		return ""
+	}
+	return s.system.Name
 }
 
 // textList reads a TOML array of strings.
@@ -312,11 +332,15 @@ func valueKind(value any) string {
 	}
 }
 
+// noSystemEditor finds no system editor, for reading settings that only need
+// the rest.
+func noSystemEditor() (EditorRule, bool) { return EditorRule{}, false }
+
 // loadForChoice reads the settings for a choice of editor: a problem only
 // with the editor is no problem, since the choice replaces it, and the port
 // comes back with it.
-func loadForChoice(file string) (Settings, error) {
-	s, err := LoadSettings(file)
+func loadForChoice(file string, system func() (EditorRule, bool)) (Settings, error) {
+	s, err := loadSettings(file, system)
 	if settingsErr, ok := errors.AsType[*SettingsError](err); ok && settingsErr.editorOnly() {
 		err = nil
 	}
@@ -351,7 +375,7 @@ const settingsHeader = "# redit-local's settings (docs/SETTINGS.md). redit-local
 // keys are port, several_files and the editor's three (settingsKeys), so
 // nothing else is lost.
 func SaveEditor(file, rule string) error {
-	s, err := loadForChoice(file)
+	s, err := loadForChoice(file, noSystemEditor) // the choice replaces any default
 	if err != nil {
 		return err
 	}

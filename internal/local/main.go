@@ -92,7 +92,7 @@ func setupFor(host string, in io.Reader, out, errs io.Writer, chooseEditor bool)
 		var settings Settings
 		// setup needs only the port, and may ask for the editor; run says
 		// what is wrong with one that is set.
-		settings, err = loadForChoice(f.settings)
+		settings, err = loadForChoice(f.settings, systemEditor)
 		s.Port = settings.Port
 		if err == nil && chooseEditor {
 			s.editor = editorQuestion(f.settings, settings, InstalledEditors())
@@ -183,10 +183,27 @@ func Run(ctx context.Context, out, errs io.Writer) int {
 		_ = output.Say(errs, output.OldNotRemoved(h.Sessions, oldErr))
 	}
 	_ = output.Say(out, output.HelperReady(h.Settings.Port))
+	if line := defaultLine(h.Settings, h.SettingsFile); line != "" {
+		_ = output.Say(out, line)
+	}
 	if h.Serve(ctx, ln) != nil { // Serve said why
 		return exitFailed
 	}
 	return exitOK
+}
+
+// defaultLine is what redit-local run says about the editor when none is
+// chosen: the system's own, and how to choose another; "" when one is.
+func defaultLine(s Settings, settingsFile string) string {
+	if s.Editor != "" || len(s.EditorCommand) > 0 {
+		return ""
+	}
+	return output.HelperSystemEditor(
+		s.ChosenEditor().Display,
+		settingsFile,
+		systemEditorNote,
+		len(rules()) > 0,
+	)
 }
 
 // newHelper finds the helper's places and reads its settings and key.

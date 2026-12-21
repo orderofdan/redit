@@ -45,13 +45,10 @@ func TestLoadSettings(t *testing.T) {
 			t.Errorf("several_files %s: %+v, %v", several, got, err)
 		}
 	}
-	if defaultEditor == "" {
-		t.Skip("no default editor on this system until M3")
-	}
 	for _, file := range []string{writeSettings(t, ""), filepath.Join(t.TempDir(), "missing.toml")} {
-		got, err := LoadSettings(file)
+		got, err := loadSettings(file, notepadSystem)
 		if err != nil || got.Port != DefaultPort || got.Editor != "" ||
-			got.ChosenEditor().Name != defaultEditor {
+			got.ChosenEditor().Name != "notepad" {
 			t.Errorf(
 				"%s: %+v, %v; want the default port, no editor chosen, and the default rule used",
 				file,
@@ -174,16 +171,17 @@ func TestLoadSettingsRefuses(t *testing.T) {
 // Without a settings file, a system with no default editor says to set one.
 func TestNoEditor(t *testing.T) {
 	t.Parallel()
-	if defaultEditor != "" {
-		t.Skip("this system has a default editor")
-	}
 	file := filepath.Join(t.TempDir(), "missing.toml")
 	var got *SettingsError
-	if _, err := LoadSettings(file); !errors.As(err, &got) || got.Kind != SettingsNoEditor {
+	if _, err := loadSettings(
+		file,
+		noSystemEditor,
+	); !errors.As(err, &got) ||
+		got.Kind != SettingsNoEditor {
 		t.Errorf("error %v, want SettingsNoEditor", err)
 	}
 	// The port still comes back, for setup, which needs no editor.
-	settings, err := LoadSettings(writeSettings(t, "port = 2345\n"))
+	settings, err := loadSettings(writeSettings(t, "port = 2345\n"), noSystemEditor)
 	if !errors.As(err, &got) || got.Kind != SettingsNoEditor || settings.Port != 2345 {
 		t.Errorf("settings %+v, error %v; want port 2345 with SettingsNoEditor", settings, err)
 	}

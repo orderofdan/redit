@@ -24,8 +24,7 @@ var testNames = []string{"Notepad", "Notepad++"}
 
 // The choice lists the editors and saves the one picked by number. No
 // number, or one out of range, keeps the one used now, and saves it when it is
-// the default, which Notepad is on Windows; the editor chosen now is kept as
-// it is. A stop gives errStopped; a settings file with another problem is
+// the system's editor, Notepad here; the editor chosen now is kept as it is. A stop gives errStopped; a settings file with another problem is
 // not written, and its problem is given.
 func TestEditorChoiceAsk(t *testing.T) {
 	t.Parallel()
@@ -57,7 +56,11 @@ func TestEditorChoiceAsk(t *testing.T) {
 			if tt.old != "" {
 				writeFiles(t, map[string]string{file: tt.old})
 			}
-			choice := editorChoice{file: file, found: testEditors, current: tt.current}
+			choice := editorChoice{
+				file:    file,
+				found:   testEditors,
+				current: withNotepadSystem(tt.current),
+			}
 			now := choice.now()
 			want := slices.Concat(output.ChooseEditor(testNames, now), []string{output.AskEditor()})
 			savedDefault := tt.kept && now.Default != ""
@@ -80,7 +83,7 @@ func TestEditorChoiceAsk(t *testing.T) {
 			}
 			text, _ := readTestFile(file)
 			if tt.saved && !strings.Contains(string(text), `editor = "notepad++"`) ||
-				savedDefault && !strings.Contains(string(text), `editor = "`+defaultEditor+`"`) ||
+				savedDefault && !strings.Contains(string(text), `editor = "notepad"`) ||
 				tt.old != "" && string(text) != tt.old {
 				t.Errorf("the file holds %q", text)
 			}
@@ -93,10 +96,6 @@ func TestEditorChoiceAsk(t *testing.T) {
 // chosen and it is installed.
 func TestEditorNow(t *testing.T) {
 	t.Parallel()
-	defaultName := ""
-	if defaultEditor == "notepad" {
-		defaultName = "Notepad"
-	}
 	tests := []struct {
 		name    string
 		current Settings
@@ -121,10 +120,15 @@ func TestEditorNow(t *testing.T) {
 			testEditors[:1],
 			output.EditorNow{Missing: missingName()},
 		},
-		{"nothing chosen", Settings{}, testEditors, output.EditorNow{Default: defaultName}},
+		{
+			"nothing chosen",
+			withNotepadSystem(Settings{}),
+			testEditors,
+			output.EditorNow{Default: "Notepad"},
+		},
 		{
 			"nothing chosen, the default not installed",
-			Settings{},
+			withNotepadSystem(Settings{}),
 			testEditors[1:],
 			output.EditorNow{},
 		},
@@ -220,13 +224,16 @@ func TestRunEditorCases(t *testing.T) {
 	file, _ := SettingsFile()
 	run := func(ctx context.Context, found []EditorRule) (int, string, string) {
 		var out, errs strings.Builder
-		status := runEditor(ctx, strings.NewReader(""), &out, &errs, found)
+		status := runEditor(
+			ctx,
+			strings.NewReader(""),
+			&out,
+			&errs,
+			editorsHere{found, notepadSystem},
+		)
 		return status, out.String(), errs.String()
 	}
-	kept := output.EditorKept()
-	if defaultEditor == "notepad" {
-		kept = output.EditorSaved("Notepad", file)
-	}
+	kept := output.EditorSaved("Notepad", file) // the system's editor, now chosen
 	if status, out, _ := run(
 		t.Context(),
 		testEditors,
@@ -260,7 +267,7 @@ func TestRunEditorCases(t *testing.T) {
 		strings.NewReader("1\n"),
 		io.Discard,
 		io.Discard,
-		testEditors,
+		editorsHere{testEditors, notepadSystem},
 	); status != exitOK {
 		t.Errorf("picked: %d", status)
 	}

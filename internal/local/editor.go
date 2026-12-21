@@ -46,7 +46,7 @@ func (c editorChoice) ask(say func(string), read func() (string, bool)) error {
 	picked, ok := numbered(answer, len(c.found))
 	if !ok && now.Default != "" {
 		picked, ok = c.index(
-			defaultEditor,
+			c.current.systemName(),
 		), true // keeps the default, and saves it, so it is chosen from now on
 	}
 	if !ok || c.found[picked].Name == c.current.Editor {
@@ -76,7 +76,7 @@ func (c editorChoice) now() output.EditorNow {
 	case len(c.current.EditorCommand) > 0:
 		return output.EditorNow{Own: programName(c.current.EditorCommand[0])}
 	case c.current.Editor == "":
-		name, _ := display(defaultEditor)
+		name, _ := display(c.current.systemName())
 		return output.EditorNow{Default: name}
 	}
 	if name, ok := display(c.current.Editor); ok {
@@ -122,11 +122,19 @@ func saveProblem(err error, file string) string {
 // RunEditor is redit-local editor: it lists the editors found on this
 // computer, says which is used now, and saves the one the user picks.
 func RunEditor(ctx context.Context, in io.Reader, out, errs io.Writer) int {
-	return runEditor(ctx, in, out, errs, InstalledEditors())
+	return runEditor(ctx, in, out, errs, editorsHere{InstalledEditors(), systemEditor})
 }
 
-// runEditor is RunEditor with the editors found given.
-func runEditor(ctx context.Context, in io.Reader, out, errs io.Writer, found []EditorRule) int {
+// editorsHere are the editors installed on this computer, and the way to find
+// the system's text editor, which tests replace.
+type editorsHere struct {
+	found  []EditorRule
+	system func() (EditorRule, bool)
+}
+
+// runEditor is RunEditor with the editors here given.
+func runEditor(ctx context.Context, in io.Reader, out, errs io.Writer, here editorsHere) int {
+	found := here.found
 	say := func(line string) { _ = output.Say(out, line) } // the terminal is gone if this fails
 	problem := func(line string) int {
 		_ = output.Say(errs, line) // as above
@@ -135,7 +143,7 @@ func runEditor(ctx context.Context, in io.Reader, out, errs io.Writer, found []E
 	file, err := SettingsFile()
 	var settings Settings
 	if err == nil {
-		settings, err = loadForChoice(file)
+		settings, err = loadForChoice(file, here.system)
 	}
 	switch {
 	case err != nil:

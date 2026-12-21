@@ -178,6 +178,18 @@ func TestHelper(t *testing.T) {
 				"connections: too many open files. Start redit-local run again, and if it fails the same way, report it at https://github.com/orderofdan/redit/issues.",
 		},
 		{
+			"system editor",
+			HelperSystemEditor("Notepad", `C:\s.toml`, "", true),
+			"Default: redit-local opens files in Notepad, as no editor is chosen. " +
+				`Choose another with redit-local editor, or set editor_command in C:\s.toml.`,
+		},
+		{
+			"system editor with a note, no rules",
+			HelperSystemEditor("the default text editor", "/s.toml", "Mind TextEdit.", false),
+			"Default: redit-local opens files in the default text editor, as no editor is chosen. " +
+				"Set editor_command in /s.toml to use another. Mind TextEdit.",
+		},
+		{
 			"no command",
 			LocalUsage(nil),
 			"Problem: redit-local needs a command. Run redit-local setup HOST, which prepares a server for redit, " +

@@ -190,3 +190,23 @@ func TestRunSetup(t *testing.T) {
 		t.Errorf("errors %q", errs.String())
 	}
 }
+
+// redit-local run says which editor it uses when none is chosen, and nothing
+// about it when one is.
+func TestDefaultLine(t *testing.T) {
+	t.Parallel()
+	got := defaultLine(withNotepadSystem(Settings{}), "s.toml")
+	if want := output.HelperSystemEditor(
+		"Notepad",
+		"s.toml",
+		systemEditorNote,
+		len(rules()) > 0,
+	); got != want {
+		t.Errorf("nothing chosen: %q, want %q", got, want)
+	}
+	for _, chosen := range []Settings{{Editor: "notepad++"}, {EditorCommand: []string{"ed"}}} {
+		if got := defaultLine(chosen, "s.toml"); got != "" {
+			t.Errorf("%+v chosen: said %q", chosen, got)
+		}
+	}
+}

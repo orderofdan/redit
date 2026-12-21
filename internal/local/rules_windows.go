@@ -1,17 +1,105 @@
 package local
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"unsafe"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
-// defaultEditor is the rule used when the settings name no editor: classic
-// Notepad, the system's text editor on Windows. Asking the system for the
-// user's chosen editor comes in M3.
-const defaultEditor = "notepad"
+// systemEditor is the editor Windows opens text files in, used when the
+// settings name none: the program the shell names for .txt files, asked
+// through AssocQueryString, which follows the user's choice (RD-4.2), as
+// editorFor makes it.
+func systemEditor() (EditorRule, bool) {
+	exe, err := assocExecutable(".txt")
+	return editorFor(exe, err, rules(), listedPrograms, isFile), true
+}
+
+// editorFor makes the shell's answer an editor. A program a built-in rule
+// starts is that rule, so it keeps its options and its wait. The Notepad from
+// the Microsoft Store, an app under WindowsApps or notepad.exe, is the notepad
+// rule, which knows it does not wait; another app from the Store is used as
+// it is. No answer, or only the "Pick an app"
+// dialog, OpenWith.exe, is classic Notepad. Any other program is used as it is.
+func editorFor(
+	exe string,
+	err error,
+	all []EditorRule,
+	listed func(string) []string,
+	isFile func(string) bool,
+) EditorRule {
+	notepad := func() EditorRule {
+		for i := range all {
+			if all[i].Name == "notepad" {
+				all[i].Program, _ = all[i].find(listed, isFile)
+				return all[i]
+			}
+		}
+		return EditorRule{Display: "Notepad", Program: "notepad.exe"}
+	}
+	base := strings.ToLower(filepath.Base(exe))
+	switch {
+	case err != nil || base == "openwith.exe":
+		return notepad()
+	case base == "notepad.exe" || strings.Contains(strings.ToLower(exe), `\windowsapps\microsoft.windowsnotepad_`):
+		return notepad()
+	}
+	for i := range all {
+		program, found := all[i].find(listed, isFile)
+		if found && strings.EqualFold(filepath.Clean(program), filepath.Clean(exe)) {
+			all[i].Program = program
+			return all[i]
+		}
+	}
+	return EditorRule{Display: programName(exe), Program: exe}
+}
+
+// systemEditorNote is said with the system's editor; Windows needs none.
+const systemEditorNote = ""
+
+// assocExecutable asks the shell which program opens files with the
+// extension (AssocQueryStringW, ASSOCSTR_EXECUTABLE, the open verb).
+func assocExecutable(ext string) (string, error) {
+	const (
+		assocStrExecutable      = 2
+		assocfNoTruncate        = 0x20  // fail rather than cut a long path
+		assocfInitIgnoreUnknown = 0x400 // fail rather than name the Pick an app dialog
+	)
+	extPtr, err := windows.UTF16PtrFromString(ext)
+	if err != nil {
+		return "", err //nolint:wrapcheck // only says the shell named none.
+	}
+	verb, err := windows.UTF16PtrFromString("open")
+	if err != nil {
+		return "", err //nolint:wrapcheck // as above.
+	}
+	const bufSize = windows.MAX_LONG_PATH
+	buf := make([]uint16, bufSize)
+	size := uint32(bufSize)
+	//nolint:gosec // G103: the way to pass pointers to a Windows call, which keeps none.
+	hr, _, _ := assocQueryString.Call(
+		assocfNoTruncate|assocfInitIgnoreUnknown,
+		assocStrExecutable,
+		uintptr(unsafe.Pointer(extPtr)),
+		uintptr(
+			unsafe.Pointer(verb),
+		),
+		uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(unsafe.Pointer(&size)),
+	)
+	if hr != 0 || size == 0 {
+		return "", fmt.Errorf("AssocQueryString for %s: %#x", ext, hr)
+	}
+	return windows.UTF16ToString(buf[:size]), nil
+}
+
+// assocQueryString is shlwapi's AssocQueryStringW.
+var assocQueryString = windows.NewLazySystemDLL("shlwapi.dll").NewProc("AssocQueryStringW")
 
 // rules are the built-in editors on Windows, with the paths their installers
 // use (docs/research/local-editors.md). Where Store Notepad is installed, the

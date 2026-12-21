@@ -277,3 +277,15 @@ func runDecoy(socket string) {
 		_ = c.Close()
 	}
 }
+
+// notepadSystem plays a system whose text editor is Notepad.
+func notepadSystem() (EditorRule, bool) { return testEditors[0], true }
+
+// withNotepadSystem is settings that name no editor, read on such a system.
+func withNotepadSystem(s Settings) Settings {
+	if s.Editor == "" && s.EditorCommand == nil {
+		r, _ := notepadSystem()
+		s.system = &r
+	}
+	return s
+}

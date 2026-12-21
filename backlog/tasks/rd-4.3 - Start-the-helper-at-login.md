@@ -4,6 +4,7 @@ title: Start the helper at login
 status: To Do
 assignee: []
 created_date: '2026-12-21T01:43:12Z'
+updated_date: '2026-12-21T03:26:04Z'
 labels:
   - local
 dependencies: []
@@ -32,3 +33,9 @@ redit-local run starts when the owner logs in, on Windows, macOS and Linux, set 
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-20, owner: all three ways are to be supported as a setting: a minimized window, hidden with a log, and hidden with notifications; problems should always come through each system's native notifications. Broken into RD-4.3.1 to RD-4.3.3 after research (docs/research/login-and-notifications.md).
+<!-- SECTION:NOTES:END -->
