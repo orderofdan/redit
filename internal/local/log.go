@@ -1,0 +1,174 @@
+package local
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/orderofdan/redit/internal/core"
+	"github.com/orderofdan/redit/internal/output"
+)
+
+// logLimit is the size past which the log starts again, its old lines kept in
+// redit-local.log.1, so the two never hold much more than twice this.
+const logLimit = 1 << 20
+
+// logLines is how many of the latest lines redit-local log says.
+const logLines = 20
+
+// LogFile is the helper's log, beside its sessions folder.
+func LogFile() (string, error) {
+	sessions, err := SessionsRoot()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(sessions), "redit-local.log"), nil
+}
+
+// helperLog adds the helper's lines to its log, each with the time it was
+// said. It opens the file for each line and closes it again: lines are few,
+// redit-local log can read it at any time, and on Windows, where an open file
+// cannot be renamed, the log can be moved aside.
+type helperLog struct {
+	mu      sync.Mutex
+	file    string
+	limit   int64
+	now     func() time.Time
+	problem func(line string) // says a failure on the console, once
+	failed  bool
+}
+
+// Write adds each line of p, as output.Say gives them. A failure is said
+// once, through problem, and not given back: the console's lines go on, and a
+// hidden helper's notifications say its problems.
+func (l *helperLog) Write(p []byte) (int, error) {
+	var text strings.Builder
+	for _, line := range core.TextLines(string(p)) {
+		text.WriteString(output.LogLine(line, l.now()) + "\n")
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.add(text.String()); err != nil && !l.failed {
+		l.failed = true
+		l.problem(output.LogNotWritten(l.file, err))
+	}
+	return len(p), nil
+}
+
+// add writes text to the log, first moving a log past its limit aside to .1.
+// When the move is refused, as Windows refuses while another program holds
+// the log open, the lines go on in it and the next line tries again; past
+// twice the limit, the log starts again in place, saying why, so it never
+// grows without end.
+func (l *helperLog) add(text string) error {
+	info, err := os.Stat(l.file)
+	if err == nil && info.Size() >= l.limit {
+		moveErr := os.Rename(l.file, l.file+".1")
+		if moveErr != nil && info.Size() >= 2*l.limit {
+			if err := os.Truncate(l.file, 0); err != nil {
+				return fmt.Errorf("start %s again: %w", l.file, err)
+			}
+			text = output.LogLine(
+				output.LogStartedAgain(l.file+".1", moveErr),
+				l.now(),
+			) + "\n" + text
+		}
+	}
+	return appendLog(l.file, []byte(text))
+}
+
+// appendLog adds text to the end of the log, making it, only its owner able
+// to use it, when there is none.
+func appendLog(file string, text []byte) error {
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return fmt.Errorf("make the folder of %s: %w", file, err)
+	}
+	f, err := openLog(file)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(text)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return fmt.Errorf("write %s: %w", file, err)
+	}
+	return nil
+}
+
+// tee writes to the console and to the log, which says its own failures, so
+// a line reaches the console whatever happens to the log.
+type tee struct {
+	console, log io.Writer
+}
+
+func (t tee) Write(p []byte) (int, error) {
+	_, _ = t.log.Write(p) // helperLog says its failure itself, once
+	n, err := t.console.Write(p)
+	if err != nil {
+		return n, fmt.Errorf("write to the terminal: %w", err)
+	}
+	return n, nil
+}
+
+// logged gives out and errs that also write to the helper's log, and says on
+// errs, once, when the log cannot be written, so the helper goes on without
+// it.
+func logged(out, errs io.Writer) (loggedOut, loggedErrs io.Writer) {
+	file, err := LogFile()
+	if err == nil {
+		err = appendLog(file, nil)
+	}
+	if err != nil {
+		_ = output.Say(errs, output.LogNotWritten(file, err)) // the console is all there is
+		return out, errs
+	}
+	log := &helperLog{file: file, limit: logLimit, now: time.Now, problem: func(line string) {
+		_ = output.Say(errs, line) // as above
+	}}
+	return tee{out, log}, tee{errs, log}
+}
+
+// RunLog is redit-local log: it says the latest lines of the helper's log.
+func RunLog(_ context.Context, out, errs io.Writer) int {
+	file, err := LogFile()
+	var older, newer []byte
+	if err == nil {
+		older, newer, err = readLog(file)
+	}
+	if err != nil {
+		_ = output.Say(errs, output.LogUnreadable(file, err)) // nowhere else to report it
+		return exitFailed
+	}
+	lines := core.LastLines(string(older), string(newer), logLines)
+	if len(lines) == 0 {
+		_ = output.Say(out, output.LogEmpty(file))
+	}
+	for _, line := range lines {
+		_ = output.Say(out, line) // the terminal is gone if this fails
+	}
+	return exitOK
+}
+
+// readLog reads the log's older and current parts; a part that is not there
+// is empty.
+func readLog(file string) (older, newer []byte, err error) {
+	for _, part := range []struct {
+		name string
+		text *[]byte
+	}{{file + ".1", &older}, {file, &newer}} {
+		*part.text, err = os.ReadFile(part.name)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, nil, fmt.Errorf("read %s: %w", part.name, err)
+		}
+	}
+	return older, newer, nil
+}

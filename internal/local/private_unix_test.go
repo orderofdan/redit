@@ -84,3 +84,16 @@ func TestCreateKeyIsPrivateOnUnix(t *testing.T) {
 		t.Error("an existing key was replaced")
 	}
 }
+
+// The log is made readable by its owner alone, whatever the umask.
+func TestLogIsPrivateOnUnix(t *testing.T) {
+	old := syscall.Umask(0)
+	t.Cleanup(func() { syscall.Umask(old) })
+	file := filepath.Join(t.TempDir(), "redit", "redit-local.log")
+	if err := appendLog(file, []byte("Ready.\n")); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the log: %v, %v", info, err)
+	}
+}

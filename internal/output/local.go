@@ -1,8 +1,11 @@
 package output
 
 import (
+	"errors"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The lines redit-local prints.
@@ -132,9 +135,12 @@ func EditorNotOnPath(program, settingsFile string) string {
 // Windows words its reasons as full sentences, some with a %1 where the
 // program goes, so the full stop is dropped and the %1 filled in.
 func EditorNotStarted(editor, program, settingsFile string, err error) string {
-	cause := strings.ReplaceAll(strings.TrimSuffix(reason(err), "."), "%1", program)
 	return problem(
-		"redit-local could not start "+editor+" from "+program+": "+cause,
+		"redit-local could not start "+editor+" from "+program+": "+strings.ReplaceAll(
+			cause(err),
+			"%1",
+			program,
+		),
 		"Check that program, "+otherEditor(settingsFile),
 	)
 }
@@ -163,4 +169,63 @@ func quoteName(value string) string {
 
 func itoa(n int) string {
 	return strconv.Itoa(n)
+}
+
+// LogLine is a line of the helper's log: the line as it was said, then when.
+func LogLine(line string, at time.Time) string {
+	return line + " At " + at.Format("15:04 on 2 January 2006") + "."
+}
+
+// LogEmpty says the helper's log has no lines yet.
+func LogEmpty(file string) string {
+	return "Empty: redit-local run has written nothing to its log, " + file + ", yet."
+}
+
+// LogNotWritten says the helper cannot write its log and goes on without it;
+// with no file, it could not even find where the log belongs.
+func LogNotWritten(file string, err error) string {
+	if file == "" {
+		return problem(
+			"redit-local run cannot find where to keep its log: "+cause(err),
+			"It goes on without the log; check that your user's folders are set, then start redit-local run again.",
+		)
+	}
+	return problem("redit-local run cannot write its log "+file+": "+cause(err),
+		"It goes on without the log; check that you can write to "+filepath.Dir(file)+".")
+}
+
+// LogStartedAgain says the log grew too big to keep and could not be moved
+// aside to old, so it started again; it is the first line of the new log.
+func LogStartedAgain(old string, err error) string {
+	return problem("redit-local run could not move its old log lines to "+old+": "+cause(err),
+		"So the log started again here; check that you can replace "+old+".")
+}
+
+// LogUnreadable says redit-local log cannot read the helper's log; with no
+// file, it could not find where the log belongs.
+func LogUnreadable(file string, err error) string {
+	if file == "" {
+		return problem("redit-local cannot find where its log is: "+cause(err),
+			"Check that your user's folders are set, then run redit-local log again.")
+	}
+	return problem("redit-local cannot read its log "+file+": "+cause(err),
+		"Check that you can read it, then run redit-local log again.")
+}
+
+// cause is the innermost reason of an error, without the file names its
+// wrappers add, for a line that names the file itself, and without a full
+// stop, which the line adds: Windows words its reasons as sentences.
+func cause(err error) string {
+	for {
+		inner := errors.Unwrap(err)
+		if inner == nil {
+			return strings.TrimSuffix(err.Error(), ".")
+		}
+		err = inner
+	}
+}
+
+// LogUsage says redit-local log takes nothing after it.
+func LogUsage() string {
+	return problem("redit-local log takes nothing after it", "Run redit-local log alone.")
 }

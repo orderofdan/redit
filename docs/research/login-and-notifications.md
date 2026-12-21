@@ -160,3 +160,7 @@ Go 1.27.5 opens files on Windows with `FILE_SHARE_READ | FILE_SHARE_WRITE` only 
 - Everything on macOS: the LaunchAgent, `open -g -j` with a `.command` file, the AppleScript miniaturize alternative and its Automation prompt, `osascript` notifications from a LaunchAgent, and VoiceOver's reading of them.
 - Everything on Linux: the systemd user service under GNOME and KDE, whether `DISPLAY` and `WAYLAND_DISPLAY` reach it, an autostart file with `Terminal=true`, Notify through godbus, and what Orca and LINDA say.
 - Log rotation while another program has the log open.
+
+## Update 2026-12-21, the log as built
+
+RD-4.3.2 built the log, with these results on this PC (Windows 11 26200, Go 1.27.5). While another handle from `os.Open` holds the log, `os.Rename` to `redit-local.log.1` is refused, as the section on logs expected; the line is appended to the log all the same, and the move succeeds at the first line after that handle is closed (TestLogHeldOpen). Making a private file with `CreateFile` and `CREATE_NEW` holds it with share mode 0, so a second process opening the log at that moment gets a sharing violation; the log is therefore opened with `OPEN_ALWAYS`, the private access list, append-only access and `FILE_SHARE_READ | FILE_SHARE_WRITE`, which eight goroutines opening it at once all got (TestAppendLogTogether). The log lives beside the sessions folder on every system, including macOS, rather than in `~/Library/Logs`, so there is one place to look. Not tested: a held log on macOS and Linux, where a rename does not depend on other open handles.

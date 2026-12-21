@@ -2,8 +2,12 @@ package output
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 )
 
 // windowsError is an error worded as Windows words its own: a sentence with
@@ -151,4 +155,76 @@ func TestLocal(t *testing.T) {
 		},
 	}
 	checkLines(t, tests)
+}
+
+// The log's lines, pinned, with errors wrapped as redit-local's are, so the
+// file is said once.
+func TestLogLines(t *testing.T) {
+	t.Parallel()
+	const file = "/s/redit-local.log"
+	denied := fmt.Errorf(
+		"make %s: %w",
+		file,
+		&fs.PathError{Op: "open", Path: file, Err: fs.ErrPermission},
+	)
+	checkLines(t, []lineTest{
+		{
+			"log line", LogLine("Saved a.conf.", time.Date(2026, 12, 21, 14, 5, 0, 0, time.UTC)),
+			"Saved a.conf. At 14:05 on 21 December 2026.",
+		},
+		{
+			"empty",
+			LogEmpty(file),
+			"Empty: redit-local run has written nothing to its log, /s/redit-local.log, yet.",
+		},
+		{
+			"not written",
+			LogNotWritten(file, denied),
+			"Problem: redit-local run cannot write its log /s/redit-local.log: permission denied. " +
+				"It goes on without the log; check that you can write to " + filepath.Dir(
+				file,
+			) + ".",
+		},
+		{
+			"no place",
+			LogNotWritten("", errors.New("$HOME is not defined")),
+			"Problem: redit-local run cannot find where to keep its log: $HOME is not defined. " +
+				"It goes on without the log; check that your user's folders are set, then start redit-local run again.",
+		},
+		{
+			"started again",
+			LogStartedAgain(file+".1", denied),
+			"Problem: redit-local run could not move its old log lines to /s/redit-local.log.1: permission denied. " +
+				"So the log started again here; check that you can replace /s/redit-local.log.1.",
+		},
+		{
+			"unreadable", LogUnreadable(file, denied),
+			"Problem: redit-local cannot read its log /s/redit-local.log: permission denied. " +
+				"Check that you can read it, then run redit-local log again.",
+		},
+		{
+			"no place to read", LogUnreadable("", errors.New("$HOME is not defined")),
+			"Problem: redit-local cannot find where its log is: $HOME is not defined. " +
+				"Check that your user's folders are set, then run redit-local log again.",
+		},
+		{
+			"a reason worded by Windows",
+			LogStartedAgain(`C:\l.1`, &os.LinkError{
+				Op:  "rename",
+				Old: `C:\l`,
+				New: `C:\l.1`,
+				Err: windowsError(
+					"The process cannot access the file because it is being used by another process.",
+				),
+			}),
+			`Problem: redit-local run could not move its old log lines to C:\l.1: The process cannot access the file ` +
+				`because it is being used by another process. So the log started again here; check that you can ` +
+				`replace C:\l.1.`,
+		},
+		{
+			"usage",
+			LogUsage(),
+			"Problem: redit-local log takes nothing after it. Run redit-local log alone.",
+		},
+	})
 }

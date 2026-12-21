@@ -23,8 +23,9 @@ const (
 )
 
 // Main runs redit-local with its arguments and returns its exit status: run,
-// the helper, setup HOST, editor, which chooses the editor, or doctor, which
-// checks this computer, and doctor HOST, which checks a server too.
+// the helper, setup HOST, editor, which chooses the editor, doctor, which
+// checks this computer, doctor HOST, which checks a server too, or log, which
+// says the latest lines of run.
 func Main(args []string, in io.Reader, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -36,6 +37,11 @@ func Main(args []string, in io.Reader, out, errs io.Writer) int {
 	switch {
 	case len(args) == 1 && args[0] == "run":
 		return Run(ctx, out, errs)
+	case len(args) == 1 && args[0] == "log":
+		return RunLog(ctx, out, errs)
+	case len(args) > 0 && args[0] == "log":
+		_ = output.Say(errs, output.LogUsage()) // nowhere else to report it
+		return exitFailed
 	case len(args) == 1 && args[0] == "editor":
 		return RunEditor(ctx, in, out, errs)
 	case len(args) == 2 && args[0] == "setup":
@@ -165,8 +171,10 @@ func computerName() string {
 }
 
 // Run is redit-local run: it reads the settings and the key, removes old
-// session folders, and serves redit until ctx ends.
+// session folders, and serves redit until ctx ends. Every line it says also
+// goes to its log.
 func Run(ctx context.Context, out, errs io.Writer) int {
+	out, errs = logged(out, errs)
 	h, err := newHelper(out, errs)
 	if err != nil {
 		_ = output.Say(errs, startProblem(err, h.SettingsFile))

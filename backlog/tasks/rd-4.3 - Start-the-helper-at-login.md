@@ -1,10 +1,11 @@
 ---
 id: RD-4.3
 title: Start the helper at login
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-21T01:43:12Z'
-updated_date: '2026-12-21T03:26:04Z'
+updated_date: '2026-12-21T05:04:25Z'
 labels:
   - local
 dependencies: []

@@ -88,7 +88,7 @@ func TestReadKey(t *testing.T) {
 
 // redit-local run starts with its settings and key, removes old session
 // folders, says it is ready, and stops when asked; without an editor or a key
-// it says so and fails.
+// it says so and fails. What it says goes to its log too.
 func TestRun(t *testing.T) {
 	placesIn(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -118,12 +118,21 @@ func TestRun(t *testing.T) {
 	if got := <-status; got != exitOK {
 		t.Errorf("status %d after a stop, want %d", got, exitOK)
 	}
+	logFile, _ := LogFile()
+	if text, _ := readTestFile(
+		logFile,
+	); !strings.Contains(
+		string(text),
+		output.HelperReady(port)+" At ",
+	) {
+		t.Errorf("the log holds %q", text)
+	}
 }
 
 func TestMainUsage(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{
-		nil, {"setup"}, {"run", "extra"}, {"setup", "a", "b"}, {"doctor", "a", "b"}, {"check"}, {"editor", "x"},
+		nil, {"setup"}, {"run", "extra"}, {"setup", "a", "b"}, {"doctor", "a", "b"}, {"check"}, {"editor", "x"}, {"log", "x"},
 	} {
 		errs := make(lines, 1)
 		if got := Main(args, strings.NewReader(""), io.Discard, errs); got != exitFailed {
@@ -135,6 +144,8 @@ func TestMainUsage(t *testing.T) {
 			want = output.SetupUsage()
 		case len(args) > 0 && args[0] == "doctor":
 			want = output.DoctorUsage()
+		case len(args) > 0 && args[0] == "log":
+			want = output.LogUsage()
 		}
 		if line := errs.next(t); line != want {
 			t.Errorf("Main(%q) said %q", args, line)

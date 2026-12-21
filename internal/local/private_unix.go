@@ -31,3 +31,15 @@ func writePrivateFile(file string, content []byte) error {
 	}
 	return writeAndClose(f, content)
 }
+
+// openLog opens a log to add to its end, making it only its owner can use
+// when there is none, in one step, so two processes that open it at the same
+// moment both get it.
+func openLog(file string) (*os.File, error) {
+	//nolint:gosec // G304: redit-local's own log.
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", file, err)
+	}
+	return f, nil
+}

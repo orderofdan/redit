@@ -29,23 +29,50 @@ func makePrivateDir(dir string) error {
 // access list in place, and writes content to it. It fails when the file
 // exists.
 func writePrivateFile(file string, content []byte) error {
+	f, err := createPrivate(file, windows.GENERIC_WRITE, 0, windows.CREATE_NEW)
+	if err != nil {
+		return fmt.Errorf("make %s: %w", file, err)
+	}
+	return writeAndClose(f, content)
+}
+
+// openLog opens a log to add to its end, making it, with the access list of
+// writePrivateFile, when there is none, in one step, so two processes that
+// open it at the same moment both get it. It shares reading and writing, so
+// redit-local log can read it meanwhile.
+func openLog(file string) (*os.File, error) {
+	f, err := createPrivate(
+		file,
+		windows.FILE_GENERIC_WRITE&^windows.FILE_WRITE_DATA, // only to the end, as Go's O_APPEND
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE,
+		windows.OPEN_ALWAYS,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", file, err)
+	}
+	return f, nil
+}
+
+// createPrivate opens a file with the access, sharing and creation given; a
+// file it makes gets an access list that gives its owner alone full control.
+func createPrivate(file string, access, share, creation uint32) (*os.File, error) {
 	attributes, path, err := privateAttributes(file, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	handle, err := windows.CreateFile(
 		path,
-		windows.GENERIC_WRITE,
-		0,
+		access,
+		share,
 		attributes,
-		windows.CREATE_NEW,
+		creation,
 		windows.FILE_ATTRIBUTE_NORMAL,
 		0,
 	)
 	if err != nil {
-		return fmt.Errorf("make %s: %w", file, err)
+		return nil, err //nolint:wrapcheck // the callers say which file and what for.
 	}
-	return writeAndClose(os.NewFile(uintptr(handle), file), content)
+	return os.NewFile(uintptr(handle), file), nil
 }
 
 // privateAttributes are the security attributes that give the current user
