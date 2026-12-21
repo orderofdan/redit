@@ -122,3 +122,23 @@ func TestCreateKeyIsPrivateOnWindows(t *testing.T) {
 		t.Error("an existing key was replaced")
 	}
 }
+
+// The log is made with the same access list as the key: its owner alone.
+func TestLogIsPrivateOnWindows(t *testing.T) {
+	t.Parallel()
+	sid, err := currentUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "redit", "redit-local.log")
+	if err = appendLog(file, []byte("Ready.\n")); err != nil {
+		t.Fatal(err)
+	}
+	if owner, allowed, _ := security(
+		t,
+		file,
+	); owner != sid ||
+		!slices.Equal(allowed, []string{sid}) {
+		t.Errorf("the log is owned by %s and allows %v; want %s alone", owner, allowed, sid)
+	}
+}
