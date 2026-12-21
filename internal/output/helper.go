@@ -15,6 +15,22 @@ const (
 	setupEachTime = "run redit-local setup again for each server."
 )
 
+// HelperSystemEditor says which editor redit-local opens files in when none
+// is chosen, the system's own for text, and how to choose another: with
+// redit-local editor where it knows editors, else with editor_command; with
+// any note about that editor.
+func HelperSystemEditor(editor, settingsFile, note string, canChoose bool) string {
+	next := " Set editor_command in " + settingsFile + " to use another."
+	if canChoose {
+		next = " Choose another with redit-local editor, or set editor_command in " + settingsFile + "."
+	}
+	line := "Default: redit-local opens files in " + editor + ", as no editor is chosen." + next
+	if note != "" {
+		line += " " + note
+	}
+	return line
+}
+
 // HelperReady says the helper is listening, and how to stop it.
 func HelperReady(port int) string {
 	return "Ready: redit-local is waiting for redit on port " + itoa(port) +

@@ -13,8 +13,8 @@ import (
 
 // ChosenEditor is the editor the settings choose: the user's own command, or a
 // built-in rule. A command is named after its program, so messages say
-// "editor" for C:\Tools\editor.exe. With neither, it is the default rule,
-// which LoadSettings only allows where there is one.
+// "editor" for C:\Tools\editor.exe. With neither, it is the system's text
+// editor, which LoadSettings found, or reported missing.
 func (s Settings) ChosenEditor() EditorRule {
 	if len(s.EditorCommand) > 0 {
 		return EditorRule{
@@ -25,7 +25,10 @@ func (s Settings) ChosenEditor() EditorRule {
 		}
 	}
 	if s.Editor == "" {
-		return *Rule(defaultEditor)
+		if s.system == nil { // LoadSettings finds one, or says there is none
+			return EditorRule{}
+		}
+		return *s.system
 	}
 	return *Rule(s.Editor)
 }

@@ -99,7 +99,8 @@ func SettingsEmptyCommand(file string) string {
 		"Put the program first in the list, then its arguments.")
 }
 
-// SettingsNoEditor says no editor is set where redit-local has no default.
+// SettingsNoEditor says no editor is set and the system has no text editor
+// redit-local can start.
 func SettingsNoEditor(file string) string {
 	return problem("redit-local does not know which editor to start", setCommand(file))
 }

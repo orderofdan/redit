@@ -1,6 +1,8 @@
 package local
 
 import (
+	"cmp"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,9 +43,6 @@ func TestRulesOnWindows(t *testing.T) {
 	}
 	if Rule("vi") != nil {
 		t.Error("a rule that does not exist was found")
-	}
-	if defaultEditor != "notepad" {
-		t.Errorf("the default editor is %q", defaultEditor)
 	}
 	t.Setenv("SystemRoot", `D:\Win`)
 	if got := Rule("notepad").Program; got != `D:\Win\System32\notepad.exe` {
@@ -128,5 +127,74 @@ func TestStoreNotepad(t *testing.T) {
 	t.Parallel()
 	if storeNotepad(registry.CURRENT_USER, `Software\redit-no-such-key\notepad.exe`) {
 		t.Error("a missing entry was taken as the Store Notepad's")
+	}
+}
+
+// The shell's answer for .txt becomes the editor: a built-in rule's program
+// is that rule, with its options and wait; the Store Notepad, no answer and
+// the Pick an app dialog are the notepad rule; another program is used as it
+// is. On this PC the shell names a program.
+func TestEditorFor(t *testing.T) {
+	t.Parallel()
+	nppExe := `C:\Program Files\Notepad++\notepad++.exe`
+	all := func() []EditorRule {
+		return []EditorRule{
+			{
+				Name:    "notepad",
+				Display: "Notepad",
+				oneFile: true,
+				places:  []string{`C:\Windows\System32\notepad.exe`},
+			},
+			{
+				Name:    "notepad++",
+				Display: "Notepad++",
+				Args:    []string{"-multiInst"},
+				waits:   true,
+				places:  []string{nppExe},
+			},
+		}
+	}
+	none := func(string) []string { return nil }
+	installed := func(path string) bool { return strings.EqualFold(path, nppExe) }
+	tests := []struct {
+		name, exe string
+		err       error
+		want      string // the rule's name, or the program for a program of its own
+	}{
+		{"Notepad++", `C:\PROGRAM FILES\Notepad++\NOTEPAD++.EXE`, nil, "notepad++"},
+		{"classic Notepad", `C:\WINDOWS\system32\NOTEPAD.EXE`, nil, "notepad"},
+		{
+			"the Store Notepad",
+			`C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11\Notepad\Notepad.exe`,
+			nil,
+			"notepad",
+		},
+		{"the Pick an app dialog", `C:\WINDOWS\system32\OpenWith.exe`, nil, "notepad"},
+		{"no answer", "", errors.New("no association"), "notepad"},
+		{"another program", `C:\Tools\Other.exe`, nil, `C:\Tools\Other.exe`},
+		{
+			"another Store app",
+			`C:\Program Files\WindowsApps\Notepads_1\Notepads.exe`,
+			nil,
+			`C:\Program Files\WindowsApps\Notepads_1\Notepads.exe`,
+		},
+	}
+	for _, tt := range tests {
+		got := editorFor(tt.exe, tt.err, all(), none, installed)
+		if name := cmp.Or(got.Name, got.Program); name != tt.want {
+			t.Errorf("%s: got %+v, want %s", tt.name, got, tt.want)
+		}
+	}
+	if npp := editorFor(nppExe, nil, all(), none, installed); !npp.waits || len(npp.Args) != 1 {
+		t.Errorf("Notepad++ lost its rule's options or wait: %+v", npp)
+	}
+	if exe, err := assocExecutable(
+		".txt",
+	); err != nil ||
+		!strings.HasSuffix(strings.ToLower(exe), ".exe") {
+		t.Errorf("the program for .txt on this PC: %q, %v", exe, err)
+	}
+	if _, err := assocExecutable(".redit-no-such-extension"); err == nil {
+		t.Error("an extension nothing opens was given a program, not refused")
 	}
 }
