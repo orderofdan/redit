@@ -41,8 +41,7 @@ func doctorFor(t *testing.T, port int, key []byte, resolved string) *aDoctor {
 	config, _, _ := core.SetHostBlock(
 		"",
 		"web1",
-		[]string{"RemoteForward /run/user/1000/redit-pc.sock 127.0.0.1:1"},
-	)
+		[]string{"RemoteForward /run/user/1000/redit-pc.sock 127.0.0.1:1"}, false)
 	writeFiles(t, map[string]string{
 		d.SettingsFile: "port = " + strconv.Itoa(port) + "\neditor_command = ['" + command + "']\n",
 		d.ConfigFile:   config,
@@ -247,7 +246,7 @@ func TestDoctorWithServer(t *testing.T) {
 			s := newSetup(t, "", &scripted{})
 			key := s.keyText(t)
 			s.server.answers = []string{probeAnswer(core.Sum(key), tt.reditSum, core.DirPrivate)}
-			config, _, _ := core.SetHostBlock("", "web1", []string{forward})
+			config, _, _ := core.SetHostBlock("", "web1", []string{forward}, false)
 			s.config(t, config)
 			status := d.RunWithServer(
 				t.Context(),

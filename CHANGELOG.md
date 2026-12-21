@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- With OpenSSH 9.4 or later on your computer, `redit-local setup` writes its lines for a server as a `Match` line that connections of the coming `redit-local ssh` skip; plain `ssh` works as before, and running setup again updates older lines.
 - `redit-local login on` starts redit-local run each time you log in, on Windows 11 24H2 or later, macOS and Linux, without a window, or with the setting `login = "window"` in a minimized window on Windows, a Terminal window in the background on macOS, or a terminal window on Linux, such as GNOME Terminal, Ptyxis, GNOME Console or Konsole, and `redit-local login off` undoes it.
 - `redit-local stop` stops the redit-local run on this computer, which is how to stop one without a window, and only this computer can stop it, never one of your servers.
 - The setting `stop` chooses what `redit-local stop` does while files are open: `"refuse"`, the default, names them and stops nothing, `"wait"` stops once they are applied or cancelled, and `"now"` stops at once and keeps your edited copies.

@@ -189,15 +189,11 @@ func TestSetHostBlock(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, changed, err := SetHostBlock(tt.config, "web1", lines)
+			got, changed, err := SetHostBlock(tt.config, "web1", lines, false)
 			if err != nil || got != tt.want || changed != tt.changed {
 				t.Errorf("got %q, %v, %v\nwant %q, %v", got, changed, err, tt.want, tt.changed)
 			}
-			if again, changedAgain, _ := SetHostBlock(
-				got,
-				"web1",
-				lines,
-			); again != got ||
+			if again, changedAgain, _ := SetHostBlock(got, "web1", lines, false); again != got ||
 				changedAgain {
 				t.Error("a second run changed the config")
 			}
@@ -236,7 +232,11 @@ func TestSetHostBlockRefuses(t *testing.T) {
 				tt.config,
 				tt.host,
 				lines,
-			); !errors.Is(err, tt.want) ||
+				false,
+			); !errors.Is(
+				err,
+				tt.want,
+			) ||
 				got != tt.config {
 				t.Errorf("error %v, want %v; config %q", err, tt.want, got)
 			}
@@ -256,18 +256,14 @@ func FuzzSetHostBlock(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, config string) {
-		got, _, err := SetHostBlock(config, "web1", lines)
+		got, _, err := SetHostBlock(config, "web1", lines, false)
 		if err != nil {
 			if got != config {
 				t.Errorf("a refusal changed the config: %v", err)
 			}
 			return
 		}
-		if again, changed, err := SetHostBlock(
-			got,
-			"web1",
-			lines,
-		); err != nil || changed ||
+		if again, changed, err := SetHostBlock(got, "web1", lines, false); err != nil || changed ||
 			again != got {
 			t.Errorf("a second run on %q changed it: %v", got, err)
 		}
@@ -277,9 +273,86 @@ func FuzzSetHostBlock(f *testing.F) {
 	})
 }
 
+// With tags, the block starts with a Match line that skips connections of
+// redit-local ssh, and a second run in the other form replaces the block.
+func TestSetHostBlockTagged(t *testing.T) {
+	t.Parallel()
+	lines := []string{"RemoteForward /run/user/1000/redit-pc.sock 127.0.0.1:23348"}
+	head := "# redit-local setup: begin web1\n# Lines between these markers are replaced when redit-local setup runs again.\n"
+	tail := "    " + lines[0] + "\n# redit-local setup: end web1\n"
+	tagged := head + "Match originalhost web1 !tagged redit-local-ssh\n" + tail
+	plain := head + "Host web1\n" + tail
+	if got, changed, err := SetHostBlock(
+		"",
+		"web1",
+		lines,
+		true,
+	); err != nil || !changed ||
+		got != tagged {
+		t.Errorf("tagged: %q, %v, %v", got, changed, err)
+	}
+	if got, changed, err := SetHostBlock(
+		plain,
+		"web1",
+		lines,
+		true,
+	); err != nil || !changed ||
+		got != tagged {
+		t.Errorf("Host form to Match form: %q, %v, %v", got, changed, err)
+	}
+	if got, changed, err := SetHostBlock(
+		tagged,
+		"web1",
+		lines,
+		false,
+	); err != nil || !changed ||
+		got != plain {
+		t.Errorf("Match form to Host form: %q, %v, %v", got, changed, err)
+	}
+}
+
+func TestTagsWork(t *testing.T) {
+	t.Parallel()
+	for version, want := range map[string]bool{
+		"OpenSSH_10.3p1, OpenSSL 3.5.7 9 Jun 2026":  true,
+		"OpenSSH_for_Windows_9.5p2, LibreSSL 3.8.2": true,
+		"OpenSSH_9.4p1 Ubuntu-1":                    true,
+		"OpenSSH_9.3p2, OpenSSL 3.0.13":             false,
+		"OpenSSH_8.9p1 Ubuntu-3ubuntu0.10":          false,
+		"OpenSSH_for_Windows_8.1p1, LibreSSL 3.0.2": false,
+		"OpenSSH_9.8p1, LibreSSL 3.3.6":             true,
+		"OpenSSH_10.0":                              true,
+		"OpenSSH_9.3":                               false,
+		"OpenSSH_9.2p1 Debian-2+deb12u3":            false,
+		"Sun_SSH_1.1":                               false,
+		"":                                          false,
+	} {
+		if got := TagsWork(version); got != want {
+			t.Errorf("TagsWork(%q) = %v, want %v", version, got, want)
+		}
+	}
+}
+
+func TestHasTaggedBlock(t *testing.T) {
+	t.Parallel()
+	lines := []string{"RemoteForward /x 127.0.0.1:1"}
+	tagged, _, _ := SetHostBlock("Host a\n", "web1", lines, true)
+	plain, _, _ := SetHostBlock("Match originalhost web1 !tagged x\n", "web1", lines, false)
+	if !HasTaggedBlock(tagged, "web1") || HasTaggedBlock(tagged, "web10") ||
+		HasTaggedBlock(plain, "web1") ||
+		HasTaggedBlock("Host a\n", "web1") {
+		t.Error("HasTaggedBlock does not tell the forms apart")
+	}
+}
+
 func TestHasHostBlock(t *testing.T) {
 	t.Parallel()
-	config, _, _ := SetHostBlock("Host a\n", "web1", []string{"RemoteForward /x 127.0.0.1:1"})
+	config, _, _ := SetHostBlock(
+		"Host a\n",
+		"web1",
+		[]string{"RemoteForward /x 127.0.0.1:1"},
+		false,
+	)
 	if !HasHostBlock(config, "web1") || HasHostBlock(config, "web10") ||
 		HasHostBlock("Host a\n", "web1") {
 		t.Error("HasHostBlock does not tell the blocks apart")

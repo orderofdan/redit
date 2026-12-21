@@ -254,18 +254,53 @@ func TestSetup(t *testing.T) {
 		},
 		{
 			"add config",
-			ChangeConfig("/c", "web1", []string{"RemoteForward /x 127.0.0.1:1"}, false),
+			ChangeConfig(
+				"/c",
+				"web1",
+				[]string{"Host web1", "RemoteForward /x 127.0.0.1:1"},
+				false, false,
+			),
 			"Change: add " +
 				"these lines for web1 to /c, between two comment lines that mark them as setup's: Host web1, then " +
 				"RemoteForward /x 127.0.0.1:1.",
 		},
 		{
 			"replace config",
-			ChangeConfig("/c", "web1", []string{"RemoteForward /x 127.0.0.1:1"}, true),
+			ChangeConfig(
+				"/c",
+				"web1",
+				[]string{"Host web1", "RemoteForward /x 127.0.0.1:1"},
+				true,
+				false,
+			),
 			"Change: " +
 				"replace setup's lines for web1 in /c, between two comment lines that mark them as setup's: Host web1, " +
 				"then RemoteForward /x 127.0.0.1:1.",
 		},
+		{
+			"config with a tag",
+			ChangeConfig(
+				"/c",
+				"web1",
+				[]string{
+					"Match originalhost web1 !tagged redit-local-ssh",
+					"RemoteForward /x 127.0.0.1:1",
+				},
+				false,
+				true,
+			),
+			"Change: add these lines for web1 to /c, between two comment lines that mark them as setup's: " +
+				"Match originalhost web1 !tagged redit-local-ssh, then RemoteForward /x 127.0.0.1:1; plain ssh web1 " +
+				"uses these lines, and redit-local ssh skips them.",
+		},
+		{
+			"newer ssh needed",
+			ConfigNeedsNewerSSH("/home/u/.ssh/config", "web1"),
+			"Problem: /home/u/.ssh/config holds setup's Match line for web1, which an ssh on this computer older " +
+				"than 9.4 cannot read, so it refuses the whole file. Update ssh to 9.4 or later, or remove setup's " +
+				"lines for web1 from /home/u/.ssh/config and run redit-local setup web1 again.",
+		},
+
 		{"ask", Ask(), "Make this change? Type y and press Enter for yes; anything else is no."},
 		{"unchanged", SetupUnchanged("web1"), "Unchanged: web1 is already set up for redit."},
 		{

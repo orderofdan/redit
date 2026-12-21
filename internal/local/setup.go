@@ -32,9 +32,13 @@ type Setup struct {
 	ConfigFile string // the user's SSH config
 	Server     Server
 	Resolve    func(ctx context.Context, host string) (string, error) // what ssh -G HOST prints
-	Answers    *bufio.Reader
-	Out        io.Writer
-	Errors     io.Writer
+	// SSHVersions is what ssh -V prints for each ssh on this computer;
+	// without it, or with one older than 9.4, setup writes the Host form of
+	// its lines (core.HostHeader).
+	SSHVersions func(ctx context.Context) ([]string, error)
+	Answers     *bufio.Reader
+	Out         io.Writer
+	Errors      io.Writer
 	// Check makes it redit-local doctor HOST: each change setup would offer
 	// is said, nothing is asked or changed, and the last line says whether
 	// the server is ready or setup is needed.
@@ -64,6 +68,10 @@ func (s *Setup) Run(ctx context.Context) int {
 	if !ok {
 		return exitFailed
 	}
+	tagged := tagsWork(ctx, s.SSHVersions)
+	if !tagged && s.taggedBlockThere() {
+		return s.problem(output.ConfigNeedsNewerSSH(s.ConfigFile, s.Host))
+	}
 	probe, err := ProbeServer(ctx, s.Server, s.Name)
 	if err != nil && s.Check && ctx.Err() != nil {
 		return exitFailed // doctor says it was stopped
@@ -75,7 +83,7 @@ func (s *Setup) Run(ctx context.Context) int {
 	if err != nil {
 		return s.problem(ReditProblem(s.Host, err))
 	}
-	config, ok := s.planConfig(probe)
+	config, ok := s.planConfig(probe, tagged)
 	if !ok {
 		return exitFailed
 	}
@@ -322,9 +330,39 @@ type configChange struct {
 	socket       string
 }
 
+// tagsWork says whether every ssh on this computer, as versions finds them,
+// knows Match tagged and ssh -P, so setup's lines can skip the connections
+// of redit-local ssh: they all read the same SSH config, and an older one
+// refuses the whole of it. An ssh -V that fails or says nothing known gives
+// the Host form, which every ssh reads.
+func tagsWork(ctx context.Context, versions func(context.Context) ([]string, error)) bool {
+	if versions == nil {
+		return false
+	}
+	found, err := versions(ctx)
+	if err != nil || len(found) == 0 {
+		return false
+	}
+	for _, version := range found {
+		if !core.TagsWork(version) {
+			return false
+		}
+	}
+	return true
+}
+
+// taggedBlockThere says whether the SSH config holds setup's Match form for
+// the host, which an ssh that tags do not work with refuses, so setup cannot
+// even reach the server; a config it cannot read is left to planConfig.
+func (s *Setup) taggedBlockThere() bool {
+	config, err := os.ReadFile(s.ConfigFile)
+	return err == nil && core.HasTaggedBlock(string(config), s.Host)
+}
+
 // planConfig works out setup's block for the host in the SSH config before
-// anything is asked, so a config or socket setup cannot use stops it first.
-func (s *Setup) planConfig(p core.Probe) (configChange, bool) {
+// anything is asked, so a config or socket setup cannot use stops it first;
+// tagged writes it in the Match form that redit-local ssh skips.
+func (s *Setup) planConfig(p core.Probe, tagged bool) (configChange, bool) {
 	dir := core.SocketDir(p)
 	line, err := core.ForwardLine(dir, s.Name, s.Port)
 	switch {
@@ -338,7 +376,7 @@ func (s *Setup) planConfig(p core.Probe) (configChange, bool) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return configChange{}, s.fail(output.ConfigNotWritten(s.ConfigFile, err))
 	}
-	updated, changed, err := core.SetHostBlock(string(old), s.Host, []string{line})
+	updated, changed, err := core.SetHostBlock(string(old), s.Host, []string{line}, tagged)
 	switch {
 	case errors.Is(err, core.ErrBrokenBlock):
 		return configChange{}, s.fail(output.ConfigBrokenBlock(s.ConfigFile, s.Host))
@@ -353,8 +391,9 @@ func (s *Setup) planConfig(p core.Probe) (configChange, bool) {
 		question: output.ChangeConfig(
 			s.ConfigFile,
 			s.Host,
-			[]string{line},
+			[]string{core.HostHeader(s.Host, tagged), line},
 			core.HasHostBlock(string(old), s.Host),
+			tagged,
 		),
 		socket: path.Join(dir, core.SocketFile(s.Name)),
 	}, true
@@ -566,6 +605,27 @@ func putConfig(file string, content []byte, existed bool) error {
 		return fmt.Errorf("open %s: %w", file, err)
 	}
 	return writeSyncClose(f, content)
+}
+
+// SSHVersionsWithSSH is what ssh -V prints, to standard error, for the ssh
+// on PATH, which setup runs, and for each other ssh this system ships that is
+// there (otherSSH), which reads the same SSH config; one of those whose -V
+// fails counts as an old one.
+func SSHVersionsWithSSH(ctx context.Context) ([]string, error) {
+	out, err := exec.CommandContext(ctx, "ssh", "-V").CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("ssh -V: %w", err)
+	}
+	versions := []string{string(out)}
+	for _, program := range otherSSH() {
+		if _, statErr := os.Stat(program); statErr != nil {
+			continue
+		}
+		//nolint:gosec // G204: a fixed place of the system's own ssh.
+		other, _ := exec.CommandContext(ctx, program, "-V").CombinedOutput()
+		versions = append(versions, string(other))
+	}
+	return versions, nil
 }
 
 // ResolveWithSSH is what ssh -G HOST prints: the settings ssh would use for

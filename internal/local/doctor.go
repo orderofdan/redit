@@ -25,6 +25,7 @@ type Doctor struct {
 	ConfigFile   string
 	Name         string                                                 // this computer's name
 	Resolve      func(ctx context.Context, host string) (string, error) // what ssh -G HOST prints
+	SSHVersions  func(ctx context.Context) ([]string, error)            // as for Setup
 	Out          io.Writer
 	Errors       io.Writer
 	problems     int
@@ -184,7 +185,12 @@ func (d *Doctor) forwards(ctx context.Context, port int) {
 		d.problem(output.DoctorNoServers(d.ConfigFile))
 		return
 	}
+	tagged := tagsWork(ctx, d.SSHVersions)
 	for _, host := range hosts {
+		if !tagged && core.HasTaggedBlock(string(config), host) {
+			d.problem(output.ConfigNeedsNewerSSH(d.ConfigFile, host))
+			continue
+		}
 		resolved, err := d.Resolve(ctx, host)
 		switch {
 		case ctx.Err() != nil:

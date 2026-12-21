@@ -43,9 +43,15 @@ func TestEditThroughSSHD(t *testing.T) {
 	}
 	setup := Setup{
 		Host: testHost, Name: name, Port: freePort(t), KeyFile: keyFile, ConfigFile: srv.config,
-		Server: SSH{Host: testHost}, Resolve: ResolveWithSSH,
+		Server: SSH{Host: testHost}, Resolve: ResolveWithSSH, SSHVersions: SSHVersionsWithSSH,
 	}
 	wantAllDone(t, testHost, 5, runSetup(t, setup, strings.Repeat("y\n", 5), redit))
+	// With an ssh that knows tags, as Ubuntu's does, the edits below go
+	// through setup's Match form.
+	if config, _ := os.ReadFile(srv.config); tagsWork(t.Context(), SSHVersionsWithSSH) &&
+		!core.HasTaggedBlock(string(config), testHost) {
+		t.Errorf("setup wrote no Match form with an ssh that knows tags: %q", config)
+	}
 	loginEditor(t, srv)
 	again := runSetup(t, setup, "", redit)
 	if again.status != exitOK || again.out != output.SetupUnchanged(testHost)+"\n" {

@@ -280,7 +280,7 @@ func TestSetupChoosesEditor(t *testing.T) {
 	s := newSetup(t, "2\n", &scripted{})
 	key := s.keyText(t)
 	s.server.answers = []string{probeAnswer(core.Sum(key), core.Sum(testProgram), core.DirPrivate)}
-	config, _, _ := core.SetHostBlock("", "web1", []string{forward})
+	config, _, _ := core.SetHostBlock("", "web1", []string{forward}, false)
 	s.config(t, config)
 	file := filepath.Join(t.TempDir(), "settings.toml")
 	s.editor = editorQuestion(file, Settings{}, testEditors)
