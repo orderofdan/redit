@@ -31,10 +31,15 @@ func HelperSystemEditor(editor, settingsFile, note string, canChoose bool) strin
 	return line
 }
 
-// HelperReady says the helper is listening, and how to stop it.
-func HelperReady(port int) string {
-	return "Ready: redit-local is waiting for redit on port " + itoa(port) +
-		". Leave it running while you edit, and press Ctrl+C to stop it."
+// HelperReady says the helper is listening, and how to stop it: in a
+// terminal with Ctrl+C, and without one, as when it was started without a
+// window, with redit-local stop.
+func HelperReady(port int, terminal bool) string {
+	ready := "Ready: redit-local is waiting for redit on port " + itoa(port)
+	if !terminal {
+		return ready + ", without a window. Run redit-local stop to stop it."
+	}
+	return ready + ". Leave it running while you edit, and press Ctrl+C or run redit-local stop to stop it."
 }
 
 // HelperOpened says which files from which server opened in which editor.
@@ -244,8 +249,8 @@ func LocalUsage(args []string) string {
 		what,
 		"Run redit-local setup HOST, which prepares a server for redit, redit-local editor, which chooses "+
 			"your editor, redit-local run, which waits for redit and opens files in your editor, "+
-			"redit-local doctor, which checks that everything is in place, or redit-local log, which says "+
-			"the latest lines of redit-local run.",
+			"redit-local doctor, which checks that everything is in place, redit-local log, which says "+
+			"the latest lines of redit-local run, or redit-local stop, which stops redit-local run.",
 	)
 }
 

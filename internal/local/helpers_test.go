@@ -55,6 +55,14 @@ func (l lines) next(t *testing.T) string {
 	}
 }
 
+// says checks the next line of lines.
+func says(t *testing.T, l lines, want string) {
+	t.Helper()
+	if line := l.next(t); line != want {
+		t.Errorf("said %q, want %q", line, want)
+	}
+}
+
 // placesIn points every folder redit-local looks up into a temporary folder.
 func placesIn(t *testing.T) {
 	t.Helper()
@@ -112,11 +120,36 @@ func startRun(ctx context.Context, t *testing.T, port int, out, errs lines) <-ch
 	t.Helper()
 	status := make(chan int, 1)
 	go func() { status <- Run(ctx, out, errs) }()
-	if line := out.next(t); line != output.HelperReady(port) {
+	if line := out.next(t); line != output.HelperReady(port, true) {
 		t.Fatalf("redit-local run said %q", line)
 	}
 	return status
 }
+
+// answerOnce listens on a port of its own on 127.0.0.1 until the test ends,
+// and gives the one connection it accepts to answer, which closes it after.
+func answerOnce(t *testing.T, answer func(net.Conn)) int {
+	t.Helper()
+	ln, err := Listen(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			answer(c)
+			_ = c.Close()
+		}
+	}()
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("listening on %v", ln.Addr())
+	}
+	return addr.Port
+}
+
+// notRedit answers as a program that is not redit-local would.
+func notRedit(c net.Conn) { _, _ = c.Write([]byte("SSH-2.0-not redit\r\n")) }
 
 // freePort is a port on 127.0.0.1 that was free a moment ago.
 func freePort(t *testing.T) int {

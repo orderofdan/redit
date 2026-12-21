@@ -27,6 +27,9 @@ func validMessages() []Message {
 		{Type: TypeContent, Files: files},
 		{Type: TypeDone, Outcome: OutcomeSaved},
 		{Type: TypeClosed},
+		{Type: TypeStop, Proof: make([]byte, StopSecretSize)},
+		{Type: TypeBusy, Files: []File{{Path: "hosts from web1"}}},
+		{Type: TypeStopping, Files: []File{{Path: "hosts from web1"}}, Waits: true},
 	}
 }
 
@@ -212,6 +215,28 @@ func TestBadMessagesAreRefused(t *testing.T) {
 		},
 		{"version error without version", `{"type":"error","code":"version"}`, "names no version"},
 		{"unknown outcome", `{"type":"done","outcome":"maybe"}`, "lacks a known outcome"},
+		{"stop without secret", `{"type":"stop"}`, "the stop message lacks a 32-byte secret"},
+		{
+			"stop with a short secret",
+			`{"type":"stop","proof":"AAAA"}`,
+			"the stop message lacks a 32-byte secret",
+		},
+		{"busy without files", `{"type":"busy"}`, "the busy message has no files"},
+		{
+			"busy with content",
+			`{"type":"busy","files":[{"path":"a","content":"eA=="}]}`,
+			"the busy message has a file with content",
+		},
+		{
+			"stopping with a file without a path",
+			`{"type":"stopping","files":[{"path":"","content":""}]}`,
+			"the stopping message has a file without a path",
+		},
+		{
+			"stopping with an editor",
+			`{"type":"stopping","editor":"Notepad"}`,
+			"the stopping message has fields of another type",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

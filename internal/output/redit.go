@@ -134,11 +134,7 @@ func AlsoUnchanged(names []string) string {
 // Cancelled says a session ended without writing, by the user's choice or a
 // signal.
 func Cancelled(names []string) string {
-	verb := "is"
-	if len(names) > 1 {
-		verb = "are"
-	}
-	return "Cancelled: " + List(names) + " " + verb + " untouched."
+	return "Cancelled: " + List(names) + " " + are(names) + " untouched."
 }
 
 // The problems redit meets, each with what to do next. A problem that comes
@@ -588,6 +584,14 @@ func List(names []string) string {
 		return strings.Join(names, "")
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// are is the verb for a list of names: is for one, are for several.
+func are(names []string) string {
+	if len(names) > 1 {
+		return "are"
+	}
+	return "is"
 }
 
 // plainWord is a path the shell takes as it is.

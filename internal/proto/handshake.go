@@ -21,11 +21,24 @@ var ErrKeyFormat = fmt.Errorf("it does not hold %d hexadecimal digits", 2*KeySiz
 // ParseKey reads a key as redit-local setup writes it on both sides: 64
 // hexadecimal digits, with any spaces or line break around them.
 func ParseKey(text []byte) ([]byte, error) {
-	key, err := hex.DecodeString(strings.TrimSpace(string(text)))
-	if err != nil || len(key) != KeySize {
+	return parseHex(text, KeySize)
+}
+
+// ParseStopSecret reads the helper's stop secret as redit-local run writes it
+// into its stop file: 64 hexadecimal digits, with any spaces or line break
+// around them.
+func ParseStopSecret(text []byte) ([]byte, error) {
+	return parseHex(text, StopSecretSize)
+}
+
+// parseHex reads size bytes written as hexadecimal digits. Both sizes are 32,
+// so ErrKeyFormat's count holds for each.
+func parseHex(text []byte, size int) ([]byte, error) {
+	b, err := hex.DecodeString(strings.TrimSpace(string(text)))
+	if err != nil || len(b) != size {
 		return nil, ErrKeyFormat
 	}
-	return key, nil
+	return b, nil
 }
 
 // ErrWrongKey is a handshake where the other side did not prove it holds this

@@ -1,6 +1,6 @@
 # redit's protocol
 
-Version 2, written 2026-12-19 (RD-2.1) and changed on 2026-12-20 (RD-4.1), when the `closed` message was added and the version and the proof labels went from 1 to 2. `internal/proto` implements it; decision 0003 explains the handshake and decision 0006 why redit has its own protocol.
+Version 2, written 2026-12-19 (RD-2.1) and changed on 2026-12-20 (RD-4.1), when the `closed` message was added and the version and the proof labels went from 1 to 2, and on 2026-12-21 (RD-4.3.4), when `stop`, `busy` and `stopping` were added without a new version, as described under "Stopping the helper". `internal/proto` implements it; decision 0003 explains the handshake and decision 0006 why redit has its own protocol.
 
 redit on the server connects to the helper, `redit-local run`, through the Unix socket that SSH forwards to the helper's TCP port. Both sides speak the same protocol version. Nothing about a file is sent until the handshake has succeeded.
 
@@ -16,13 +16,16 @@ Each message is a JSON object with a `type` field. JSON is read strictly: an unk
 - `challenge`, from the helper: `version`, its own 32-byte `challenge`, and a 32-byte `proof`.
 - `proof`, from redit: a 32-byte `proof`.
 - `ready`, from the helper: no fields. The handshake has succeeded.
-- `error`, from either side: a `code`, and an optional `text`. The handshake's codes are `wrong-key` and `version`, which carries the sender's `version`. During a session the helper reports `not-opened` when it could not make its copies or start the editor, and `not-read` when it could not read an edited copy for `fetch`, after which redit asks the user again and may fetch once more; it gives no `text`, and says the details on its own side, where the owner sees them.
+- `error`, from either side: a `code`, and an optional `text`. The handshake's codes are `wrong-key` and `version`, which carries the sender's `version`. The helper answers a `stop` without its secret with `wrong-secret`. During a session the helper reports `not-opened` when it could not make its copies or start the editor, or when it is stopping and opens no new files, and `not-read` when it could not read an edited copy for `fetch`, after which redit asks the user again and may fetch once more; it gives no `text`, and says the details on its own side, where the owner sees them.
 - `open`, from redit: `files`, each with a `path` and `content`, the `host` as the user knows it, and the `line` to start on. The helper uses a path only as a name to show, never as a path on its computer.
 - `opened`, from the helper: the `editor` that opened the files, and `waits` when the editor reports that it closed.
 - `fetch`, from redit: asks for the files' current content.
 - `content`, from the helper: `files` with their current content.
 - `done`, from redit: the `outcome`, one of `saved`, `unchanged`, `cancelled` or `failed`, so the helper knows whether to keep the edited copy.
 - `closed`, from the helper: no fields. The editor that waits, as `opened` said with `waits`, has closed: every editor process of the session has exited, and not within three seconds of starting, which would mean it handed the files to another program. The helper sends it at most once, at any time after `opened` and before redit's `done`, so redit reads it while it asks the user, and passes it over when it comes before a reply. redit takes it as the user's Enter (decision 0005).
+- `stop`, from `redit-local stop`, in place of `open`: a 32-byte `proof`, the secret from the helper's stop file.
+- `busy`, from the helper: `files`, each with only a `path`, at least one, naming the files open now, each with its server, as "hosts from web1". The helper does not stop.
+- `stopping`, from the helper: `files` as for `busy`, possibly none, and `waits` when the helper waits for those files to end before it stops.
 
 ## The handshake
 
@@ -42,6 +45,18 @@ The helper answers anyone who connects with its challenge and proof. That is saf
 The protocol version is not covered by the proofs themselves; the labels are. A later version must change the labels, so that proofs made for one version can never complete a handshake of another.
 
 After `ready`, the session's messages may be sent, and the handshake's messages may not. redit may also close the connection after `ready` without sending anything: it passes the handshake with the helpers on each computer before it asks the user which one to use, closes all of them, and connects again to the one chosen. `redit-local doctor` does the same on the user's own computer, to check that `redit-local run` answers with the computer's key. The helper treats that as no session and says nothing; a wrong key or another version is reported as for any connection.
+
+## Stopping the helper
+
+`redit-local stop` connects to the helper on the user's own computer and passes the handshake as redit does, then sends `stop` with the secret the helper wrote into its stop file, `redit-local.stop` beside its log, when it started. Every server holds the key, but never that file, so only this computer can stop the helper (decision 0010). The helper refuses a `stop` with any other secret with `error` and the code `wrong-secret`, says so on its own side, and goes on.
+
+The helper reads its `stop` setting from its settings file when the `stop` comes, so a changed setting needs no restart.
+
+- With files open and the setting `refuse`, the helper answers `busy` with their names and closes the connection, and goes on as before.
+- Otherwise the helper answers `stopping` with the names of the files open now, and opens no new files: an `open` gets `error` with `not-opened`. With `now` it ends every session at once, as when it is stopped with Ctrl+C, keeping each session's edited copy. With `wait` the open sessions go on until each ends as usual, and `stopping` carries `waits`; meanwhile the helper still answers `stop`, so a later one, with the setting changed to `now`, stops it at once, and a later one with `refuse` answers `stopping` again, since it already stops.
+- Once no session is open, the helper stops listening, closes connections still in the handshake, and when every session has ended, closes each stop's connection, which `redit-local stop` reads as the helper having stopped. When `stopping` carries `waits`, `redit-local stop` does not wait for that.
+
+The three messages came after version 2 was released between the owner's own computers and servers, without a new version: redit on the servers never sends or receives them, so a new version would only make every server's redit be updated for nothing. A helper from before them reads `stop` as a message of an unknown type and closes the connection, which `redit-local stop` reports as another version of redit-local run that it cannot stop, with how to stop it by hand.
 
 ## Timeouts
 

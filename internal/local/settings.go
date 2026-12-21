@@ -33,6 +33,7 @@ type Settings struct {
 	EditorWaits   bool // editor_command's program stays until its window closes
 	WindowPerFile bool
 	Notifications string // notifyProblems, notifyAll or notifyNone
+	Stop          string // what the helper does about open files when asked to stop: stopRefuse, stopWait or stopNow
 	// system is the system's text editor, found once when the settings were
 	// read and name no editor; nil when they name one, or there is none.
 	system *EditorRule
@@ -46,6 +47,7 @@ const (
 	keySeveralFiles  = "several_files"
 	keyEditorWaits   = "editor_waits"
 	keyNotifications = "notifications"
+	keyStop          = "stop"
 )
 
 // The values of several_files.
@@ -62,6 +64,15 @@ const (
 	notifyNone     = "none"
 )
 
+// The values of stop: what the helper does when redit-local stop asks while
+// files are open. It refuses and names them, waits until each has ended and
+// opens no new ones, or stops now and keeps their edited copies.
+const (
+	stopRefuse = "refuse"
+	stopWait   = "wait"
+	stopNow    = "now"
+)
+
 // settingsKeys are all the keys a settings file may hold; SaveEditor writes
 // each that it keeps.
 var settingsKeys = []string{
@@ -71,6 +82,7 @@ var settingsKeys = []string{
 	keyEditorWaits,
 	keySeveralFiles,
 	keyNotifications,
+	keyStop,
 }
 
 // A SettingsKind is what is wrong with a settings file.
@@ -172,8 +184,14 @@ func fromRaw(raw map[string]any, system func() (EditorRule, bool)) (Settings, *S
 		slices.Sort(unknown)
 		return Settings{}, &SettingsError{Kind: SettingsUnknownKeys, Keys: unknown}
 	}
-	s := Settings{Port: DefaultPort, Notifications: notifyProblems}
-	for _, read := range []func(map[string]any, *Settings) *SettingsError{readPort, readSeveral, readNotifications} {
+	s := Settings{Port: DefaultPort, Notifications: notifyProblems, Stop: stopRefuse}
+	reads := []func(map[string]any, *Settings) *SettingsError{
+		readPort,
+		readSeveral,
+		readNotifications,
+		readStop,
+	}
+	for _, read := range reads {
 		if problem := read(raw, &s); problem != nil {
 			return Settings{}, problem
 		}
@@ -228,11 +246,21 @@ func readNotifications(raw map[string]any, s *Settings) *SettingsError {
 	return problem
 }
 
+// readStop reads stop: refuse, the default, wait or now.
+func readStop(raw map[string]any, s *Settings) *SettingsError {
+	word, problem := readWord(raw, keyStop)
+	if word != "" {
+		s.Stop = word
+	}
+	return problem
+}
+
 // wordSettings are the settings that take one of a few words, and their
 // words; output.SettingsBadWord says each one's words when another is set.
 var wordSettings = map[string][]string{
 	keySeveralFiles:  {severalTabs, severalWindows},
 	keyNotifications: {notifyProblems, notifyAll, notifyNone},
+	keyStop:          {stopRefuse, stopWait, stopNow},
 }
 
 // readWord reads a setting that takes one of a few words, exactly as
@@ -404,14 +432,15 @@ const settingsHeader = "# redit-local's settings (docs/SETTINGS.md). redit-local
 	"this file when you choose an editor.\n"
 
 // SaveEditor writes the settings file with the built-in editor rule chosen,
-// making its folder when missing. It keeps the port and several_files; any editor,
-// editor_command and editor_waits are replaced, and comments are not kept. A file with any
-// other problem is left as it is, and its problem returned, so nothing in it
-// is lost. The file is written whole under a new name and renamed into
-// place, so redit-local never reads half of it; it is redit-local's own file,
-// not one the user edits, so the safety rules for those do not apply. Its
-// keys are port, several_files, notifications and the editor's three
-// (settingsKeys), so nothing else is lost.
+// making its folder when missing. It keeps the port, several_files,
+// notifications and stop; any editor, editor_command and editor_waits are
+// replaced, and comments are not kept. A file with any other problem is left
+// as it is, and its problem returned, so nothing in it is lost. The file is
+// written whole under a new name and renamed into place, so redit-local
+// never reads half of it; it is redit-local's own file, not one the user
+// edits, so the safety rules for those do not apply. Its keys are port,
+// several_files, notifications, stop and the editor's three (settingsKeys),
+// so nothing else is lost.
 func SaveEditor(file, rule string) error {
 	s, err := loadForChoice(file, noSystemEditor) // the choice replaces any default
 	if err != nil {
@@ -431,6 +460,9 @@ func SaveEditor(file, rule string) error {
 	}
 	if s.Notifications != notifyProblems {
 		text += keyNotifications + " = " + strconv.Quote(s.Notifications) + "\n"
+	}
+	if s.Stop != stopRefuse {
+		text += keyStop + " = " + strconv.Quote(s.Stop) + "\n"
 	}
 	text += keyEditor + " = " + strconv.Quote(rule) + "\n"
 	return replaceFile(file, []byte(text))

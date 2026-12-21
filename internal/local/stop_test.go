@@ -1,0 +1,476 @@
+package local
+
+import (
+	"crypto/rand"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/orderofdan/redit/internal/output"
+	"github.com/orderofdan/redit/internal/proto"
+	"github.com/orderofdan/redit/internal/testutil"
+)
+
+// newStopper is redit-local stop for the port and key, with the stop file,
+// saying its lines into out and errs.
+func newStopper(port int, key []byte, stopFile string) (s stopper, out, errs lines) {
+	out, errs = make(lines, 10), make(lines, 10)
+	return stopper{
+		port:         port,
+		settingsFile: "s.toml",
+		key:          key,
+		stopFile:     stopFile,
+		sessions:     "sessions",
+		out:          out,
+		errs:         errs,
+		endTimeout:   stopEndTimeout,
+	}, out, errs
+}
+
+// stopper is redit-local stop for the helper, as on its own computer.
+func (h aHelper) stopper(t *testing.T) (s stopper, out, errs lines) {
+	t.Helper()
+	return newStopper(h.port(t), h.Key, h.stopFile)
+}
+
+// waitEnded waits until the helper's Serve has returned by itself.
+func (h aHelper) waitEnded(t *testing.T) {
+	t.Helper()
+	select {
+	case <-h.ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the helper did not stop")
+	}
+}
+
+// stillServes checks that the helper's Serve has not returned.
+func (h aHelper) stillServes(t *testing.T) {
+	t.Helper()
+	select {
+	case <-h.ended:
+		t.Fatal("the helper stopped")
+	default:
+	}
+}
+
+// stopWith runs redit-local stop and checks its exit status.
+func stopWith(t *testing.T, s stopper, want int) {
+	t.Helper()
+	if status := s.run(t.Context()); status != want {
+		t.Errorf("status %d, want %d", status, want)
+	}
+}
+
+// With no files open, every mode stops the helper, and redit-local stop says
+// so once it has ended.
+func TestStopNothingOpen(t *testing.T) {
+	for _, mode := range []string{stopRefuse, stopWait, stopNow} {
+		t.Run(mode, func(t *testing.T) {
+			h := startHelperWith(t, Settings{Stop: mode})
+			s, out, _ := h.stopper(t)
+			stopWith(t, s, exitOK)
+			says(t, out, output.StopDone(nil, "sessions"))
+			says(t, h.out, output.HelperStopping(nil, false))
+			says(t, h.out, output.HelperHasStopped())
+			h.waitEnded(t)
+		})
+	}
+}
+
+// refuse, the default, leaves the helper and its open session as they are,
+// and names the open files with their server.
+func TestStopRefused(t *testing.T) {
+	h := startHelper(t)
+	conn, _, _ := h.open(t)
+	s, _, errs := h.stopper(t)
+	stopWith(t, s, exitFailed)
+	says(t, errs, output.StopRefused([]string{"hosts from web1"}, "s.toml"))
+	h.stillServes(t)
+	if err := conn.Send(
+		proto.Message{Type: proto.TypeDone, Outcome: proto.OutcomeSaved},
+	); err != nil {
+		t.Fatal(err)
+	}
+	says(t, h.out, output.HelperFinished([]string{"hosts"}, "web1", true))
+	h.stillServes(t)
+}
+
+// wait opens no new files, still answers redit-local stop, and stops once
+// the open session ends.
+func TestStopWaits(t *testing.T) {
+	h := startHelperWith(t, Settings{Stop: stopWait})
+	conn, _, _ := h.open(t)
+	s, out, _ := h.stopper(t)
+	stopWith(t, s, exitOK)
+	open := []string{"hosts from web1"}
+	says(t, out, output.StopWaiting(open))
+	says(t, h.out, output.HelperStopping(open, true))
+	again, _, err := h.connect(t, h.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := proto.Message{
+		Type:  proto.TypeOpen,
+		Host:  "web2",
+		Files: []proto.File{{Path: "/etc/hosts"}},
+	}
+	if err := again.Send(refused); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := again.Receive(); !proto.Reported(err, proto.CodeNotOpened) {
+		t.Errorf("a new session while waiting got %v, want not-opened", err)
+	}
+	says(t, h.errs, output.HelperNotOpenedStopping([]string{"hosts"}, "web2"))
+	writeFiles(t, map[string]string{h.SettingsFile: "stop = 'refuse'\n"})
+	stopWith(t, s, exitOK) // it stops already, so refuse has nothing to refuse
+	says(t, out, output.StopWaiting(open))
+	says(t, h.out, output.HelperStopping(open, true))
+	h.stillServes(t)
+	if err := conn.Send(
+		proto.Message{Type: proto.TypeDone, Outcome: proto.OutcomeSaved},
+	); err != nil {
+		t.Fatal(err)
+	}
+	says(t, h.out, output.HelperFinished([]string{"hosts"}, "web1", true))
+	says(t, h.out, output.HelperHasStopped())
+	h.waitEnded(t)
+}
+
+// A helper that waits can be told to stop now: the setting is read at each
+// stop.
+func TestStopWaitThenNow(t *testing.T) {
+	h := startHelperWith(t, Settings{Stop: stopWait})
+	_, _, copyFile := h.open(t)
+	s, out, _ := h.stopper(t)
+	stopWith(t, s, exitOK)
+	open := []string{"hosts from web1"}
+	says(t, out, output.StopWaiting(open))
+	says(t, h.out, output.HelperStopping(open, true))
+	writeFiles(t, map[string]string{h.SettingsFile: "stop = 'now'\n"})
+	stopWith(t, s, exitOK)
+	says(t, out, output.StopDone(open, "sessions"))
+	says(t, h.out, output.HelperStopping(open, false))
+	says(t, h.out, output.HelperKept([]string{"hosts"}, []string{copyFile}, output.KeptStopped))
+	h.waitEnded(t)
+}
+
+// now ends the open session at once, keeping its copy, and says where.
+func TestStopNow(t *testing.T) {
+	h := startHelperWith(t, Settings{Stop: stopNow})
+	_, _, copyFile := h.open(t)
+	s, out, _ := h.stopper(t)
+	stopWith(t, s, exitOK)
+	open := []string{"hosts from web1"}
+	says(t, out, output.StopDone(open, "sessions"))
+	says(t, h.out, output.HelperStopping(open, false))
+	says(t, h.out, output.HelperKept([]string{"hosts"}, []string{copyFile}, output.KeptStopped))
+	says(t, h.out, output.HelperHasStopped())
+	h.waitEnded(t)
+	if _, err := os.Stat(copyFile); err != nil {
+		t.Errorf("the copy is gone: %v", err)
+	}
+}
+
+// A connection still in the handshake, such as a stranger who says nothing,
+// does not hold the helper once it stops.
+func TestStopClosesHandshakes(t *testing.T) {
+	h := startHelper(t)
+	stranger, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", h.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = stranger.Close() })
+	s, out, _ := h.stopper(t)
+	s.endTimeout = 5 * time.Second // well under the handshake's 10 seconds
+	stopWith(t, s, exitOK)
+	says(t, out, output.StopDone(nil, "sessions"))
+	h.waitEnded(t)
+}
+
+// A stop is recorded with the sessions in one step: a session that began
+// is named by a refused stop, and none begins once the helper stops.
+func TestStopAndBeginTogether(t *testing.T) {
+	t.Parallel()
+	ln := &fakeListener{closed: make(chan struct{})}
+	s := newServing(t.Context(), ln)
+	o := s.begin([]string{"hosts from web1"})
+	if names, stops, _ := s.stop(
+		stopRefuse,
+		nil,
+	); stops ||
+		!slices.Equal(names, []string{"hosts from web1"}) {
+		t.Errorf("refuse with a session open: %q, stops %v", names, stops)
+	}
+	if names, stops, waits := s.stop(stopWait, nil); !stops || !waits || len(names) != 1 {
+		t.Errorf("wait: %q, stops %v, waits %v", names, stops, waits)
+	}
+	if s.begin([]string{"crontab"}) != nil {
+		t.Error("a session began while the helper stops")
+	}
+	select {
+	case <-ln.closed:
+		t.Fatal("the helper stopped listening with a session open")
+	default:
+	}
+	s.finished(o)
+	select {
+	case <-ln.closed:
+	default:
+		t.Error("the helper still listens after its last session")
+	}
+}
+
+// A stop without this run's secret, as from a program on a server, which
+// holds the key but not the stop file, is refused, and both sides say so.
+func TestStopWrongSecret(t *testing.T) {
+	h := startHelperWith(t, Settings{Stop: stopNow})
+	other := filepath.Join(t.TempDir(), "redit-local.stop")
+	writeFiles(t, map[string]string{other: strings.Repeat("ab", proto.StopSecretSize)})
+	h.open(t) // the refusal names no open file
+	s, _, errs := newStopper(h.port(t), h.Key, other)
+	stopWith(t, s, exitFailed)
+	says(t, errs, output.StopSecretRefused(h.port(t), other, stopHint))
+	says(t, h.errs, output.HelperStopRefused())
+	h.stillServes(t)
+}
+
+// Without the stop file, redit-local stop says so and how to stop it.
+func TestStopNoSecret(t *testing.T) {
+	h := startHelper(t)
+	missing := filepath.Join(t.TempDir(), "redit-local.stop")
+	s, _, errs := newStopper(h.port(t), h.Key, missing)
+	stopWith(t, s, exitFailed)
+	if line := errs.next(
+		t,
+	); !strings.HasPrefix(
+		line,
+		"Problem: redit-local stop cannot read the stop file "+missing,
+	) {
+		t.Errorf("said %q", line)
+	}
+	h.stillServes(t)
+}
+
+// With nothing on the port there is nothing to stop, which is no problem.
+func TestStopNotRunning(t *testing.T) {
+	t.Parallel()
+	port := freePort(t)
+	s, out, _ := newStopper(port, make([]byte, proto.KeySize), "none")
+	stopWith(t, s, exitOK)
+	says(t, out, output.StopNotRunning(port))
+}
+
+// A program that does not pass the handshake is not asked anything, and
+// each kind is said: another key, another version, not redit-local at all.
+func TestStopOtherPrograms(t *testing.T) {
+	t.Run("another key", func(t *testing.T) {
+		h := startHelper(t)
+		s, _, errs := newStopper(h.port(t), make([]byte, proto.KeySize), h.stopFile)
+		stopWith(t, s, exitFailed)
+		says(t, errs, output.StopWrongKey(h.port(t), stopHint))
+		says(t, h.errs, output.HelperWrongKey())
+		h.stillServes(t)
+	})
+	t.Run("another version", func(t *testing.T) {
+		port := answerOnce(t, func(c net.Conn) { testutil.AnswerOtherVersion(c) })
+		s, _, errs := newStopper(port, make([]byte, proto.KeySize), "none")
+		stopWith(t, s, exitFailed)
+		says(t, errs, output.StopOther(port, stopHint))
+	})
+	t.Run("not redit-local", func(t *testing.T) {
+		port := answerOnce(t, notRedit)
+		s, _, errs := newStopper(port, make([]byte, proto.KeySize), "none")
+		stopWith(t, s, exitFailed)
+		says(t, errs, output.PortInUse(port, "s.toml"))
+	})
+}
+
+// fakeHelper answers one connection with the handshake under key, then does
+// what serve does.
+func fakeHelper(t *testing.T, key []byte, serve func(*proto.Conn)) int {
+	t.Helper()
+	return answerOnce(t, func(raw net.Conn) {
+		if conn, err := proto.HandshakeHelper(raw, key, rand.Reader); err == nil {
+			serve(conn)
+		}
+	})
+}
+
+// secretFile writes a stop file and gives its path.
+func secretFile(t *testing.T) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "redit-local.stop")
+	writeFiles(t, map[string]string{file: strings.Repeat("ab", proto.StopSecretSize)})
+	return file
+}
+
+// A redit-local run from before stop reads it as a message it does not know
+// and closes the connection, which is said as another version; one that
+// answers with something else is said as a failure.
+func TestStopOlderHelper(t *testing.T) {
+	t.Parallel()
+	key := make([]byte, proto.KeySize)
+	port := fakeHelper(t, key, func(conn *proto.Conn) { _, _ = conn.Receive() })
+	s, _, errs := newStopper(port, key, secretFile(t))
+	stopWith(t, s, exitFailed)
+	says(t, errs, output.StopOther(port, stopHint))
+	port = fakeHelper(t, key, func(conn *proto.Conn) {
+		if _, err := conn.Receive(); err == nil {
+			_ = conn.Send(proto.Message{Type: proto.TypeClosed})
+		}
+	})
+	s.port = port
+	stopWith(t, s, exitFailed)
+	says(t, errs, output.StopUnexpected(port, "closed"))
+}
+
+// A helper that closes the stop's connection without an answer and then no
+// longer answers stopped meanwhile, as when two stops come at once: that is
+// said as stopped, not as another program.
+func TestStopHelperWentAway(t *testing.T) {
+	t.Parallel()
+	key := make([]byte, proto.KeySize)
+	ln, err := Listen(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		raw, err := ln.Accept()
+		_ = ln.Close() // it stops listening, as a helper that stops does
+		if err != nil {
+			return
+		}
+		if conn, err := proto.HandshakeHelper(raw, key, rand.Reader); err == nil {
+			_, _ = conn.Receive()
+		}
+		_ = raw.Close()
+	}()
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("listening on %v", ln.Addr())
+	}
+	s, out, _ := newStopper(addr.Port, key, secretFile(t))
+	stopWith(t, s, exitOK)
+	says(t, out, output.StopDone(nil, "sessions"))
+}
+
+// A helper that says it stops but does not end is said as still running.
+func TestStopStillRuns(t *testing.T) {
+	t.Parallel()
+	key := make([]byte, proto.KeySize)
+	hold := make(chan struct{})
+	t.Cleanup(func() { close(hold) })
+	port := fakeHelper(t, key, func(conn *proto.Conn) {
+		if _, err := conn.Receive(); err == nil {
+			_ = conn.Send(proto.Message{Type: proto.TypeStopping})
+			<-hold
+		}
+	})
+	s, _, errs := newStopper(port, key, secretFile(t))
+	s.endTimeout = 2 * time.Second
+	stopWith(t, s, exitFailed)
+	says(t, errs, output.StopStillRuns(port, 2, stopHint))
+}
+
+// redit-local stop reads its port and key where redit-local keeps them.
+func TestMainStop(t *testing.T) {
+	placesIn(t)
+	port := freePort(t)
+	writeSetup(t, port)
+	out := new(strings.Builder)
+	if status := Main([]string{"stop"}, strings.NewReader(""), out, out); status != exitOK {
+		t.Errorf("status %d: %s", status, out)
+	}
+	if got, want := out.String(), output.StopNotRunning(port)+"\n"; got != want {
+		t.Errorf("said %q, want %q", got, want)
+	}
+}
+
+// redit-local run, started without a terminal, says so in its Ready line,
+// which comes as a notification with notifications = "all"; it writes its
+// stop file, which redit-local stop reads to stop it, and removes it as it
+// ends.
+func TestRunWithoutTerminal(t *testing.T) {
+	placesIn(t)
+	port := freePort(t)
+	writeSetup(t, port)
+	settingsFile, _ := SettingsFile()
+	text, _ := os.ReadFile(settingsFile) //nolint:gosec // G304: the test's own file.
+	writeFiles(t, map[string]string{settingsFile: string(text) + "notifications = 'all'\n"})
+	seen := &notices{}
+	notifyHere, inTerminal = seen.notify, func() bool { return false }
+	t.Cleanup(func() { notifyHere, inTerminal = noNotify, func() bool { return true } })
+	out, errs := make(lines, 10), make(lines, 10)
+	status := make(chan int, 1)
+	go func() { status <- Run(t.Context(), out, errs) }()
+	ready := output.HelperReady(port, false)
+	says(t, out, ready)
+	if stopped := Main(
+		[]string{"stop"},
+		strings.NewReader(""),
+		io.Discard,
+		io.Discard,
+	); stopped != exitOK {
+		t.Errorf("redit-local stop gave %d", stopped)
+	}
+	select {
+	case got := <-status:
+		if got != exitOK {
+			t.Errorf("redit-local run gave %d", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("redit-local run did not stop")
+	}
+	if !slices.Contains(seen.all(), notification{ready, false}) {
+		t.Errorf("notifications %v, want the Ready line", seen.all())
+	}
+	file, _ := StopFile()
+	if _, err := os.Stat(file); err == nil {
+		t.Error("the stop file was left behind")
+	}
+}
+
+// A stop file that cannot be written is said, and then no stop is taken; a
+// stop file another run replaced is left to that run.
+func TestKeepStopSecret(t *testing.T) {
+	t.Parallel()
+	errs := make(lines, 10)
+	h := &Helper{Out: io.Discard, Errors: errs}
+	folder := filepath.Join(t.TempDir(), "redit-local.stop")
+	writeFiles(t, map[string]string{filepath.Join(folder, "in the way"): ""})
+	h.keepStopSecret(folder)()
+	if line := errs.next(
+		t,
+	); !strings.HasPrefix(
+		line,
+		"Problem: redit-local could not write its stop file "+folder,
+	) {
+		t.Errorf("said %q", line)
+	}
+	if len(h.stopSecret) != 0 {
+		t.Error("a secret was kept that no file holds")
+	}
+	file := filepath.Join(t.TempDir(), "redit-local.stop")
+	remove := h.keepStopSecret(file)
+	writeFiles(t, map[string]string{file: strings.Repeat("cd", proto.StopSecretSize)})
+	remove()
+	if _, err := os.Stat(file); err != nil {
+		t.Errorf("the other run's stop file was removed: %v", err)
+	}
+}
+
+// A name redit sent as a whole path of the longest size still fits a busy
+// message once its server is added.
+func TestDisplayPathsFit(t *testing.T) {
+	t.Parallel()
+	long := "/" + strings.Repeat("a", proto.MaxPathSize-1)
+	name := displayPaths(output.FromServer([]string{long}, "web1"))[0]
+	if len(name) > proto.MaxPathSize || !strings.HasSuffix(name, " from web1") {
+		t.Errorf("a name of %d bytes, ending %q", len(name), name[len(name)-12:])
+	}
+}

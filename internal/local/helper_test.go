@@ -29,8 +29,10 @@ type aHelper struct {
 	*Helper
 	out, errs lines
 	addr      string
-	argsFile  string     // where the fake editor writes its arguments
-	exited    chan error // hears each time an editor exits
+	argsFile  string        // where the fake editor writes its arguments
+	exited    chan error    // hears each time an editor exits
+	ended     chan struct{} // closed when Serve returns
+	stopFile  string        // where the helper's stop secret is
 	stop      func() error
 }
 
@@ -45,7 +47,7 @@ func startHelperWith(t *testing.T, settings Settings) aHelper {
 	t.Helper()
 	h := aHelper{
 		out: make(lines, 10), errs: make(lines, 10), argsFile: filepath.Join(t.TempDir(), "args"),
-		exited: make(chan error, 10),
+		exited: make(chan error, 10), ended: make(chan struct{}),
 	}
 	t.Setenv(fakeEditorOut, h.argsFile)
 	if len(settings.EditorCommand) == 0 {
@@ -57,6 +59,12 @@ func startHelperWith(t *testing.T, settings Settings) aHelper {
 		Settings: settings, SettingsFile: "s.toml", Sessions: t.TempDir(),
 		Key: key, Out: h.out, Errors: h.errs, editorExited: func(err error) { h.exited <- err },
 	}
+	if settings.Stop != "" { // read again at each stop, so it is in a file
+		h.SettingsFile = filepath.Join(t.TempDir(), "settings.toml")
+		writeFiles(t, map[string]string{h.SettingsFile: "stop = '" + settings.Stop + "'\n"})
+	}
+	h.stopFile = filepath.Join(t.TempDir(), "redit-local.stop")
+	t.Cleanup(h.keepStopSecret(h.stopFile))
 	ln, err := Listen(t.Context(), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +72,10 @@ func startHelperWith(t *testing.T, settings Settings) aHelper {
 	h.addr = ln.Addr().String()
 	ctx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
-	go func() { served <- h.Serve(ctx, ln) }()
+	go func() {
+		served <- h.Serve(ctx, ln)
+		close(h.ended)
+	}()
 	h.stop = sync.OnceValue(func() error {
 		cancel()
 		return <-served
@@ -453,7 +464,7 @@ func TestHelperDeadlines(t *testing.T) {
 			client, server := net.Pipe()
 			done := make(chan struct{})
 			go func() {
-				h.serve(t.Context(), server)
+				h.serve(newServing(t.Context(), nil), server)
 				close(done)
 			}()
 			t.Cleanup(func() { _ = client.Close() })

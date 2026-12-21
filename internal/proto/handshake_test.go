@@ -322,6 +322,8 @@ func TestProofsDifferByRole(t *testing.T) {
 	}
 }
 
+// ParseKey and ParseStopSecret read the same form, 32 bytes as 64
+// hexadecimal digits.
 func TestParseKey(t *testing.T) {
 	t.Parallel()
 	key := strings.Repeat("ab", KeySize)
@@ -339,12 +341,16 @@ func TestParseKey(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := ParseKey([]byte(tt.text))
-			if tt.ok && (err != nil || len(got) != KeySize || got[0] != 0xab) {
-				t.Errorf("got %x, %v", got, err)
-			}
-			if !tt.ok && !errors.Is(err, ErrKeyFormat) {
-				t.Errorf("error %v, want ErrKeyFormat", err)
+			for name, parse := range map[string]func([]byte) ([]byte, error){
+				"ParseKey": ParseKey, "ParseStopSecret": ParseStopSecret,
+			} {
+				got, err := parse([]byte(tt.text))
+				if tt.ok && (err != nil || len(got) != KeySize || got[0] != 0xab) {
+					t.Errorf("%s: got %x, %v", name, got, err)
+				}
+				if !tt.ok && !errors.Is(err, ErrKeyFormat) {
+					t.Errorf("%s: error %v, want ErrKeyFormat", name, err)
+				}
 			}
 		})
 	}

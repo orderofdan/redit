@@ -129,22 +129,7 @@ func TestDoctorProblems(t *testing.T) {
 		}
 	})
 	t.Run("not redit-local", func(t *testing.T) {
-		ln, err := Listen(t.Context(), 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = ln.Close() })
-		go func() {
-			if c, err := ln.Accept(); err == nil {
-				_, _ = c.Write([]byte("SSH-2.0-not redit\r\n"))
-				_ = c.Close()
-			}
-		}()
-		addr, ok := ln.Addr().(*net.TCPAddr)
-		if !ok {
-			t.Fatalf("listening on %v", ln.Addr())
-		}
-		port := addr.Port
+		port := answerOnce(t, notRedit)
 		d := doctorFor(t, port, make([]byte, 32), forwardTo(port))
 		d.Run(t.Context())
 		if d.errs.String() != output.PortInUse(port, d.SettingsFile)+"\n" {
@@ -189,25 +174,11 @@ func TestDoctorProblems(t *testing.T) {
 		}
 	})
 	t.Run("another version", func(t *testing.T) {
-		ln, err := Listen(t.Context(), 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = ln.Close() })
-		go func() {
-			if c, err := ln.Accept(); err == nil {
-				testutil.AnswerOtherVersion(c)
-				_ = c.Close()
-			}
-		}()
-		addr, ok := ln.Addr().(*net.TCPAddr)
-		if !ok {
-			t.Fatalf("listening on %v", ln.Addr())
-		}
-		d := doctorFor(t, addr.Port, make([]byte, 32), forwardTo(addr.Port))
+		port := answerOnce(t, func(c net.Conn) { testutil.AnswerOtherVersion(c) })
+		d := doctorFor(t, port, make([]byte, 32), forwardTo(port))
 		d.Run(t.Context())
 		want := output.DoctorHelperVersion(
-			addr.Port,
+			port,
 			&proto.VersionError{Ours: proto.Version, Theirs: 3},
 		)
 		if d.errs.String() != want+"\n" {
