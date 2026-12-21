@@ -65,10 +65,29 @@ func TestLoginLines(t *testing.T) {
 				"run redit-local login on again.",
 		},
 		{
-			"not here",
-			LoginNotHere(),
-			"Problem: redit-local login does not work on this system yet. Start redit-local run yourself " +
-				"for now.",
+			"on in a terminal",
+			LoginOn(true, "settings.toml", LoginWindowLinux),
+			"Done: redit-local run starts when you log in, in a terminal window. Run redit-local login off " +
+				"to undo this.",
+		},
+		{
+			"not written on Linux",
+			LoginNotChanged(denied, false, LoginHintLinux("/home/u/.config/autostart")),
+			"Problem: redit-local could not change what starts when you log in: access is denied. Check that " +
+				"you can write to /home/u/.config/autostart, then run redit-local login off again.",
+		},
+		{
+			"no autostart folder",
+			LoginNotChanged(denied, true, LoginHintLinux("")),
+			"Problem: redit-local could not change what starts when you log in: access is denied. Check that " +
+				"you can write to ~/.config/autostart, then run redit-local login on again.",
+		},
+		{
+			"no terminal",
+			LoginNoTerminal([]string{"xdg-terminal-exec", "gnome-terminal", "konsole"}),
+			`Problem: redit-local login on found no terminal to start redit-local run in for login = "window": ` +
+				"it looked for xdg-terminal-exec, gnome-terminal and konsole, and none is installed. Install " +
+				`one, or set login to "hidden", then run redit-local login on again.`,
 		},
 		{
 			"old Windows",

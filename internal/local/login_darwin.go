@@ -1,9 +1,7 @@
 package local
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,9 +23,9 @@ const commandName = "redit-local.command"
 // hidden (-j) (docs/research/login-and-notifications.md).
 var openTerminal = []string{"/usr/bin/open", "-g", "-j", "-a", "Terminal"}
 
-// agentsHome is the home folder whose Library/LaunchAgents login writes;
+// loginRoot is the home folder whose Library/LaunchAgents login writes;
 // tests replace it, so they never write the user's own.
-var agentsHome = os.UserHomeDir
+var loginRoot = os.UserHomeDir
 
 // loginHere is empty: redit-local login works on macOS.
 func loginHere() string {
@@ -37,7 +35,7 @@ func loginHere() string {
 // loginFiles are the LaunchAgent's property list and the script for
 // Terminal, beside the settings file.
 func loginFiles() (agent, command string, err error) {
-	home, err := agentsHome()
+	home, err := loginRoot()
 	if err != nil {
 		return "", "", fmt.Errorf("find the home folder: %w", err)
 	}
@@ -111,16 +109,4 @@ func stopAtLogin() (wasOn bool, problem string) {
 		return false, loginProblem(err, false, command)
 	}
 	return wasOn, ""
-}
-
-// removeIfThere removes file, when it is there, and says whether it was.
-func removeIfThere(file string) (bool, error) {
-	err := os.Remove(file)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return false, nil
-	case err != nil:
-		return false, fmt.Errorf("remove %s: %w", file, err)
-	}
-	return true, nil
 }
