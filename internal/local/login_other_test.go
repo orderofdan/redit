@@ -75,13 +75,16 @@ func TestLoginOnLinux(t *testing.T) {
 }
 
 // login = "window" uses the first terminal of the list that is installed,
-// with its own way of taking the command, as each one's documentation says,
+// with its own way of taking the command, as each one's documentation or
+// source says,
 // and says when none is.
 func TestFindTerminal(t *testing.T) {
 	for i, want := range [][]string{
 		{"xdg-terminal-exec"},
 		{"x-terminal-emulator", "-e"},
 		{"gnome-terminal", "--"},
+		{"ptyxis", "--"},
+		{"kgx", "--"},
 		{"konsole", "-e"},
 		{"xfce4-terminal", "-x"},
 		{"mate-terminal", "-x"},

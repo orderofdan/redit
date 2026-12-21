@@ -26,3 +26,7 @@ Chosen: one autostart entry for both ways, and for the window the first installe
 - Bad: the terminal opens as an ordinary window at login, not minimized, since Linux has no portable way to ask for that; and a terminal installed or removed later needs `login on` again.
 - Bad: the setting is read by login on, as on macOS.
 - Bad: where the generator runs the entries, a change by login on or off is expected to take effect only when the user's systemd starts again, so a quick log out and in, an open SSH session or lingering may keep the old behaviour until a reboot (not yet checked on a desktop).
+
+## Update 2026-12-21
+
+The owner asked for Ptyxis and GNOME Console (`kgx`), GNOME's newer terminals, to be added, so that GNOME desktops shipping only one of them have a window too (RD-4.3.1.5). Both come after GNOME Terminal and take the command after `--`, as their sources show (docs/research/login-and-notifications.md). With GNOME's terminals before the other desktops' own, a KDE desktop that also has one of them installed gets that one, unless xdg-terminal-exec or x-terminal-emulator, which follow the user's choice, comes first.

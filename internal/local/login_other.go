@@ -29,12 +29,16 @@ type terminal struct {
 
 // terminals are the terminals login = "window" looks for, in order (owner,
 // 2026-12-21): the freedesktop launcher of the user's chosen terminal,
-// Debian's and Ubuntu's alternative, then the desktops' own. Each runs the
-// rest of its arguments as the command.
+// Debian's and Ubuntu's alternative, then the desktops' own, with GNOME's
+// newer Ptyxis and Console (kgx) after GNOME Terminal. Each runs the rest of
+// its arguments as the command; Ptyxis and Console read them after -- as
+// they are (their sources, docs/research/login-and-notifications.md).
 var terminals = []terminal{
 	{"xdg-terminal-exec", nil},
 	{"x-terminal-emulator", []string{"-e"}},
 	{"gnome-terminal", []string{"--"}},
+	{"ptyxis", []string{"--"}},
+	{"kgx", []string{"--"}},
 	{"konsole", []string{"-e"}},
 	{"xfce4-terminal", []string{"-x"}},
 	{"mate-terminal", []string{"-x"}},
