@@ -249,9 +249,16 @@ func TestRedit(t *testing.T) {
 		},
 		{
 			"stale not removed",
-			StaleNotRemoved("/run/user/1000/redit-pc.sock", syscall.EACCES),
+			StaleNotRemoved("/run/user/1000/redit-pc.sock", syscall.EACCES, true),
 			"Problem: redit could not remove /run/user/1000/redit-pc.sock, a socket an earlier SSH connection " +
 				"left behind (permission denied). Remove it with: rm /run/user/1000/redit-pc.sock, then reconnect with ssh.",
+		},
+		{
+			"stale of one connection not removed",
+			StaleNotRemoved("/home/u/.redit/redit-pc.0123456789abcdef.sock", syscall.EACCES, false),
+			"Problem: redit could not remove /home/u/.redit/redit-pc.0123456789abcdef.sock, a socket an earlier " +
+				"SSH connection left behind (permission denied). Remove it with: rm " +
+				"/home/u/.redit/redit-pc.0123456789abcdef.sock.",
 		},
 		{
 			"named twice",

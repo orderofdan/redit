@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -49,7 +50,10 @@ func TestReadKey(t *testing.T) {
 func TestSockets(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	for _, name := range []string{"redit-pc.sock", "redit-Bad.sock", "other.sock", "redit-laptop.sock"} {
+	for _, name := range []string{
+		"redit-pc.sock", "redit-Bad.sock", "other.sock", "redit-laptop.sock",
+		"redit-pc.0123456789abcdef.sock", "redit-pc.x.sock",
+	} {
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -65,13 +69,20 @@ func TestSockets(t *testing.T) {
 			owner: 7,
 		},
 		{
+			path:          filepath.Join(dir, "redit-pc.0123456789abcdef.sock"),
+			name:          "pc",
+			key:           filepath.Join(keys, "pc.key"),
+			owner:         7,
+			oneConnection: true,
+		},
+		{
 			path:  filepath.Join(dir, "redit-pc.sock"),
 			name:  "pc",
 			key:   filepath.Join(keys, "pc.key"),
 			owner: 7,
 		},
 	}
-	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+	if !slices.Equal(got, want) {
 		t.Errorf("sockets %+v, want %+v", got, want)
 	}
 }

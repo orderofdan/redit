@@ -77,16 +77,27 @@ func SocketFile(name string) string {
 	return socketPrefix + name + socketSuffix
 }
 
+// connectionIDs are the IDs redit-local ssh gives one connection's socket:
+// 16 lower-case hexadecimal digits.
+var connectionIDs = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
 // SocketName reads a computer's name from a forwarded socket's file name,
-// redit-NAME.sock, and says whether the name is one setup could have given.
-// The name also names the computer's key, so nothing else may pass.
-func SocketName(file string) (string, bool) {
-	name, ok := strings.CutPrefix(file, socketPrefix)
+// redit-NAME.sock, or redit-NAME.ID.sock for a socket redit-local ssh made
+// for one connection, and says whether the name is one setup could
+// have given. The name also names the computer's key, so nothing else may
+// pass. A computer's name has no dot, so the dot marks the ID.
+func SocketName(file string) (name string, oneConnection, ok bool) {
+	rest, ok := strings.CutPrefix(file, socketPrefix)
 	if !ok {
-		return "", false
+		return "", false, false
 	}
-	name, ok = strings.CutSuffix(name, socketSuffix)
-	return name, ok && computerNames.MatchString(name)
+	if rest, ok = strings.CutSuffix(rest, socketSuffix); !ok {
+		return "", false, false
+	}
+	if name, id, dotted := strings.Cut(rest, "."); dotted {
+		return name, true, computerNames.MatchString(name) && connectionIDs.MatchString(id)
+	}
+	return rest, false, computerNames.MatchString(rest)
 }
 
 // maxNameUnits is how long a name may be, in UTF-16 units, as Windows counts:

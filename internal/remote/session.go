@@ -144,14 +144,14 @@ func (ed Editor) connect(ctx context.Context) (Connection, error) {
 	return chosen, err
 }
 
-// sayStale says which stale sockets Connect removed, whatever came after,
-// and which it could not remove. When no helper answered and no socket
+// sayStale says which stale redit-NAME.sock sockets Connect removed,
+// whatever came after, and which stale sockets it could not remove. When no helper answered and no socket
 // accepted, one of them most likely stopped this connection's forward, since
 // a stale socket of this computer's stops it for every later connection, so
 // it says to reconnect.
 func (ed Editor) sayStale(found Found, noHelper bool) {
 	for _, failed := range found.NotRemoved {
-		ed.problem(output.StaleNotRemoved(failed.Path, failed.Err))
+		ed.problem(output.StaleNotRemoved(failed.Path, failed.Err, !failed.OneConnection))
 	}
 	if len(found.Removed) > 0 {
 		ed.say(output.StaleRemoved(found.Removed, noHelper && !found.Reached))
