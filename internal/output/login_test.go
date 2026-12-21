@@ -1,0 +1,76 @@
+package output
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestLoginLines(t *testing.T) {
+	t.Parallel()
+	denied := errors.New("access is denied")
+	checkLines(t, []lineTest{
+		{
+			"on, hidden",
+			LoginOn(false, `C:\Users\u\AppData\Roaming\redit\settings.toml`),
+			`Done: redit-local run starts when you log in, without a window. Set login to "window" in ` +
+				`C:\Users\u\AppData\Roaming\redit\settings.toml for a minimized window instead. Run ` +
+				"redit-local login off to undo this.",
+		},
+		{
+			"on, in a window",
+			LoginOn(true, "settings.toml"),
+			"Done: redit-local run starts when you log in, in a minimized window. Run redit-local login off " +
+				"to undo this.",
+		},
+		{"off", LoginOff(true), "Removed: redit-local run no longer starts when you log in."},
+		{
+			"already off",
+			LoginOff(false),
+			"OK: redit-local run was not set to start when you log in.",
+		},
+		{
+			"too long",
+			LoginTooLong(`C:\long\redit-local.exe`, 260),
+			`Problem: redit-local login on cannot start C:\long\redit-local.exe when you log in, because ` +
+				"Windows starts only commands of at most 260 characters at login. Move redit-local to a folder " +
+				"with a shorter path, then run redit-local login on again.",
+		},
+		{
+			"not changed by on",
+			LoginNotChanged(denied, true),
+			"Problem: redit-local could not change what starts when you log in: access is denied. Check that " +
+				"you can change your own registry settings, then run redit-local login on again.",
+		},
+		{
+			"not changed by off",
+			LoginNotChanged(denied, false),
+			"Problem: redit-local could not change what starts when you log in: access is denied. Check that " +
+				"you can change your own registry settings, then run redit-local login off again.",
+		},
+		{
+			"not here",
+			LoginNotHere(),
+			"Problem: redit-local login does not work on this system yet. Start redit-local run yourself " +
+				"for now.",
+		},
+		{
+			"old Windows",
+			LoginOldWindows(),
+			"Problem: redit-local login needs Windows 11 24H2 or later; this Windows would start redit-local " +
+				"at login in an ordinary window that takes the focus. Start redit-local run yourself in a " +
+				"terminal for now.",
+		},
+		{
+			"usage",
+			LoginUsage(),
+			"Problem: redit-local login needs on or off. Run redit-local login on to start redit-local run " +
+				"when you log in, or redit-local login off to stop that.",
+		},
+		{
+			"window not opened",
+			WindowNotOpened(denied),
+			"Problem: redit-local run could not open its window: access is denied. It runs without one; " +
+				"redit-local log says its lines, and redit-local stop stops it.",
+		},
+	})
+}

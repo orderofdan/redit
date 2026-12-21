@@ -102,7 +102,7 @@ func (s stopper) run(ctx context.Context) int {
 		if ctx.Err() != nil {
 			return exitFailed
 		}
-		return s.done(output.StopNotRunning(s.port))
+		return sayDone(s.out, output.StopNotRunning(s.port))
 	}
 	defer c.Close()
 	_, isVersion := errors.AsType[*proto.VersionError](err)
@@ -112,13 +112,16 @@ func (s stopper) run(ctx context.Context) int {
 	case err == nil:
 		return s.ask(ctx, c)
 	case errors.Is(err, proto.ErrWrongKey):
-		return s.problem(output.StopWrongKey(s.port, stopHint))
+		return sayProblem(s.errs, output.StopWrongKey(s.port, stopHint))
 	case isVersion:
-		return s.problem(output.StopOther(s.port, stopHint))
+		return sayProblem(s.errs, output.StopOther(s.port, stopHint))
 	case s.gone(ctx):
-		return s.done(output.StopDone(nil, s.sessions)) // it stopped meanwhile, as at another stop
+		return sayDone(
+			s.out,
+			output.StopDone(nil, s.sessions),
+		) // it stopped meanwhile, as at another stop
 	default:
-		return s.problem(output.PortInUse(s.port, s.settingsFile))
+		return sayProblem(s.errs, output.PortInUse(s.port, s.settingsFile))
 	}
 }
 
@@ -147,7 +150,7 @@ func dialHelper(ctx context.Context, port int) (net.Conn, error) {
 func (s stopper) ask(ctx context.Context, c helperConn) int {
 	secret, err := readStopSecret(s.stopFile)
 	if err != nil {
-		return s.problem(output.StopNoSecret(s.stopFile, err, stopHint))
+		return sayProblem(s.errs, output.StopNoSecret(s.stopFile, err, stopHint))
 	}
 	_ = c.raw.SetDeadline(time.Now().Add(stopReplyTimeout))
 	err = c.conn.Send(proto.Message{Type: proto.TypeStop, Proof: secret})
@@ -159,19 +162,25 @@ func (s stopper) ask(ctx context.Context, c helperConn) int {
 	case ctx.Err() != nil:
 		return exitFailed
 	case proto.Reported(err, proto.CodeWrongSecret):
-		return s.problem(output.StopSecretRefused(s.port, s.stopFile, stopHint))
+		return sayProblem(s.errs, output.StopSecretRefused(s.port, s.stopFile, stopHint))
 	case err != nil && s.gone(ctx):
-		return s.done(output.StopDone(nil, s.sessions)) // it stopped meanwhile, as at another stop
+		return sayDone(
+			s.out,
+			output.StopDone(nil, s.sessions),
+		) // it stopped meanwhile, as at another stop
 	case errors.Is(err, io.EOF) || errors.Is(err, proto.ErrBadMessage):
-		return s.problem(output.StopOther(s.port, stopHint)) // one from before stop closes at it
+		return sayProblem(
+			s.errs,
+			output.StopOther(s.port, stopHint),
+		) // one from before stop closes at it
 	case err != nil:
-		return s.problem(output.StopFailed(s.port, err))
+		return sayProblem(s.errs, output.StopFailed(s.port, err))
 	case reply.Type == proto.TypeBusy:
-		return s.problem(output.StopRefused(fileNames(reply.Files), s.settingsFile))
+		return sayProblem(s.errs, output.StopRefused(fileNames(reply.Files), s.settingsFile))
 	case reply.Type != proto.TypeStopping:
-		return s.problem(output.StopUnexpected(s.port, string(reply.Type)))
+		return sayProblem(s.errs, output.StopUnexpected(s.port, string(reply.Type)))
 	case reply.Waits:
-		return s.done(output.StopWaiting(fileNames(reply.Files)))
+		return sayDone(s.out, output.StopWaiting(fileNames(reply.Files)))
 	}
 	return s.waitForEnd(ctx, c, fileNames(reply.Files))
 }
@@ -185,9 +194,12 @@ func (s stopper) waitForEnd(ctx context.Context, c helperConn, names []string) i
 	case ctx.Err() != nil:
 		return exitFailed
 	case err == nil || errors.Is(err, os.ErrDeadlineExceeded):
-		return s.problem(output.StopStillRuns(s.port, int(s.endTimeout/time.Second), stopHint))
+		return sayProblem(
+			s.errs,
+			output.StopStillRuns(s.port, int(s.endTimeout/time.Second), stopHint),
+		)
 	}
-	return s.done(output.StopDone(names, s.sessions))
+	return sayDone(s.out, output.StopDone(names, s.sessions))
 }
 
 // fileNames are the names a busy or stopping message gives.
@@ -197,15 +209,4 @@ func fileNames(files []proto.File) []string {
 		names[i] = f.Path
 	}
 	return names
-}
-
-// done says how the stop went well, and gives exitOK.
-func (s stopper) done(line string) int {
-	_ = output.Say(s.out, line) // the terminal is gone if this fails
-	return exitOK
-}
-
-func (s stopper) problem(line string) int {
-	_ = output.Say(s.errs, line) // as for done
-	return exitFailed
 }

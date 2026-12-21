@@ -37,6 +37,9 @@ func TestMain(m *testing.M) {
 	// Tests run in a terminal, or not, as they are started; the Ready line
 	// must not depend on it.
 	inTerminal = func() bool { return true }
+	// Tests never open a window: login = "window" finds none here.
+	windowHere = noWindow
+	noRunKey()
 	os.Exit(m.Run())
 }
 

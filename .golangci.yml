@@ -231,10 +231,10 @@ linters:
         text: os\.Exit
         linters:
           - forbidigo
-      # Calling the Windows Runtime without cgo passes pointers as numbers
-      # (G103) and reads HRESULTs as signed 32-bit values (G115); only these
-      # two, in this one file.
-      - path: internal/local/notify_windows\.go$
+      # Calling the Windows Runtime and the console without cgo passes
+      # pointers as numbers (G103) and reads HRESULTs as signed 32-bit values
+      # (G115); only these two, in these two files.
+      - path: internal/local/(notify|login)_windows(_test)?\.go$
         text: (G103|G115)
         linters:
           - gosec

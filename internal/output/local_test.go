@@ -276,5 +276,11 @@ func TestNotifyLines(t *testing.T) {
 				`open, "wait", to stop once the open files are applied or cancelled, or "now", to stop at once ` +
 				`and keep the edited copies.`,
 		},
+		{
+			"bad login",
+			SettingsBadWord("s.toml", "login", "minimized"),
+			`Problem: the settings file s.toml sets login to "minimized". Use "hidden", to start redit-local run ` +
+				`at login without a window, or "window", to start it in a minimized window.`,
+		},
 	})
 }

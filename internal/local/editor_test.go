@@ -196,7 +196,7 @@ func TestSaveProblem(t *testing.T) {
 // the first when asked; where it knows none, it says so.
 func TestRunEditor(t *testing.T) {
 	placesIn(t)
-	file, _ := SettingsFile()
+	file := settingsFileIn(t)
 	found := InstalledEditors()
 	var out, errs strings.Builder
 	status := Main([]string{"editor"}, strings.NewReader("1\n"), &out, &errs)
@@ -221,7 +221,7 @@ func TestRunEditor(t *testing.T) {
 // none.
 func TestRunEditorCases(t *testing.T) {
 	placesIn(t)
-	file, _ := SettingsFile()
+	file := settingsFileIn(t)
 	run := func(ctx context.Context, found []EditorRule) (int, string, string) {
 		var out, errs strings.Builder
 		status := runEditor(

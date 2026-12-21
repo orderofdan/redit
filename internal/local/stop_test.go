@@ -399,9 +399,7 @@ func TestRunWithoutTerminal(t *testing.T) {
 	placesIn(t)
 	port := freePort(t)
 	writeSetup(t, port)
-	settingsFile, _ := SettingsFile()
-	text, _ := os.ReadFile(settingsFile) //nolint:gosec // G304: the test's own file.
-	writeFiles(t, map[string]string{settingsFile: string(text) + "notifications = 'all'\n"})
+	addSetting(t, "notifications = 'all'\n")
 	seen := &notices{}
 	notifyHere, inTerminal = seen.notify, func() bool { return false }
 	t.Cleanup(func() { notifyHere, inTerminal = noNotify, func() bool { return true } })
@@ -410,22 +408,7 @@ func TestRunWithoutTerminal(t *testing.T) {
 	go func() { status <- Run(t.Context(), out, errs) }()
 	ready := output.HelperReady(port, false)
 	says(t, out, ready)
-	if stopped := Main(
-		[]string{"stop"},
-		strings.NewReader(""),
-		io.Discard,
-		io.Discard,
-	); stopped != exitOK {
-		t.Errorf("redit-local stop gave %d", stopped)
-	}
-	select {
-	case got := <-status:
-		if got != exitOK {
-			t.Errorf("redit-local run gave %d", got)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("redit-local run did not stop")
-	}
+	stopRun(t, status)
 	if !slices.Contains(seen.all(), notification{ready, false}) {
 		t.Errorf("notifications %v, want the Ready line", seen.all())
 	}
