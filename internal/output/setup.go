@@ -195,16 +195,29 @@ func ChangePrivateDir(host string) string {
 
 // ChangeConfig says setup will add or replace its lines for host in the SSH
 // config.
-func ChangeConfig(file, host string, lines []string, replace bool) string {
+func ChangeConfig(file, host string, lines []string, replace, tagged bool) string {
 	verb := "add these lines for " + host + " to "
 	if replace {
 		verb = "replace setup's lines for " + host + " in "
 	}
-	return "Change: " + verb + file + ", between two comment lines that mark them as setup's: Host " + host +
-		", then " + strings.Join(
-		lines,
-		", then ",
-	) + "."
+	change := "Change: " + verb + file + ", between two comment lines that mark them as setup's: " +
+		strings.Join(lines, ", then ")
+	if tagged {
+		// Screen readers leave the ! of !tagged unsaid, which reverses the line.
+		change += "; plain ssh " + host + " uses these lines, and redit-local ssh skips them"
+	}
+	return change + "."
+}
+
+// ConfigNeedsNewerSSH says the SSH config holds setup's Match line for host,
+// which an ssh on this computer is too old for, so ssh refuses the file.
+func ConfigNeedsNewerSSH(file, host string) string {
+	return problem(
+		file+" holds setup's Match line for "+host+", which an ssh on this computer older than 9.4 cannot read, "+
+			"so it refuses the whole file",
+		"Update ssh to 9.4 or later, or remove setup's lines for "+host+" from "+file+
+			" and run redit-local setup "+host+" again.",
+	)
 }
 
 // ChangeStartup says setup will add or replace its lines that set VISUAL and

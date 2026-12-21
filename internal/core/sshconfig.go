@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -119,18 +120,57 @@ var ErrBrokenBlock = errors.New(
 // carriage return.
 var ErrConfigEncoding = errors.New("is not saved as plain UTF-8 text without a byte order mark")
 
+// SSHTag is the tag redit-local ssh gives its connections (ssh -P), so that
+// setup's lines, written with HostHeader's Match form, make no forward of
+// their own for them (RD-4.5).
+const SSHTag = "redit-local-ssh"
+
+// sshVersions read the version from what ssh -V prints, such as
+// "OpenSSH_10.3p1, OpenSSL ..." or "OpenSSH_for_Windows_9.5p2, LibreSSL ...".
+var sshVersions = regexp.MustCompile(`OpenSSH_(?:for_Windows_)?(\d+)\.(\d+)`)
+
+// TagsWork says whether the ssh that printed version, as ssh -V prints it,
+// knows Match tagged and ssh -P, which OpenSSH 9.4 added; an older ssh
+// refuses a config that uses them, for every host.
+func TagsWork(version string) bool {
+	m := sshVersions.FindStringSubmatch(version)
+	if m == nil {
+		return false
+	}
+	major, errMajor := strconv.Atoi(m[1])
+	minor, errMinor := strconv.Atoi(m[2])
+	return errMajor == nil && errMinor == nil && (major > 9 || major == 9 && minor >= 4)
+}
+
+// HostHeader is the line that starts setup's lines for host: Host HOST, or,
+// when tagged, a Match line that applies to host unless the connection
+// carries SSHTag, so redit-local ssh makes only its own forward while plain
+// ssh is unchanged. The originalhost criterion matches the name as typed,
+// as Host does, but in any letter case, where Host keeps the case (checked
+// with OpenSSH 10.3p1 and 9.5p2).
+func HostHeader(host string, tagged bool) string {
+	if tagged {
+		return matchHeader + host + " !tagged " + SSHTag
+	}
+	return "Host " + host
+}
+
 // SetHostBlock gives the SSH config with redit's block for host holding
-// lines, as a Host section: the block replaced where it is, or added at the
+// lines, under HostHeader: the block replaced where it is, or added at the
 // end, after a blank line. Everything between the block's markers is setup's
 // and is replaced, lines a user added there included, as a comment in the
 // block says. Every line outside it stays as it was, and the config's line
 // endings are kept. It reports no change when the block was already there as
 // it should be.
-func SetHostBlock(config, host string, lines []string) (result string, changed bool, err error) {
+func SetHostBlock(
+	config, host string,
+	lines []string,
+	tagged bool,
+) (result string, changed bool, err error) {
 	if hostErr := CheckHost(host); hostErr != nil {
 		return config, false, hostErr
 	}
-	body := []string{"Host " + host}
+	body := []string{HostHeader(host, tagged)}
 	for _, line := range lines {
 		body = append(body, "    "+line)
 	}
@@ -170,6 +210,24 @@ func setBlock(text, name string, body []string) (result string, changed bool, er
 	default:
 		return text[:start] + wanted + text[end:], true, nil
 	}
+}
+
+// matchHeader starts the Match form of HostHeader.
+const matchHeader = "Match originalhost "
+
+// HasTaggedBlock says whether the config holds setup's block for host in the
+// Match form, which an ssh older than 9.4 refuses, with the whole config.
+func HasTaggedBlock(config, host string) bool {
+	start, end, err := findBlock(config, host)
+	if err != nil || start < 0 {
+		return false
+	}
+	for line := range strings.Lines(config[start:end]) {
+		if strings.HasPrefix(strings.TrimSpace(line), matchHeader) {
+			return true
+		}
+	}
+	return false
 }
 
 // HasHostBlock says whether the config already holds setup's block for host.

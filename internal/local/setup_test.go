@@ -135,7 +135,7 @@ func TestSetupUnchanged(t *testing.T) {
 		s.server.answers = []string{
 			probeAnswer(core.Sum(key), core.Sum(testProgram), core.DirPrivate),
 		}
-		config, _, _ := core.SetHostBlock("", "web1", []string{forward})
+		config, _, _ := core.SetHostBlock("", "web1", []string{forward}, false)
 		s.config(t, config)
 		if s.Run(t.Context()) != exitOK || s.out.String() != want+"\n" ||
 			len(s.server.scripts) != 1 {
@@ -246,7 +246,7 @@ func TestSetupStartup(t *testing.T) {
 			written, _, _ := core.SetProfileBlock(tt.text, profile)
 			after := strings.Replace(done, startupLines("/home/dan"), startupAnswer(written), 1)
 			s.server.answers = []string{before, after}
-			config, _, _ := core.SetHostBlock("", "web1", []string{forward})
+			config, _, _ := core.SetHostBlock("", "web1", []string{forward}, false)
 			s.config(t, config)
 			s.Run(t.Context())
 			if want := strings.Join(tt.want, "\n") + "\n"; s.out.String() != want {
@@ -480,6 +480,117 @@ func configCase(t *testing.T, config string) aSetup {
 		s.config(t, config)
 	}
 	return s
+}
+
+// With an ssh that knows tags, setup writes its lines in the Match form that
+// redit-local ssh skips, replacing a block of the Host form; with an older
+// ssh, or none that answers, the Host form, replacing a Match block; and a
+// block already in the form wanted is left as it is.
+func TestSetupTaggedConfig(t *testing.T) {
+	t.Parallel()
+	block := func(tagged bool) string {
+		config, _, _ := core.SetHostBlock("", "web1", []string{forward}, tagged)
+		return config
+	}
+	tests := []struct {
+		name, config    string
+		versions        []string
+		versionErr      error
+		tagged, changed bool
+	}{
+		{"new, with tags", "", []string{"OpenSSH_9.6p1 Ubuntu"}, nil, true, true},
+		{
+			"Host form replaced", block(false),
+			[]string{"OpenSSH_10.3p1", "OpenSSH_for_Windows_9.5p2, LibreSSL"},
+			nil, true, true,
+		},
+		{"Match form kept", block(true), []string{"OpenSSH_10.3p1"}, nil, true, false},
+		{
+			"one ssh older",
+			"",
+			[]string{"OpenSSH_10.3p1", "OpenSSH_for_Windows_8.1p1"},
+			nil,
+			false,
+			true,
+		},
+		{"ssh -V fails", "", nil, errors.New("not found"), false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := configCase(t, tt.config)
+			s.SSHVersions = func(context.Context) ([]string, error) { return tt.versions, tt.versionErr }
+			if status := s.Run(t.Context()); status != exitOK {
+				t.Fatalf("status %d, errors %q", status, s.err)
+			}
+			if got, _ := readTestFile(s.ConfigFile); string(got) != block(tt.tagged) {
+				t.Errorf("the config holds %q, want %q", got, block(tt.tagged))
+			}
+			question := output.ChangeConfig(
+				s.ConfigFile,
+				"web1",
+				[]string{core.HostHeader("web1", tt.tagged), forward},
+				tt.config != "", tt.tagged,
+			)
+			if asked := strings.Contains(s.out.String(), question); asked != tt.changed {
+				t.Errorf("asked %v, want %v: %q", asked, tt.changed, s.out)
+			}
+		})
+	}
+}
+
+// redit-local doctor HOST, with an ssh that knows tags, says a server whose
+// block is in the Match form is ready, and one in the Host form needs setup,
+// listing the change setup would make.
+func TestDoctorHostTaggedConfig(t *testing.T) {
+	t.Parallel()
+	tags := func(context.Context) ([]string, error) { return []string{"OpenSSH_10.3p1"}, nil }
+	for _, tagged := range []bool{true, false} {
+		config, _, _ := core.SetHostBlock("", "web1", []string{forward}, tagged)
+		s := configCase(t, config)
+		s.Check, s.SSHVersions = true, tags
+		status := s.Run(t.Context())
+		if tagged && (status != exitOK || s.out.String() != output.DoctorServerReady("web1")+"\n") {
+			t.Errorf("Match form: status %d, said %q, errors %q", status, s.out, s.err)
+		}
+		change := output.ChangeConfig(
+			s.ConfigFile,
+			"web1",
+			[]string{core.HostHeader("web1", true), forward},
+			true,
+			true,
+		)
+		if !tagged && (status != exitFailed || !strings.Contains(s.out.String(), change) ||
+			!strings.Contains(s.err.String(), output.DoctorNeedsSetup("web1"))) {
+			t.Errorf("Host form: status %d, said %q, errors %q", status, s.out, s.err)
+		}
+	}
+}
+
+// A config that holds setup's Match form, with an ssh on this computer that
+// is too old for it, stops setup before it reaches the server, since that
+// ssh refuses the whole config, and doctor HOST and doctor say the same.
+func TestSetupOldSSHMeetsMatch(t *testing.T) {
+	t.Parallel()
+	config, _, _ := core.SetHostBlock("", "web1", []string{forward}, true)
+	old := func(context.Context) ([]string, error) { return []string{"OpenSSH_10.3p1", "OpenSSH_8.1p1"}, nil }
+	for _, check := range []bool{false, true} {
+		s := configCase(t, config)
+		s.Check = check
+		s.SSHVersions = old
+		want := output.ConfigNeedsNewerSSH(s.ConfigFile, "web1") + "\n"
+		if s.Run(t.Context()) != exitFailed || s.err.String() != want ||
+			len(s.server.scripts) != 0 {
+			t.Errorf("check %v: errors %q, %d scripts", check, s.err, len(s.server.scripts))
+		}
+	}
+	d := doctorFor(t, 1, nil, forwardTo(1))
+	d.SSHVersions = old
+	writeFiles(t, map[string]string{d.ConfigFile: config})
+	d.forwards(t.Context(), 1)
+	if want := output.ConfigNeedsNewerSSH(d.ConfigFile, "web1") + "\n"; d.errs.String() != want {
+		t.Errorf("doctor said %q", d.errs.String())
+	}
 }
 
 // A config ssh cannot read, or reads without setup's lines, is put back as
@@ -738,7 +849,7 @@ func TestSetupCheck(t *testing.T) {
 			1,
 		)
 		s.server.answers = []string{answer}
-		config, _, _ := core.SetHostBlock("", "web1", []string{forward})
+		config, _, _ := core.SetHostBlock("", "web1", []string{forward}, false)
 		s.config(t, config)
 		if s.Run(t.Context()) != exitFailed ||
 			s.err.String() != output.DoctorCannotSetUp("web1")+"\n" ||
