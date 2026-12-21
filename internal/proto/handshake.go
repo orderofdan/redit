@@ -67,8 +67,8 @@ func Reported(err error, code Code) bool {
 // The labels that keep the two proofs apart, so neither side's proof can be
 // sent back as the other's.
 const (
-	helperLabel = "redit/1 helper proof"
-	reditLabel  = "redit/1 redit proof"
+	helperLabel = "redit/2 helper proof"
+	reditLabel  = "redit/2 redit proof"
 )
 
 // A Conn is a connection after a successful handshake. Only a Conn sends and

@@ -66,6 +66,17 @@ func TestLocal(t *testing.T) {
 				` sets several_files to a whole number. It must be "tabs" or "windows", in quotes.`,
 		},
 		{
+			"editor_waits as text",
+			SettingsWrongType(file, "editor_waits", "text"),
+			"Problem: the settings file " + file + " sets editor_waits to text. It must be true or false, without quotes.",
+		},
+		{
+			"waits without a command",
+			SettingsWaitsWithoutCommand(file),
+			"Problem: the settings file " + file + " sets editor_waits without editor_command. Remove editor_waits; " +
+				"it is for an editor given by editor_command, and the built-in editors know whether they wait.",
+		},
+		{
 			"bad several files",
 			SettingsBadSeveralFiles(file, "tab"),
 			"Problem: the settings file " + file + ` sets several_files to "tab". Use "tabs", to open several ` +

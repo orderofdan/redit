@@ -10,14 +10,15 @@ import (
 
 // An EditorRule is a built-in way to start an editor (docs/research/local-editors.md):
 // its name in the settings, the name the user hears, the program, and the
-// arguments before the file's path. Whether an editor waits for its window
-// comes with wait mode in M3. A rule finds its program where it is
+// arguments before the file's path. A rule finds its program where it is
 // installed: exe is the program's file name, which the system's list of
 // installed programs may hold, "" for a program that is only ever at its
 // places, and places are the usual paths, tried after. A rule with oneFile
 // set is an editor that opens one file per start, such as classic Notepad.
 // The option lineArg starts the editor at a line, followed by the number with
-// no space, such as Notepad++'s -n; it is "" for an editor without one.
+// no space, such as Notepad++'s -n; it is "" for an editor without one. A
+// rule that waits is an editor whose process stays until its window closes,
+// so closing it applies (decision 0005).
 type EditorRule struct {
 	Name    string
 	Display string
@@ -27,6 +28,7 @@ type EditorRule struct {
 	places  []string
 	oneFile bool
 	lineArg string
+	waits   bool // the editor's process stays until its window closes
 }
 
 // AtLine is the rule with its option to start at the line added to its
@@ -130,6 +132,8 @@ func (e *SettingsError) Problem() string {
 		return output.SettingsUnknownRule(e.File, e.Value, RuleNames())
 	case SettingsEmptyCommand:
 		return output.SettingsEmptyCommand(e.File)
+	case SettingsWaitsWithoutCommand:
+		return output.SettingsWaitsWithoutCommand(e.File)
 	default:
 		return output.SettingsNoEditor(e.File)
 	}

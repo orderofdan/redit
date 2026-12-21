@@ -210,13 +210,13 @@ func TestHandshakeFramesAreSmall(t *testing.T) {
 // this version does not know, and both report the two versions.
 func TestOtherVersionIsRefused(t *testing.T) {
 	t.Parallel()
-	s := rawScript(t, []byte(`{"type":"hello","version":2,"challenge":"","future":true}`))
+	s := rawScript(t, []byte(`{"type":"hello","version":3,"challenge":"","future":true}`))
 	_, err := HandshakeHelper(s, testKey, zeros{})
 	var version *VersionError
-	if !errors.As(err, &version) || version.Ours != 1 || version.Theirs != 2 {
-		t.Fatalf("helper error %v, want a VersionError 1 and 2", err)
+	if !errors.As(err, &version) || version.Ours != Version || version.Theirs != 3 {
+		t.Fatalf("helper error %v, want a VersionError %d and 3", err, Version)
 	}
-	if want := "this side speaks protocol version 1 and the other side version 2"; err.Error() != want {
+	if want := "this side speaks protocol version 2 and the other side version 3"; err.Error() != want {
 		t.Errorf("error says %q, want %q", err, want)
 	}
 	sent := s.sent(t)
@@ -224,13 +224,13 @@ func TestOtherVersionIsRefused(t *testing.T) {
 		t.Fatalf("helper sent %+v, want the version error", sent)
 	}
 	for _, reply := range []*script{
-		newScript(t, Message{Type: TypeError, Code: CodeVersion, Version: 2}),
-		rawScript(t, []byte(`{"type":"error","code":"version","version":2,"future":true}`)),
+		newScript(t, Message{Type: TypeError, Code: CodeVersion, Version: 3}),
+		rawScript(t, []byte(`{"type":"error","code":"version","version":3,"future":true}`)),
 	} {
 		_, err := HandshakeRedit(reply, testKey, zeros{})
-		if !errors.As(err, &version) || version.Theirs != 2 ||
-			err.Error() != "this side speaks protocol version 1 and the other side version 2" {
-			t.Errorf("redit error %v, want a VersionError naming version 2", err)
+		if !errors.As(err, &version) || version.Theirs != 3 ||
+			err.Error() != "this side speaks protocol version 2 and the other side version 3" {
+			t.Errorf("redit error %v, want a VersionError naming version 3", err)
 		}
 	}
 	own := newScript(t, Message{Type: TypeError, Code: CodeVersion, Version: Version})

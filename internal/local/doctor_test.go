@@ -196,7 +196,7 @@ func TestDoctorProblems(t *testing.T) {
 		t.Cleanup(func() { _ = ln.Close() })
 		go func() {
 			if c, err := ln.Accept(); err == nil {
-				testutil.AnswerVersion2(c)
+				testutil.AnswerOtherVersion(c)
 				_ = c.Close()
 			}
 		}()
@@ -208,7 +208,7 @@ func TestDoctorProblems(t *testing.T) {
 		d.Run(t.Context())
 		want := output.DoctorHelperVersion(
 			addr.Port,
-			&proto.VersionError{Ours: proto.Version, Theirs: 2},
+			&proto.VersionError{Ours: proto.Version, Theirs: 3},
 		)
 		if d.errs.String() != want+"\n" {
 			t.Errorf("problems %q, want %q", d.errs.String(), want)

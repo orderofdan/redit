@@ -30,6 +30,7 @@ type Settings struct {
 	Port          int
 	Editor        string
 	EditorCommand []string
+	EditorWaits   bool // editor_command's program stays until its window closes
 	WindowPerFile bool
 }
 
@@ -39,6 +40,7 @@ const (
 	keyEditor        = "editor"
 	keyEditorCommand = "editor_command"
 	keySeveralFiles  = "several_files"
+	keyEditorWaits   = "editor_waits"
 )
 
 // The values of several_files.
@@ -49,23 +51,24 @@ const (
 
 // settingsKeys are all the keys a settings file may hold; SaveEditor writes
 // each that it keeps.
-var settingsKeys = []string{keyPort, keyEditor, keyEditorCommand, keySeveralFiles}
+var settingsKeys = []string{keyPort, keyEditor, keyEditorCommand, keyEditorWaits, keySeveralFiles}
 
 // A SettingsKind is what is wrong with a settings file.
 type SettingsKind int
 
 // The kinds of settings problems; output words each one.
 const (
-	SettingsUnreadable      SettingsKind = iota // the file cannot be read
-	SettingsNotTOML                             // the file is not valid TOML; Line says where
-	SettingsUnknownKeys                         // Keys are not settings
-	SettingsWrongType                           // Key's value has the wrong type, Found
-	SettingsBadPort                             // Value is not a port
-	SettingsBadSeveralFiles                     // Value is not a way to open several files
-	SettingsBothEditors                         // editor and editor_command are both set
-	SettingsUnknownRule                         // Value names no built-in rule
-	SettingsEmptyCommand                        // editor_command has no program
-	SettingsNoEditor                            // no editor, and no default here
+	SettingsUnreadable          SettingsKind = iota // the file cannot be read
+	SettingsNotTOML                                 // the file is not valid TOML; Line says where
+	SettingsUnknownKeys                             // Keys are not settings
+	SettingsWrongType                               // Key's value has the wrong type, Found
+	SettingsBadPort                                 // Value is not a port
+	SettingsBadSeveralFiles                         // Value is not a way to open several files
+	SettingsBothEditors                             // editor and editor_command are both set
+	SettingsUnknownRule                             // Value names no built-in rule
+	SettingsEmptyCommand                            // editor_command has no program
+	SettingsWaitsWithoutCommand                     // editor_waits is set without editor_command
+	SettingsNoEditor                                // no editor, and no default here
 )
 
 // SettingsError is a settings file redit-local cannot use, with what is wrong.
@@ -149,7 +152,7 @@ func fromRaw(raw map[string]any) (Settings, *SettingsError) {
 			return Settings{}, problem
 		}
 	}
-	for _, read := range []func(map[string]any, *Settings) *SettingsError{readEditor, readCommand} {
+	for _, read := range []func(map[string]any, *Settings) *SettingsError{readEditor, readCommand, readWaits} {
 		if problem := read(raw, &s); problem != nil {
 			return s.withoutEditor(), problem
 		}
@@ -160,8 +163,27 @@ func fromRaw(raw map[string]any) (Settings, *SettingsError) {
 // withoutEditor is the settings without the editor, for a problem only with
 // the editor: the rest is good, for setup and SaveEditor.
 func (s Settings) withoutEditor() Settings {
-	s.Editor, s.EditorCommand = "", nil
+	s.Editor, s.EditorCommand, s.EditorWaits = "", nil, false
 	return s
+}
+
+// readWaits reads editor_waits, which says whether editor_command's program
+// stays until its window closes, as code --wait does; built-in rules know it
+// of their editor, so it goes only with editor_command.
+func readWaits(raw map[string]any, s *Settings) *SettingsError {
+	value, ok := raw[keyEditorWaits]
+	if !ok {
+		return nil
+	}
+	waits, isBool := value.(bool)
+	switch {
+	case !isBool:
+		return &SettingsError{Kind: SettingsWrongType, Key: keyEditorWaits, Found: valueKind(value)}
+	case s.EditorCommand == nil:
+		return &SettingsError{Kind: SettingsWaitsWithoutCommand}
+	}
+	s.EditorWaits = waits
+	return nil
 }
 
 func readSeveral(raw map[string]any, s *Settings) *SettingsError {
@@ -305,10 +327,11 @@ func loadForChoice(file string) (Settings, error) {
 // choice of editor replaces.
 func (e *SettingsError) editorOnly() bool {
 	switch e.Kind {
-	case SettingsUnknownRule, SettingsEmptyCommand, SettingsBothEditors, SettingsNoEditor:
+	case SettingsUnknownRule, SettingsEmptyCommand, SettingsBothEditors, SettingsNoEditor,
+		SettingsWaitsWithoutCommand:
 		return true
 	case SettingsWrongType:
-		return e.Key == keyEditor || e.Key == keyEditorCommand
+		return e.Key == keyEditor || e.Key == keyEditorCommand || e.Key == keyEditorWaits
 	default:
 		return false
 	}
@@ -319,13 +342,13 @@ const settingsHeader = "# redit-local's settings (docs/SETTINGS.md). redit-local
 	"this file when you choose an editor.\n"
 
 // SaveEditor writes the settings file with the built-in editor rule chosen,
-// making its folder when missing. It keeps the port and several_files; any editor or
-// editor_command is replaced, and comments are not kept. A file with any
+// making its folder when missing. It keeps the port and several_files; any editor,
+// editor_command and editor_waits are replaced, and comments are not kept. A file with any
 // other problem is left as it is, and its problem returned, so nothing in it
 // is lost. The file is written whole under a new name and renamed into
 // place, so redit-local never reads half of it; it is redit-local's own file,
 // not one the user edits, so the safety rules for those do not apply. Its
-// keys are port, several_files and the editor's two (settingsKeys), so
+// keys are port, several_files and the editor's three (settingsKeys), so
 // nothing else is lost.
 func SaveEditor(file, rule string) error {
 	s, err := loadForChoice(file)

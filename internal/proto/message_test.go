@@ -26,6 +26,7 @@ func validMessages() []Message {
 		{Type: TypeFetch},
 		{Type: TypeContent, Files: files},
 		{Type: TypeDone, Outcome: OutcomeSaved},
+		{Type: TypeClosed},
 	}
 }
 
@@ -198,6 +199,11 @@ func TestBadMessagesAreRefused(t *testing.T) {
 			"ready with text",
 			`{"type":"ready","text":"hi"}`,
 			"the ready message has fields of another type",
+		},
+		{
+			"closed with an editor",
+			`{"type":"closed","editor":"Notepad++"}`,
+			"the closed message has fields of another type",
 		},
 		{
 			"code not a word",

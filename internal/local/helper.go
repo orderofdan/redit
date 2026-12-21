@@ -1,6 +1,7 @@
 package local
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -38,7 +39,16 @@ type Helper struct {
 	// editorExited, when set, hears when an editor the helper started exits.
 	// Tests use it to know the fake editor has run.
 	editorExited func(error)
+	// handedOn is how soon after starting an editor that waits may exit and
+	// still be taken as having handed the files to another program rather
+	// than closed; zero means handOnTime. Tests shorten it.
+	handedOn time.Duration
 }
+
+// handOnTime is how soon an editor that should wait for its window may exit
+// and still be taken as having handed the files on, as the launcher of the
+// Notepad from the Microsoft Store does at once, rather than as closed.
+const handOnTime = 3 * time.Second
 
 // Serve answers connections on ln until ctx ends. Then it closes the listener
 // and every connection, and waits for their sessions to end, each keeping its
@@ -80,22 +90,24 @@ func (h *Helper) serve(ctx context.Context, raw net.Conn) {
 		paths[i] = f.Path
 	}
 	names := core.DisplayNames(paths) // as redit names them
-	s, editor, err := h.open(open, paths, names)
+	out := &sender{raw: raw, conn: conn}
+	o, err := h.open(open, paths, names)
 	if err != nil {
 		h.openProblem(err, names)
-		_ = send(
-			raw,
-			conn,
-			proto.Message{Type: proto.TypeError, Code: proto.CodeNotOpened},
-		) // redit reports it either way
+		// redit reports it either way
+		_ = out.send(proto.Message{Type: proto.TypeError, Code: proto.CodeNotOpened})
 		return
 	}
 	outcome := proto.Outcome("")
-	if send(raw, conn, proto.Message{Type: proto.TypeOpened, Editor: editor.Display}) == nil {
-		h.say(output.HelperOpened(names, open.Host, editor.Display))
-		outcome = h.answer(raw, conn, s, names)
+	opened := proto.Message{Type: proto.TypeOpened, Editor: o.editor.Display, Waits: o.editor.waits}
+	if out.send(opened) == nil {
+		h.say(output.HelperOpened(names, open.Host, o.editor.Display))
+		answered := make(chan struct{})
+		go tellClosed(out, o.closed, answered)
+		outcome = h.answer(out, conn, o.session, names)
+		close(answered)
 	}
-	h.finish(ctx, s, names, open.Host, outcome)
+	h.finish(ctx, o.session, names, open.Host, outcome)
 }
 
 // greet runs the handshake, then reads the files to open, each under a
@@ -122,15 +134,23 @@ func (h *Helper) greet(raw net.Conn) (*proto.Conn, proto.Message, bool) {
 	return conn, open, true
 }
 
+// An openSession is a session's folder, the editor that opened its files,
+// and a channel closed when that editor, one that waits, has closed.
+type openSession struct {
+	session *Session
+	editor  EditorRule
+	closed  <-chan struct{}
+}
+
 // open makes the session's folder, writes the files and starts the editor. A
 // session that does not open leaves no folder, since nothing was edited yet,
 // unless an editor started before a later start failed: that editor may still
 // save its copy, so the folder stays, for RemoveOld, and the helper says
 // where the copies are and that nothing is written from them.
-func (h *Helper) open(m proto.Message, paths, names []string) (*Session, EditorRule, error) {
+func (h *Helper) open(m proto.Message, paths, names []string) (openSession, error) {
 	s, err := NewSession(h.Sessions, paths, time.Now())
 	if err != nil {
-		return nil, EditorRule{}, err
+		return openSession{}, err
 	}
 	editor := h.editorFor(m)
 	for i, f := range m.Files {
@@ -142,19 +162,20 @@ func (h *Helper) open(m proto.Message, paths, names []string) (*Session, EditorR
 	if err == nil {
 		wait, err = editor.Start(s.Files, h.Settings.WindowPerFile)
 	}
+	closed := make(chan struct{})
 	if wait != nil {
-		go h.collect(wait)
+		go h.collect(wait, editor.waits, closed)
 	}
 	switch {
 	case err != nil && wait == nil:
 		_ = s.Remove() // a failure leaves the copies for RemoveOld
-		return nil, EditorRule{}, err
+		return openSession{}, err
 	case err != nil:
 		_ = s.Close() // the folder stays; only the handle goes
 		h.say(output.HelperKept(names, s.Files, output.KeptNotAllOpened))
-		return nil, EditorRule{}, err
+		return openSession{}, err
 	}
-	return s, editor, nil
+	return openSession{session: s, editor: editor, closed: closed}, nil
 }
 
 // editorFor is the editor that opens a session's files: the chosen one,
@@ -169,19 +190,33 @@ func (h *Helper) editorFor(m proto.Message) EditorRule {
 	return editor
 }
 
-// collect waits for the editors of a session to end. The helper does not
-// wait for the editor until M3; this only collects it when it closes, and its
-// exit status means nothing to the session.
-func (h *Helper) collect(wait func() error) {
+// collect waits for the editors of a session to end. For an editor that
+// waits, that is its window closing, which closes closed so redit is told,
+// unless it came within the hand-on time; the exit status means nothing.
+func (h *Helper) collect(wait func() error, waits bool, closed chan<- struct{}) {
+	started := time.Now()
 	err := wait()
+	if waits && time.Since(started) >= cmp.Or(h.handedOn, handOnTime) {
+		close(closed)
+	}
 	if h.editorExited != nil {
 		h.editorExited(err)
 	}
 }
 
+// tellClosed tells redit, once, that the editor that waits has closed, unless
+// the session ended first (decision 0005, Update 2026-12-20).
+func tellClosed(out *sender, closed, answered <-chan struct{}) {
+	select {
+	case <-closed:
+		_ = out.send(proto.Message{Type: proto.TypeClosed}) // a session that ended takes nothing
+	case <-answered:
+	}
+}
+
 // answer sends the edited copies whenever redit fetches them, until redit
 // says how the session ended. A connection that ends first gives no outcome.
-func (h *Helper) answer(raw net.Conn, conn *proto.Conn, s *Session, names []string) proto.Outcome {
+func (h *Helper) answer(out *sender, conn *proto.Conn, s *Session, names []string) proto.Outcome {
 	for {
 		m, err := conn.Receive()
 		if err != nil {
@@ -189,7 +224,7 @@ func (h *Helper) answer(raw net.Conn, conn *proto.Conn, s *Session, names []stri
 		}
 		switch m.Type {
 		case proto.TypeFetch:
-			if send(raw, conn, h.fetch(s, names)) != nil {
+			if out.send(h.fetch(s, names)) != nil {
 				return ""
 			}
 		case proto.TypeDone:
@@ -221,13 +256,23 @@ func (h *Helper) fetch(s *Session, names []string) proto.Message {
 	return proto.Message{Type: proto.TypeContent, Files: files}
 }
 
+// A sender sends a session's messages one at a time: redit's answers and the
+// editor's close come from different goroutines.
+type sender struct {
+	mu   sync.Mutex
+	raw  net.Conn
+	conn *proto.Conn
+}
+
 // send sends one message, giving redit sendTimeout to take it, so a stalled
 // connection cannot hold the session forever.
-func send(raw net.Conn, conn *proto.Conn, m proto.Message) error {
-	if err := raw.SetWriteDeadline(time.Now().Add(sendTimeout)); err != nil {
+func (s *sender) send(m proto.Message) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.raw.SetWriteDeadline(time.Now().Add(sendTimeout)); err != nil {
 		return err //nolint:wrapcheck // only tells the session to end.
 	}
-	return conn.Send(m)
+	return s.conn.Send(m)
 }
 
 // finish removes the copies after a session that saved or changed nothing,

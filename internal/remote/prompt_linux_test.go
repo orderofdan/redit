@@ -79,7 +79,7 @@ type askResult struct {
 func ask(slave *os.File, stop <-chan struct{}) <-chan askResult {
 	done := make(chan askResult, 1)
 	go func() {
-		answer, err := Ask(slave, stop)
+		answer, err := Ask(slave, stop, nil)
 		done <- askResult{answer, err}
 	}()
 	return done
@@ -221,7 +221,36 @@ func TestAskNotATerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = f.Close() })
-	if answer, err := Ask(f, nil); err == nil || answer != core.Cancel {
+	if answer, err := Ask(f, nil, nil); err == nil || answer != core.Cancel {
 		t.Errorf("answer %v, error %v; want cancel with an error", answer, err)
+	}
+}
+
+// The editor closing answers core.Closed, restores the terminal, and leaves
+// a line typed afterwards for the program that reads the terminal next.
+func TestAskClosed(t *testing.T) {
+	t.Parallel()
+	master, slave := openPty(t)
+	closed := make(chan struct{})
+	done := make(chan askResult, 1)
+	go func() {
+		answer, err := Ask(slave, nil, closed)
+		done <- askResult{answer, err}
+	}()
+	waitForRaw(t, slave)
+	close(closed)
+	if r := result(t, done); r.answer != core.Closed || r.err != nil {
+		t.Fatalf("answer %v, error %v; want Closed", r.answer, r.err)
+	}
+	if !lineMode(t, slave) {
+		t.Error("the terminal was left in raw mode")
+	}
+	typeKeys(t, master, "y\n")
+	if err := slave.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 16)
+	if n, err := slave.Read(buf); err != nil || string(buf[:n]) != "y\n" {
+		t.Errorf("the next reader got %q, error %v; want the typed line", buf[:n], err)
 	}
 }

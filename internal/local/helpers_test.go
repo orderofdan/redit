@@ -77,7 +77,9 @@ func writeFiles(t *testing.T, files map[string]string) {
 }
 
 // writeRunSettings writes settings for the port with the editor as its command,
-// where redit-local looks for them; placesIn must come first.
+// one that waits for its window, where redit-local looks for them; placesIn
+// must come first. The fake editor exits at once unless told to stay, which
+// the helper takes as handing the files on, so the prompt stays.
 func writeRunSettings(t *testing.T, port int, editor string) {
 	t.Helper()
 	settingsFile, err := SettingsFile()
@@ -85,7 +87,8 @@ func writeRunSettings(t *testing.T, port int, editor string) {
 		t.Fatal(err)
 	}
 	writeFiles(t, map[string]string{
-		settingsFile: "port = " + strconv.Itoa(port) + "\neditor_command = ['" + editor + "']\n",
+		settingsFile: "port = " + strconv.Itoa(port) + "\neditor_command = ['" + editor + "']\n" +
+			"editor_waits = true\n",
 	})
 }
 

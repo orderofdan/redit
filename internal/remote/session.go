@@ -286,6 +286,18 @@ type session struct {
 	computer   string      // the helper's computer, named when it is not proven
 	copies     []core.Copy // the callers' copies among the files, said when they open
 	askedTwice bool
+	// waits says the editor's close applies (decision 0005); closed that the
+	// helper said so. read is the helper's next message while it is read
+	// during the question, and wake is closed when that message is closed.
+	waits, closed bool
+	read          chan received
+	wake          chan struct{}
+}
+
+// received is a message read from the helper, or why it could not be.
+type received struct {
+	m   proto.Message
+	err error
 }
 
 // names are the files' names for messages, in order.
@@ -314,18 +326,66 @@ func (s *session) run(line int) int {
 		s.finish(proto.OutcomeFailed)
 		return s.ed.problem(OpenProblem(s.names(), err))
 	}
-	s.ed.say(output.Opened(s.names(), opened.Editor, s.computer, s.copies))
+	s.waits = opened.Waits
+	s.ed.say(output.Opened(s.names(), opened.Editor, s.computer, s.copies, s.waits))
 	for {
-		answer, err := Ask(s.ed.TTY, s.ctx.Done())
+		answer, err := Ask(s.ed.TTY, s.ctx.Done(), s.listen())
 		if err != nil {
 			return s.fail(err)
 		}
-		if answer != core.Apply {
+		if answer != core.Apply && answer != core.Closed {
 			return s.cancel()
 		}
 		if status, done := s.apply(); done {
 			return status
 		}
+	}
+}
+
+// listen reads the helper's next message while the user is asked, when the
+// editor waits and has not closed yet, so the close, which the helper sends
+// then, or a lost connection ends the question; it gives the channel closed
+// when one does, or nil.
+// A message read this way that is not the close is the reply to the next
+// exchange (receive).
+func (s *session) listen() <-chan struct{} {
+	if !s.waits || s.closed {
+		return nil
+	}
+	if s.read == nil {
+		// The question has no time limit; the next exchange sets one.
+		_ = s.raw.SetReadDeadline(time.Time{})
+		read, wake := make(chan received, 1), make(chan struct{})
+		go func() {
+			m, err := s.conn.Receive()
+			// A lost connection ends the question too: the next exchange
+			// says so at once, rather than after the user presses Enter.
+			if err != nil || m.Type == proto.TypeClosed {
+				close(wake)
+			}
+			read <- received{m: m, err: err}
+		}()
+		s.read, s.wake = read, wake
+	}
+	return s.wake
+}
+
+// receive reads the helper's reply: the message read during the question,
+// when there is one, under the deadline the exchange set, or the next one;
+// the editor's close, which can come at any time, is noted and passed over.
+func (s *session) receive() (proto.Message, error) {
+	for {
+		var r received
+		if s.read != nil {
+			r = <-s.read
+			s.read, s.wake = nil, nil
+		} else {
+			r.m, r.err = s.conn.Receive()
+		}
+		if r.err != nil || r.m.Type != proto.TypeClosed {
+			return r.m, r.err
+		}
+		s.closed = true
 	}
 }
 
@@ -357,7 +417,7 @@ func (s *session) apply() (int, bool) {
 		return 0, false
 	case slices.ContainsFunc(decisions, func(d core.Decision) bool { return d.Changed }):
 		return s.write(decisions), true
-	case !s.askedTwice:
+	case !s.askedTwice && !s.closed: // after a close the editor holds nothing unsaved
 		s.askedTwice = true
 		s.ed.say(output.NothingChanged(s.names()))
 		return 0, false
@@ -539,7 +599,7 @@ func (s *session) exchange(
 	err := s.conn.Send(m)
 	var reply proto.Message
 	if err == nil {
-		reply, err = s.conn.Receive()
+		reply, err = s.receive()
 	}
 	if err == nil && reply.Type != want {
 		err = proto.ErrBadMessage

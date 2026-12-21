@@ -548,11 +548,85 @@ func TestSendDeadline(t *testing.T) {
 		conn := <-helperSide
 		done := make(chan struct{})
 		go func() {
-			if send(server, conn, proto.Message{Type: proto.TypeOpened, Editor: "Fake"}) == nil {
+			out := &sender{raw: server, conn: conn}
+			if out.send(proto.Message{Type: proto.TypeOpened, Editor: "Fake"}) == nil {
 				t.Error("a reply nobody took was sent")
 			}
 			close(done)
 		}()
 		letGo(t, done, sendTimeout)
 	})
+}
+
+// An editor that waits tells redit when it closes, once, after opened says it
+// waits; one that exits within the hand-on time, as a launcher that hands the
+// files to another program does, does not.
+func TestHelperClosed(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		handedOn   time.Duration
+		wantClosed bool
+	}{
+		{"closed", time.Nanosecond, true},
+		{"handed on", time.Hour, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := startHelperWith(t, Settings{EditorWaits: true})
+			h.handedOn = tt.handedOn
+			conn, _, err := h.connect(t, h.Key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			open := proto.Message{
+				Type:  proto.TypeOpen,
+				Files: []proto.File{{Path: "/etc/hosts", Content: []byte("a\n")}},
+			}
+			if opened := exchange(t, conn, open); opened.Type != proto.TypeOpened || !opened.Waits {
+				t.Fatalf("opened %+v, want one that waits", opened)
+			}
+			h.waitForEditor(t) // the fake editor has exited
+			if tt.wantClosed {
+				if closed, err := conn.Receive(); err != nil || closed.Type != proto.TypeClosed {
+					t.Fatalf("after the editor exited: %+v, %v; want closed", closed, err)
+				}
+			}
+			// The content comes next: nothing else, a closed message least of all
+			// when the editor handed the files on.
+			if content := exchange(
+				t,
+				conn,
+				proto.Message{Type: proto.TypeFetch},
+			); content.Type != proto.TypeContent {
+				t.Errorf("after a fetch: %+v", content)
+			}
+		})
+	}
+}
+
+// An editor that closes after redit said how the session ended is not
+// reported: the session is over.
+func TestHelperNoClosedAfterDone(t *testing.T) {
+	t.Setenv(fakeEditorStays, "500ms") // the editor closes after done
+	h := startHelperWith(t, Settings{EditorWaits: true})
+	h.handedOn = time.Nanosecond
+	conn, _, err := h.connect(t, h.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := proto.Message{
+		Type:  proto.TypeOpen,
+		Files: []proto.File{{Path: "/etc/hosts", Content: []byte("a\n")}},
+	}
+	if opened := exchange(t, conn, open); opened.Type != proto.TypeOpened {
+		t.Fatalf("opened %+v", opened)
+	}
+	if err := conn.Send(
+		proto.Message{Type: proto.TypeDone, Outcome: proto.OutcomeCancelled},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := conn.Receive(); err == nil {
+		t.Errorf("after done the helper sent %+v; want the connection closed", m)
+	}
+	h.waitForEditor(t)
 }

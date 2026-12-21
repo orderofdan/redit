@@ -40,6 +40,7 @@ func SettingsWrongType(file, key, found string) string {
 		"editor":         "the name of an editor rule, in quotes",
 		"editor_command": "a list of text: the program, then its arguments",
 		"several_files":  `"tabs" or "windows", in quotes`,
+		"editor_waits":   "true or false, without quotes",
 	}[key]
 	return problem("the settings file "+file+" sets "+key+" to "+found, "It must be "+want+".")
 }
@@ -55,6 +56,15 @@ func SettingsBadSeveralFiles(file, value string) string {
 	return problem(
 		"the settings file "+file+" sets several_files to "+strconv.Quote(value),
 		`Use "tabs", to open several files in one editor, or "windows", to open each in a window of its own.`,
+	)
+}
+
+// SettingsWaitsWithoutCommand says editor_waits is set without
+// editor_command: the built-in rules know whether their editor waits.
+func SettingsWaitsWithoutCommand(file string) string {
+	return problem(
+		"the settings file "+file+" sets editor_waits without editor_command",
+		"Remove editor_waits; it is for an editor given by editor_command, and the built-in editors know whether they wait.",
 	)
 }
 

@@ -65,30 +65,40 @@ func TestEditThroughSSHD(t *testing.T) {
 		wantStatus int
 		wantLast   string
 		wantText   string
+		stays      string // how long the fake editor stays before it exits
 	}{
 		{
 			name: "applied.txt", text: editMe, wantStatus: exitOK,
-			steps:    []step{{output.Opened([]string{"applied.txt"}, editor, "", nil), "\r"}},
+			steps:    []step{{output.Opened([]string{"applied.txt"}, editor, "", nil, true), "\r"}},
 			wantLast: output.Saved("applied.txt", core.Repairs{}), wantText: edited,
 		},
 		{
 			name: "cancelled.txt", text: editMe, wantStatus: exitFailed,
-			steps:    []step{{output.Opened([]string{"cancelled.txt"}, editor, "", nil), "c"}},
+			steps:    []step{{output.Opened([]string{"cancelled.txt"}, editor, "", nil, true), "c"}},
 			wantLast: output.Cancelled([]string{"cancelled.txt"}), wantText: editMe,
 		},
 		{
 			name: "unchanged.txt", text: "leave me\n", wantStatus: exitOK,
 			steps: []step{
-				{output.Opened([]string{"unchanged.txt"}, editor, "", nil), "\r"},
+				{output.Opened([]string{"unchanged.txt"}, editor, "", nil, true), "\r"},
 				{output.NothingChanged([]string{"unchanged.txt"}), "\r"},
 			},
 			wantLast: output.Unchanged([]string{"unchanged.txt"}), wantText: "leave me\n",
+		},
+		{
+			// The fake editor stays a few seconds, longer than the helper takes
+			// as handing the files on, then exits as a closed window does:
+			// redit applies without a key.
+			name: "closed.txt", text: editMe, wantStatus: exitOK, stays: "4s",
+			steps:    []step{{output.Opened([]string{"closed.txt"}, editor, "", nil, true), ""}},
+			wantLast: output.Saved("closed.txt", core.Repairs{}), wantText: edited,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			file := filepath.Join(files, tt.name)
 			writeFiles(t, map[string]string{file: tt.text})
 			_ = os.Remove(editorRan)
+			t.Setenv(fakeEditorStays, tt.stays)
 			status, shown := run(t, remoteRedit+" '"+file+"'", editorRan, tt.steps, tt.wantLast)
 			if status != tt.wantStatus || !strings.HasSuffix(shown, "\n"+tt.wantLast+"\n") {
 				t.Errorf("status %d, the terminal showed %q; want %d and last %q",
@@ -134,7 +144,7 @@ func callers(t *testing.T, editorRan, editor string) {
 	}{
 		{
 			name: "git commit", program: "git", command: gitCommit,
-			steps:    []step{{output.Opened([]string{"COMMIT_EDITMSG"}, editor, "", nil), "\r"}},
+			steps:    []step{{output.Opened([]string{"COMMIT_EDITMSG"}, editor, "", nil, true), "\r"}},
 			wantLast: output.Saved("COMMIT_EDITMSG", core.Repairs{}),
 		},
 		{
@@ -146,7 +156,7 @@ func callers(t *testing.T, editorRan, editor string) {
 		{
 			name: "crontab", program: "crontab",
 			command:    func(*testing.T, string) (string, func(*testing.T)) { return "", func(*testing.T) {} },
-			steps:      []step{{output.Opened([]string{"crontab"}, editor, "", nil), "c"}},
+			steps:      []step{{output.Opened([]string{"crontab"}, editor, "", nil, true), "c"}},
 			wantStatus: exitFailed, wantLast: output.Cancelled([]string{"crontab"}),
 		},
 	} {

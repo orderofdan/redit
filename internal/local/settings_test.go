@@ -32,6 +32,13 @@ func TestLoadSettings(t *testing.T) {
 		!slices.Equal(got.EditorCommand, []string{`C:\Tools\ed.exe`, "--wait"}) {
 		t.Errorf("a port and a command: %+v, %v", got, err)
 	}
+	if got, err := LoadSettings(
+		writeSettings(t, command+"editor_waits = true\n"),
+	); err != nil ||
+		!got.EditorWaits ||
+		!got.ChosenEditor().waits {
+		t.Errorf("editor_waits: %+v, %v", got, err)
+	}
 	for several, want := range map[string]bool{"tabs": false, "windows": true} {
 		got, err := LoadSettings(writeSettings(t, "several_files = '"+several+"'\n"+command))
 		if err != nil || got.WindowPerFile != want {
@@ -122,6 +129,16 @@ func TestLoadSettingsRefuses(t *testing.T) {
 			"several_files = 'Tabs'\n",
 			SettingsError{Kind: SettingsBadSeveralFiles, Value: "Tabs"},
 		},
+		{
+			"editor_waits as text",
+			"editor_command = ['ed']\neditor_waits = 'yes'\n",
+			SettingsError{Kind: SettingsWrongType, Key: "editor_waits", Found: "text"},
+		},
+		{
+			"editor_waits without a command",
+			"editor_waits = true\n",
+			SettingsError{Kind: SettingsWaitsWithoutCommand},
+		},
 		{"port too high", "port = 70000\n", SettingsError{Kind: SettingsBadPort, Value: "70000"}},
 		{"port zero", "port = 0\n", SettingsError{Kind: SettingsBadPort, Value: "0"}},
 		{"unknown rule", "editor = 'vi'\n", SettingsError{Kind: SettingsUnknownRule, Value: "vi"}},
@@ -196,6 +213,10 @@ func TestSettingsProblem(t *testing.T) {
 		},
 		{SettingsError{Kind: SettingsBadPort, Value: "0"}, output.SettingsBadPort(file, "0")},
 		{
+			SettingsError{Kind: SettingsWaitsWithoutCommand},
+			output.SettingsWaitsWithoutCommand(file),
+		},
+		{
 			SettingsError{Kind: SettingsBadSeveralFiles, Value: "x"},
 			output.SettingsBadSeveralFiles(file, "x"),
 		},
@@ -263,6 +284,18 @@ func TestSaveEditor(t *testing.T) {
 		{
 			"an empty command",
 			"editor_command = []\n",
+			settingsHeader + "editor = \"notepad++\"\n",
+			false,
+		},
+		{
+			"a command that waits",
+			"editor_command = ['C:\\ed.exe']\neditor_waits = true\n",
+			settingsHeader + "editor = \"notepad++\"\n",
+			false,
+		},
+		{
+			"editor_waits without a command",
+			"editor_waits = true\n",
 			settingsHeader + "editor = \"notepad++\"\n",
 			false,
 		},

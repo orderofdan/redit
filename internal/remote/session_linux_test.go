@@ -42,6 +42,13 @@ type fakeHelper struct {
 	closeOnFetch bool
 	refuseOpen   bool
 	notReadOnce  bool
+	// waits makes the editor one that waits; a value on closeEditor then
+	// sends closed, and closedBeforeContent sends it before the first content.
+	waits               bool
+	closeEditor         chan struct{}
+	closedBeforeContent bool
+	// drop, when closed, ends the connection, as a helper that stops does.
+	drop chan struct{}
 }
 
 // newFakeHelper makes a helper for one file, whose fetches return contents
@@ -91,6 +98,8 @@ func (h *fakeHelper) serve(raw net.Conn) {
 		return
 	}
 	fetches := 0
+	ended := make(chan struct{})
+	defer close(ended)
 	for {
 		m, err := conn.Receive()
 		if err != nil {
@@ -103,7 +112,25 @@ func (h *fakeHelper) serve(raw net.Conn) {
 				_ = conn.Send(proto.Message{Type: proto.TypeError, Code: proto.CodeNotOpened})
 				continue
 			}
-			_ = conn.Send(proto.Message{Type: proto.TypeOpened, Editor: "Fake"})
+			_ = conn.Send(proto.Message{Type: proto.TypeOpened, Editor: "Fake", Waits: h.waits})
+			if h.closeEditor != nil {
+				go func() { // the serve loop only reads until the user acts
+					select {
+					case <-h.closeEditor:
+						_ = conn.Send(proto.Message{Type: proto.TypeClosed})
+					case <-ended:
+					}
+				}()
+			}
+			if h.drop != nil {
+				go func() {
+					select {
+					case <-h.drop:
+						_ = raw.Close()
+					case <-ended:
+					}
+				}()
+			}
 		case proto.TypeFetch:
 			if h.closeOnFetch {
 				return
@@ -116,6 +143,10 @@ func (h *fakeHelper) serve(raw net.Conn) {
 			if h.fetched != nil {
 				h.fetched <- struct{}{}
 				<-h.release
+			}
+			if h.closedBeforeContent {
+				h.closedBeforeContent = false
+				_ = conn.Send(proto.Message{Type: proto.TypeClosed})
 			}
 			var files []proto.File
 			for _, content := range h.replies[min(fetches, len(h.replies)-1)] {
@@ -261,7 +292,7 @@ func TestEditApplies(t *testing.T) {
 	h := newFakeHelper(make([]byte, proto.KeySize), "new\r\n")
 	e := newEditTest(t, h)
 	e.start(e.file)
-	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil))
+	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil, false))
 	e.answer(t, "\r")
 	if status := e.finish(t); status != 0 {
 		t.Fatalf("status %d, problems %q", status, e.errs.String())
@@ -547,10 +578,10 @@ func TestEditCannotConnect(t *testing.T) {
 			t,
 			e.ed.Places.SocketDirs[0],
 			"pc",
-			func(c net.Conn) { testutil.AnswerVersion2(c) },
+			func(c net.Conn) { testutil.AnswerOtherVersion(c) },
 		)
 		e.start(e.file)
-		want := output.Problem("", &proto.VersionError{Ours: proto.Version, Theirs: 2})
+		want := output.Problem("", &proto.VersionError{Ours: proto.Version, Theirs: 3})
 		if status := e.finish(
 			t,
 		); status != 1 || e.errs.String() != want+"\n" ||
@@ -846,7 +877,7 @@ func TestEditNoPermission(t *testing.T) {
 	h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
 	e := newEditTest(t, h)
 	e.start(e.file)
-	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil))
+	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil, false))
 	if err := os.Chmod(e.file, 0o400); err != nil {
 		t.Fatal(err)
 	}
@@ -907,7 +938,7 @@ func TestEditSeveralFiles(t *testing.T) {
 	files := severalFiles(t)
 	names := []string{"a.conf", "b.conf", "c.conf"}
 	e.start(append([]string{"+3"}, files...)...)
-	e.waitForScreen(t, output.Opened(names, "Fake", "", nil))
+	e.waitForScreen(t, output.Opened(names, "Fake", "", nil, false))
 	e.answer(t, "\r")
 	e.waitForScreen(t, output.NothingChanged(names))
 	e.answer(t, "\r")
@@ -945,7 +976,10 @@ func TestEditSeveralFilesOneFails(t *testing.T) {
 	e := newEditTest(t, h)
 	files := severalFiles(t)
 	e.start(files...)
-	e.waitForScreen(t, output.Opened([]string{"a.conf", "b.conf", "c.conf"}, "Fake", "", nil))
+	e.waitForScreen(
+		t,
+		output.Opened([]string{"a.conf", "b.conf", "c.conf"}, "Fake", "", nil, false),
+	)
 	if err := os.Chmod(files[1], 0o400); err != nil {
 		t.Fatal(err)
 	}
@@ -976,7 +1010,7 @@ func TestEditSeveralFilesSameName(t *testing.T) {
 	other := writeTestFile(t, "old\n")
 	e.start(e.file, other)
 	names := []string{e.file, other}
-	e.waitForScreen(t, output.Opened(names, "Fake", "", nil))
+	e.waitForScreen(t, output.Opened(names, "Fake", "", nil, false))
 	e.answer(t, "c")
 	if status := e.finish(t); status != 1 {
 		t.Errorf("status %d, want 1", status)
@@ -1004,7 +1038,7 @@ func TestEditConflict(t *testing.T) {
 			h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
 			e := newEditTest(t, h)
 			e.start(e.file)
-			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil))
+			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil, false))
 			if err := os.WriteFile(e.file, []byte("someone else's\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -1039,7 +1073,7 @@ func TestEditConflictInOneOfSeveral(t *testing.T) {
 			e.start(files...)
 			e.waitForScreen(
 				t,
-				output.Opened([]string{"a.conf", "b.conf", "c.conf"}, "Fake", "", nil),
+				output.Opened([]string{"a.conf", "b.conf", "c.conf"}, "Fake", "", nil, false),
 			)
 			if err := os.WriteFile(files[1], []byte("someone else's\n"), 0o600); err != nil {
 				t.Fatal(err)
@@ -1271,7 +1305,7 @@ func TestEditChoosesComputer(t *testing.T) {
 				}
 				return
 			}
-			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil))
+			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil, false))
 			e.answer(t, "c")
 			e.finish(t)
 			if o := outcomeOf(t, pc); o != proto.OutcomeCancelled {
@@ -1301,7 +1335,7 @@ func TestEditChoosesSameName(t *testing.T) {
 		e.waitForScreen(t, line)
 	}
 	e.answer(t, "1")
-	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil))
+	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil, false))
 	e.answer(t, "c")
 	if status := e.finish(t); status != 1 {
 		t.Errorf("status %d, problems %q", status, e.errs.String())
@@ -1323,9 +1357,9 @@ func TestEditUnprovenComputer(t *testing.T) {
 				e.waitForScreen(t, line)
 			}
 			e.answer(t, "1")
-			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil))
+			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil, false))
 		} else {
-			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "pc", nil))
+			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "pc", nil, false))
 		}
 		e.answer(t, "c")
 		if status := e.finish(t); status != 1 {
@@ -1410,7 +1444,7 @@ func TestEditCallersCopy(t *testing.T) {
 	e.ed.ParentArgs = []string{"systemctl", "edit", "ssh.service"}
 	e.start(copyFile)
 	e.waitForScreen(t, output.Opened([]string{"override.conf"}, "Fake", "",
-		[]core.Copy{{Real: realFile, Caller: "systemctl edit"}}))
+		[]core.Copy{{Real: realFile, Caller: "systemctl edit"}}, false))
 	e.answer(t, "\r")
 	if status := e.finish(t); status != 0 || readTestFile(t, copyFile) != "new\n" {
 		t.Errorf("status %d, the copy holds %q", status, readTestFile(t, copyFile))
@@ -1449,12 +1483,126 @@ func TestEditSudoeditCopies(t *testing.T) {
 				Caller: "sudoedit",
 			},
 			{Real: "/root/b/same.conf", Caller: "sudoedit"},
-		}),
+		}, false),
 	)
 	e.answer(t, "c")
 	e.finish(t)
 	opened := <-h.opened
 	if opened.Files[0].Path != "/root/a/same.conf" || opened.Files[1].Path != "/root/b/same.conf" {
 		t.Errorf("the helper was sent %q and %q", opened.Files[0].Path, opened.Files[1].Path)
+	}
+}
+
+// With an editor that waits, closing it applies as Enter does: the edit is
+// written without a key; with nothing changed the session ends unchanged at
+// once, as the editor holds nothing unsaved; C still cancels before.
+func TestEditWaitMode(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, content string
+		cancel        bool
+		want          string
+		status        int
+	}{
+		{"edited", "new\n", false, output.Saved("hosts", core.Repairs{}), 0},
+		{"nothing changed", "old\n", false, output.Unchanged([]string{"hosts"}), 0},
+		{"cancelled first", "new\n", true, output.Cancelled([]string{"hosts"}), 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newFakeHelper(make([]byte, proto.KeySize), tt.content)
+			h.waits, h.closeEditor = true, make(chan struct{})
+			e := newEditTest(t, h)
+			e.start(e.file)
+			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil, true))
+			if tt.cancel {
+				e.answer(t, "c")
+			} else {
+				waitForRaw(t, e.slave) // the question is waiting
+				close(h.closeEditor)
+			}
+			if status := e.finish(t); status != tt.status {
+				t.Errorf("status %d, problems %q", status, e.errs.String())
+			}
+			e.waitForScreen(t, tt.want)
+			if strings.Contains(e.screen.String(), output.NothingChanged([]string{"hosts"})) {
+				t.Error("the user was asked to save in an editor that has closed")
+			}
+			if !lineMode(t, e.slave) {
+				t.Error("the terminal was left in raw mode")
+			}
+		})
+	}
+}
+
+// The editor's close can come at any time, here after the user pressed
+// Enter, before the content: it is passed over, the content applies, and
+// with nothing changed the session ends unchanged at once. A close after the
+// question whether the user saved ends that question too.
+func TestEditClosedAfterEnter(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, content, want string
+	}{
+		{"edited", "new\n", "new\n"},
+		{"nothing changed", "old\n", "old\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newFakeHelper(make([]byte, proto.KeySize), tt.content)
+			h.waits, h.closedBeforeContent = true, true
+			e := newEditTest(t, h)
+			e.start(e.file)
+			e.answer(t, "\r")
+			if status := e.finish(t); status != 0 || readTestFile(t, e.file) != tt.want {
+				t.Errorf(
+					"status %d, file %q, problems %q",
+					status,
+					readTestFile(t, e.file),
+					e.errs.String(),
+				)
+			}
+			if strings.Contains(e.screen.String(), output.NothingChanged([]string{"hosts"})) {
+				t.Error("the user was asked to save in an editor that had closed")
+			}
+		})
+	}
+	t.Run("after the question whether the user saved", func(t *testing.T) {
+		t.Parallel()
+		h := newFakeHelper(make([]byte, proto.KeySize), "old\n")
+		h.waits, h.closeEditor = true, make(chan struct{})
+		e := newEditTest(t, h)
+		e.start(e.file)
+		e.answer(t, "\r")
+		e.waitForScreen(t, output.NothingChanged([]string{"hosts"}))
+		waitForRaw(t, e.slave) // asked again, listening again
+		close(h.closeEditor)
+		if status := e.finish(t); status != 0 {
+			t.Errorf("status %d, problems %q", status, e.errs.String())
+		}
+		e.waitForScreen(t, output.Unchanged([]string{"hosts"}))
+	})
+}
+
+// A helper that stops while the user is asked is said at once, without a key.
+func TestEditHelperStopsDuringQuestion(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+	h.waits, h.drop = true, make(chan struct{})
+	e := newEditTest(t, h)
+	e.start(e.file)
+	waitForRaw(t, e.slave)
+	close(h.drop)
+	want := output.ConnectionClosed([]string{"hosts"}) + "\n"
+	if status := e.finish(
+		t,
+	); status != 1 || e.errs.String() != want ||
+		readTestFile(t, e.file) != "old\n" {
+		t.Errorf(
+			"status %d, problems %q, file %q",
+			status,
+			e.errs.String(),
+			readTestFile(t, e.file),
+		)
 	}
 }

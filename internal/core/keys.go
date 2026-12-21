@@ -11,6 +11,7 @@ const (
 	NoAnswer Answer = iota
 	Apply
 	Cancel
+	Closed // the editor's window closed, which applies as Apply does
 )
 
 // The keys the prompt knows, as a terminal in raw mode sends them. The last

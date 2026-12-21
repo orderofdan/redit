@@ -22,7 +22,7 @@ func TestRedit(t *testing.T) {
 	tests := []lineTest{
 		{
 			"opened",
-			Opened(one, "Notepad++", "", nil),
+			Opened(one, "Notepad++", "", nil, false),
 			"Opened nginx.conf in Notepad++. Press Enter to apply, or C to cancel.",
 		},
 		{
@@ -44,7 +44,12 @@ func TestRedit(t *testing.T) {
 				"computer for why, then press Enter to apply again, or C to cancel.",
 		},
 		{
-			"opened several", Opened([]string{"a", "b", "c"}, "Notepad", "", nil),
+			"opened in an editor whose close applies",
+			Opened(one, "Notepad++", "", nil, true),
+			"Opened nginx.conf in Notepad++. Close the editor or press Enter to apply, or C to cancel.",
+		},
+		{
+			"opened several", Opened([]string{"a", "b", "c"}, "Notepad", "", nil, false),
 			"Opened a, b and c in Notepad. Press Enter to apply, or C to cancel.",
 		},
 		{
@@ -176,14 +181,14 @@ func TestRedit(t *testing.T) {
 		},
 		{
 			"opened on a computer",
-			Opened(one, "Notepad++", "laptop", nil),
+			Opened(one, "Notepad++", "laptop", nil, false),
 			"Opened nginx.conf in Notepad++ on laptop. Press Enter to apply, or C to cancel.",
 		},
 		{
 			"opened a copy",
 			Opened([]string{"override.conf"}, "Notepad++", "", []core.Copy{
 				{Real: "/etc/systemd/system/ssh.service.d/override.conf", Caller: "systemctl edit"},
-			}),
+			}, false),
 			"Opened override.conf in Notepad++ (systemctl edit of /etc/systemd/system/ssh.service.d/override.conf). " +
 				"Press Enter to apply, or C to cancel.",
 		},
@@ -195,7 +200,7 @@ func TestRedit(t *testing.T) {
 					Caller: "sudoedit",
 				},
 				{Real: "/root/b.conf", Caller: "sudoedit"},
-			}),
+			}, false),
 			"Opened a.conf and b.conf in Notepad++ on laptop (sudoedit of /root/a.conf and /root/b.conf). " +
 				"Press Enter to apply, or C to cancel.",
 		},
@@ -207,7 +212,7 @@ func TestRedit(t *testing.T) {
 					Caller: "sudoedit",
 				},
 				{Real: "/root/b/same.conf", Caller: "sudoedit"},
-			}),
+			}, false),
 			"Opened /root/a/same.conf and /root/b/same.conf in Notepad++. Press Enter to apply, or C to cancel.",
 		},
 		{

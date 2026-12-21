@@ -21,6 +21,7 @@ func (s Settings) ChosenEditor() EditorRule {
 			Display: programName(s.EditorCommand[0]),
 			Program: s.EditorCommand[0],
 			Args:    s.EditorCommand[1:],
+			waits:   s.EditorWaits,
 		}
 	}
 	if s.Editor == "" {

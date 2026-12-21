@@ -2,11 +2,11 @@
 
 Edit files on your Linux servers in the text editor on your own computer.
 
-Inside an SSH session, `redit /etc/nginx/nginx.conf` opens the file in your editor at home, for example Notepad++ on Windows. When you are done, press Enter in the SSH terminal and redit writes your changes back; press C to cancel and the file is left untouched. Set redit as the server's `EDITOR` and git, `crontab -e`, `systemctl edit` and `sudoedit` open their files on your computer too. When no redit-local answers, for example when you log in from another computer, redit opens the file in a terminal editor on the server instead, nano by default. redit never uses sudo itself: root-owned files are edited with `sudoedit`.
+Inside an SSH session, `redit /etc/nginx/nginx.conf` opens the file in your editor at home, for example Notepad++ on Windows. When you are done, press Enter in the SSH terminal, or close Notepad++ or Notepad, and redit writes your changes back; press C to cancel and the file is left untouched. Set redit as the server's `EDITOR` and git, `crontab -e`, `systemctl edit` and `sudoedit` open their files on your computer too. When no redit-local answers, for example when you log in from another computer, redit opens the file in a terminal editor on the server instead, nano by default. redit never uses sudo itself: root-owned files are edited with `sudoedit`.
 
 redit is made for screen reader users, who find terminal editors such as nano hard to use. Everything it says is short, starts with a status word, and is worded the same way each time.
 
-Status: the first two milestones are done: the first edit, and the everyday editor, with several files at once, a check before writing over a change someone else made, sudo, visudo, `systemctl edit` and crontab as callers, the right computer among several, and `redit-local doctor`. The third, comfort, comes next. `redit`, `redit-local run`, `redit-local setup` and `redit-local editor` exist, are tested together through a real SSH server, and have edited files on a real server from Windows with Notepad++ and NVDA: a file the user owns, a root-owned file through `sudoedit`, and the files git and `crontab -e` open.
+Status: the first two milestones are done: the first edit, and the everyday editor, with several files at once, a check before writing over a change someone else made, sudo, visudo, `systemctl edit` and crontab as callers, the right computer among several, and `redit-local doctor`. The third, comfort, is under way: closing Notepad++ or Notepad already applies. `redit`, `redit-local run`, `redit-local setup` and `redit-local editor` exist, are tested together through a real SSH server, and have edited files on a real server from Windows with Notepad++ and NVDA: a file the user owns, a root-owned file through `sudoedit`, and the files git and `crontab -e` open.
 
 ## Trying it
 
@@ -15,7 +15,7 @@ Status: the first two milestones are done: the first edit, and the everyday edit
 3. Prepare a server: `dist/redit-local setup HOST`, where HOST is the name you type after `ssh`, with the same capital letters. setup lists each change, one at a time, and asks; type `y` and press Enter for each you want. It makes this computer's key, installs `redit` as `~/.local/bin/redit` on the server, copies the key there, sets `VISUAL` and `EDITOR` to it in your shell's startup file there, such as `~/.profile`, and adds a few lines for HOST to your SSH config, each set of lines between two comment lines that mark them as setup's.
 4. Start the helper and leave it running: `dist/redit-local run`.
 5. Check that everything is in place: `dist/redit-local doctor HOST` says, one line for each check, that it is OK or what is wrong and the command that fixes it, without changing anything.
-6. Connect with `ssh HOST` and edit: `~/.local/bin/redit FILE`, or `redit FILE` when `~/.local/bin` is on your PATH there; `git commit`, `crontab -e` and `sudoedit FILE` use redit too, and `sudoedit a b` opens both files at once. Press Enter in the SSH terminal to save the changes to the server, or C to cancel.
+6. Connect with `ssh HOST` and edit: `~/.local/bin/redit FILE`, or `redit FILE` when `~/.local/bin` is on your PATH there; `git commit`, `crontab -e` and `sudoedit FILE` use redit too, and `sudoedit a b` opens both files at once. Press Enter in the SSH terminal, or close Notepad++ or Notepad, to save the changes to the server, or press C to cancel.
 
 ## Working on redit
 
