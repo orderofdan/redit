@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -43,6 +44,14 @@ func TestLoadSettings(t *testing.T) {
 		got, err := LoadSettings(writeSettings(t, "several_files = '"+several+"'\n"+command))
 		if err != nil || got.WindowPerFile != want {
 			t.Errorf("several_files %s: %+v, %v", several, got, err)
+		}
+	}
+	for text, want := range map[string]string{
+		"": notifyProblems, "notifications = 'all'\n": notifyAll, "notifications = 'none'\n": notifyNone,
+	} {
+		got, err := LoadSettings(writeSettings(t, text+command))
+		if err != nil || got.Notifications != want {
+			t.Errorf("%q: %+v, %v; want notifications %s", text, got, err, want)
 		}
 	}
 	for _, file := range []string{writeSettings(t, ""), filepath.Join(t.TempDir(), "missing.toml")} {
@@ -124,7 +133,17 @@ func TestLoadSettingsRefuses(t *testing.T) {
 		{
 			"several files in another case",
 			"several_files = 'Tabs'\n",
-			SettingsError{Kind: SettingsBadSeveralFiles, Value: "Tabs"},
+			SettingsError{Kind: SettingsBadWord, Key: keySeveralFiles, Value: "Tabs"},
+		},
+		{
+			"notifications as true",
+			"notifications = true\n",
+			SettingsError{Kind: SettingsWrongType, Key: "notifications", Found: "true or false"},
+		},
+		{
+			"notifications unknown",
+			"notifications = 'errors'\n",
+			SettingsError{Kind: SettingsBadWord, Key: keyNotifications, Value: "errors"},
 		},
 		{
 			"editor_waits as text",
@@ -215,8 +234,12 @@ func TestSettingsProblem(t *testing.T) {
 			output.SettingsWaitsWithoutCommand(file),
 		},
 		{
-			SettingsError{Kind: SettingsBadSeveralFiles, Value: "x"},
-			output.SettingsBadSeveralFiles(file, "x"),
+			SettingsError{Kind: SettingsBadWord, Key: keySeveralFiles, Value: "x"},
+			output.SettingsBadWord(file, "several_files", "x"),
+		},
+		{
+			SettingsError{Kind: SettingsBadWord, Key: keyNotifications, Value: "x"},
+			output.SettingsBadWord(file, "notifications", "x"),
 		},
 		{SettingsError{Kind: SettingsBothEditors}, output.SettingsBothEditors(file)},
 		{
@@ -298,6 +321,12 @@ func TestSaveEditor(t *testing.T) {
 			false,
 		},
 		{
+			"notifications kept",
+			"notifications = 'all'\neditor = 'notepad'\n",
+			settingsHeader + "notifications = \"all\"\neditor = \"notepad++\"\n",
+			false,
+		},
+		{
 			"windows per file and a bad command",
 			"several_files = 'windows'\neditor_command = []\n",
 			settingsHeader + "several_files = \"windows\"\neditor = \"notepad++\"\n",
@@ -366,5 +395,19 @@ func TestSaveEditorThroughLink(t *testing.T) {
 		text,
 	) != settingsHeader+"port = 2345\neditor = \"notepad++\"\n" {
 		t.Errorf("the target holds %q", text)
+	}
+}
+
+// Every setting that takes a word has its words said when another is set,
+// each of them quoted.
+func TestEveryWordSaid(t *testing.T) {
+	t.Parallel()
+	for key, words := range wordSettings {
+		line := output.SettingsBadWord("s.toml", key, "x")
+		for _, word := range words {
+			if !strings.Contains(line, strconv.Quote(word)) {
+				t.Errorf("%s: %q does not say %q", key, line, word)
+			}
+		}
 	}
 }

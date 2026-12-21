@@ -54,12 +54,19 @@ func SettingsBadPort(file, value string) string {
 		"Use a whole number from 1 to 65535; the default is 23348.")
 }
 
-// SettingsBadSeveralFiles says several_files is not one of its two values.
-func SettingsBadSeveralFiles(file, value string) string {
-	return problem(
-		"the settings file "+file+" sets several_files to "+strconv.Quote(value),
-		`Use "tabs", to open several files in one editor, or "windows", to open each in a window of its own.`,
-	)
+// wordsOf are the words each setting that takes one accepts, said as the next
+// step when it is set to another.
+var wordsOf = map[string]string{
+	"several_files": `Use "tabs", to open several files in one editor, or "windows", to open each in a window ` +
+		`of its own.`,
+	"notifications": `Use "problems", to be told of problems only, "all", to hear every line of redit-local ` +
+		`run, or "none".`,
+}
+
+// SettingsBadWord says a setting that takes one of a few words is set to
+// another.
+func SettingsBadWord(file, key, value string) string {
+	return problem("the settings file "+file+" sets "+key+" to "+strconv.Quote(value), wordsOf[key])
 }
 
 // SettingsWaitsWithoutCommand says editor_waits is set without
@@ -229,3 +236,21 @@ func cause(err error) string {
 func LogUsage() string {
 	return problem("redit-local log takes nothing after it", "Run redit-local log alone.")
 }
+
+// NotifyFailed says the system's notifications failed, said once; the lines
+// go on in the window and the log. The hint says where to look on this
+// system.
+func NotifyFailed(err error, hint string) string {
+	return problem("redit-local run cannot show notifications: "+cause(err),
+		"Its lines still go to its window and its log, which redit-local log says; "+hint)
+}
+
+// Where to look on each system when notifications cannot be shown, the end
+// of NotifyFailed.
+const (
+	NotifyHintWindows = "check that Windows can show notifications and that you can change your own " +
+		"registry settings, then start redit-local run again."
+	NotifyHintMac = "check in System Settings, Notifications, that Script Editor or osascript may show " +
+		"notifications, then start redit-local run again."
+	NotifyHintLinux = "check that your desktop shows notifications, then start redit-local run again."
+)

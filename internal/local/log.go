@@ -119,22 +119,21 @@ func (t tee) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// logged gives out and errs that also write to the helper's log, and says on
-// errs, once, when the log cannot be written, so the helper goes on without
-// it.
-func logged(out, errs io.Writer) (loggedOut, loggedErrs io.Writer) {
+// logged gives out and errs that also write to the helper's log; when the
+// log cannot be written, they are out and errs as they are, with the line
+// that says so, for the helper to say once and go on without the log.
+func logged(out, errs io.Writer) (loggedOut, loggedErrs io.Writer, problem string) {
 	file, err := LogFile()
 	if err == nil {
 		err = appendLog(file, nil)
 	}
 	if err != nil {
-		_ = output.Say(errs, output.LogNotWritten(file, err)) // the console is all there is
-		return out, errs
+		return out, errs, output.LogNotWritten(file, err)
 	}
 	log := &helperLog{file: file, limit: logLimit, now: time.Now, problem: func(line string) {
 		_ = output.Say(errs, line) // as above
 	}}
-	return tee{out, log}, tee{errs, log}
+	return tee{out, log}, tee{errs, log}, ""
 }
 
 // RunLog is redit-local log: it says the latest lines of the helper's log.

@@ -91,6 +91,10 @@ func TestReadKey(t *testing.T) {
 // it says so and fails. What it says goes to its log too.
 func TestRun(t *testing.T) {
 	placesIn(t)
+	var seen notices
+	quiet := notifyHere
+	notifyHere = seen.notify
+	t.Cleanup(func() { notifyHere = quiet })
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	out, errs := make(lines, 10), make(lines, 10)
@@ -117,6 +121,12 @@ func TestRun(t *testing.T) {
 	cancel()
 	if got := <-status; got != exitOK {
 		t.Errorf("status %d after a stop, want %d", got, exitOK)
+	}
+	// The problem at the start came as a notification too; Ready did not,
+	// as notifications are for problems by default.
+	if got := seen.all(); len(got) != 1 || !got[0].problem ||
+		!strings.HasPrefix(got[0].text, "Problem: ") {
+		t.Errorf("notified %+v", got)
 	}
 	logFile, _ := LogFile()
 	if text, _ := readTestFile(

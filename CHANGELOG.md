@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- Problems that redit-local run says also come as your computer's own notifications, which your screen reader announces, and the notifications setting can give every line, or none.
 - redit-local run keeps a log of what it says, with the time of each line, and redit-local log says the latest lines.
 - Without a chosen editor, redit-local uses this computer's own text editor, the one that opens .txt files on Windows, the default text editor on macOS, and the desktop's default for plain text on Linux, and says which when it starts.
 - Closing Notepad or Notepad++ applies your changes, as pressing Enter in the SSH terminal does; C still cancels while the editor is open, and `editor_waits = true` does the same for an editor of your own that waits for its window. redit and redit-local now speak protocol version 2, so update both together.

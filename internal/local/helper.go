@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/orderofdan/redit/internal/core"
@@ -35,6 +36,15 @@ type Helper struct {
 	Key          []byte
 	Out          io.Writer // status lines
 	Errors       io.Writer // problems
+	// Notify shows a line as the system's notification, as the settings'
+	// notifications choose; nil shows none.
+	Notify func(text string, problem bool) error
+	// notifyFailed is set once a notification failed and that was said.
+	notifyFailed atomic.Bool
+	// notifications, after startNotifications, holds the lines waiting to be
+	// shown, so a session never waits on the system's notifications.
+	notifications chan notification
+	notified      sync.WaitGroup
 
 	// editorExited, when set, hears when an editor the helper started exits.
 	// Tests use it to know the fake editor has run.
@@ -323,8 +333,77 @@ func (h *Helper) openProblem(err error, names []string) {
 
 func (h *Helper) say(line string) {
 	_ = output.Say(h.Out, line) // the console is gone if this fails; the session goes on
+	if h.Settings.Notifications == notifyAll {
+		h.notify(line, false)
+	}
 }
 
 func (h *Helper) problemLine(line string) {
-	_ = output.Say(h.Errors, line) // as for say
+	_ = output.Say(h.Errors, line)              // as for say
+	if h.Settings.Notifications != notifyNone { // problems, the default, even before settings are read
+		h.notify(line, true)
+	}
+}
+
+// A notification is a line to show, and whether it is a problem.
+type notification struct {
+	text    string
+	problem bool
+}
+
+// notificationsWaiting is how many lines may wait to be shown; more are
+// dropped from the notifications only, as every line is still in the window
+// and the log.
+const notificationsWaiting = 16
+
+// notify shows a line as a notification: through the queue once
+// startNotifications has run, so the caller never waits, else at once.
+func (h *Helper) notify(line string, problem bool) {
+	if h.Notify == nil {
+		return
+	}
+	n := notification{line, problem}
+	if h.notifications == nil {
+		h.show(n)
+		return
+	}
+	select {
+	case h.notifications <- n:
+	default: // a full queue drops the line, which is in the window and the log
+	}
+}
+
+// startNotifications shows the lines notify queues, one at a time, until
+// stopNotifications.
+func (h *Helper) startNotifications() {
+	h.notifications = make(chan notification, notificationsWaiting)
+	h.notified.Go(func() {
+		for n := range h.notifications {
+			h.show(n)
+		}
+	})
+}
+
+// stopNotifications shows the lines still waiting, for at most wait, so a
+// problem said just before redit-local run ends is still shown; nothing may
+// call notify after it.
+func (h *Helper) stopNotifications(wait time.Duration) {
+	close(h.notifications)
+	done := make(chan struct{})
+	go func() {
+		h.notified.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(wait):
+	}
+}
+
+// show shows one notification; the first failure is said in the window and
+// the log, never as a notification, and the next are not.
+func (h *Helper) show(n notification) {
+	if err := h.Notify(n.text, n.problem); err != nil && !h.notifyFailed.Swap(true) {
+		_ = output.Say(h.Errors, output.NotifyFailed(err, notifyHint)) // as for say
+	}
 }

@@ -32,6 +32,8 @@ func TestMain(m *testing.M) {
 	if out := os.Getenv(fakeEditorOut); out != "" {
 		os.Exit(fakeEditor(out))
 	}
+	// Tests never show a notification: the owner would hear it.
+	notifyHere = noNotify
 	os.Exit(m.Run())
 }
 

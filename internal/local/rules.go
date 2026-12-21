@@ -124,8 +124,8 @@ func (e *SettingsError) Problem() string {
 		return output.SettingsWrongType(e.File, e.Key, e.Found)
 	case SettingsBadPort:
 		return output.SettingsBadPort(e.File, e.Value)
-	case SettingsBadSeveralFiles:
-		return output.SettingsBadSeveralFiles(e.File, e.Value)
+	case SettingsBadWord:
+		return output.SettingsBadWord(e.File, e.Key, e.Value)
 	case SettingsBothEditors:
 		return output.SettingsBothEditors(e.File)
 	case SettingsUnknownRule:
