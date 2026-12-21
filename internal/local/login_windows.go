@@ -54,10 +54,15 @@ func loginCommand(program string) string {
 	return `"` + program + `" run`
 }
 
+// loginWindowWay is how redit-local run shows itself with login = "window":
+// it opens its own window when it starts (openWindow), so the Run value is
+// the same either way.
+const loginWindowWay = output.LoginWindowWindows
+
 // startAtLogin writes the Run value that starts program's redit-local run
 // at login, replacing any earlier one; it returns the problem line when it
-// cannot.
-func startAtLogin(program string) string {
+// cannot. The login setting is read by redit-local run itself.
+func startAtLogin(program string, _ bool) string {
 	command := loginCommand(program)
 	if len(utf16.Encode([]rune(command))) > runLimit {
 		return output.LoginTooLong(program, runLimit)
@@ -70,7 +75,7 @@ func startAtLogin(program string) string {
 		_, err = deleteRunValue(approvedKeyPath)
 	}
 	if err != nil {
-		return output.LoginNotChanged(err, true)
+		return output.LoginNotChanged(err, true, output.LoginHintWindows)
 	}
 	return ""
 }
@@ -83,7 +88,7 @@ func stopAtLogin() (wasOn bool, problem string) {
 		_, err = deleteRunValue(approvedKeyPath)
 	}
 	if err != nil {
-		return false, output.LoginNotChanged(err, false)
+		return false, output.LoginNotChanged(err, false, output.LoginHintWindows)
 	}
 	return wasOn, ""
 }

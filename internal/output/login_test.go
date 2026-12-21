@@ -11,14 +11,14 @@ func TestLoginLines(t *testing.T) {
 	checkLines(t, []lineTest{
 		{
 			"on, hidden",
-			LoginOn(false, `C:\Users\u\AppData\Roaming\redit\settings.toml`),
-			`Done: redit-local run starts when you log in, without a window. Set login to "window" in ` +
-				`C:\Users\u\AppData\Roaming\redit\settings.toml for a minimized window instead. Run ` +
+			LoginOn(false, `C:\Users\u\AppData\Roaming\redit\settings.toml`, LoginWindowWindows),
+			`Done: redit-local run starts when you log in, without a window. For a window, set login to "window" ` +
+				`in C:\Users\u\AppData\Roaming\redit\settings.toml and run redit-local login on again. Run ` +
 				"redit-local login off to undo this.",
 		},
 		{
 			"on, in a window",
-			LoginOn(true, "settings.toml"),
+			LoginOn(true, "settings.toml", LoginWindowWindows),
 			"Done: redit-local run starts when you log in, in a minimized window. Run redit-local login off " +
 				"to undo this.",
 		},
@@ -37,15 +37,32 @@ func TestLoginLines(t *testing.T) {
 		},
 		{
 			"not changed by on",
-			LoginNotChanged(denied, true),
+			LoginNotChanged(denied, true, LoginHintWindows),
 			"Problem: redit-local could not change what starts when you log in: access is denied. Check that " +
 				"you can change your own registry settings, then run redit-local login on again.",
 		},
 		{
 			"not changed by off",
-			LoginNotChanged(denied, false),
+			LoginNotChanged(denied, false, LoginHintWindows),
 			"Problem: redit-local could not change what starts when you log in: access is denied. Check that " +
 				"you can change your own registry settings, then run redit-local login off again.",
+		},
+		{
+			"on in Terminal",
+			LoginOn(true, "settings.toml", LoginWindowMac),
+			"Done: redit-local run starts when you log in, in a Terminal window, with Terminal in the " +
+				"background. Run redit-local login off to undo this.",
+		},
+		{
+			"not written on a Mac",
+			LoginNotChanged(
+				denied,
+				true,
+				LoginHintMac("/Users/u/Library/Application Support/redit"),
+			),
+			"Problem: redit-local could not change what starts when you log in: access is denied. Check that " +
+				"you can write to ~/Library/LaunchAgents and to /Users/u/Library/Application Support/redit, then " +
+				"run redit-local login on again.",
 		},
 		{
 			"not here",

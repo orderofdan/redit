@@ -6,7 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
-- `redit-local login on` starts redit-local run each time you log in to Windows, without a window, or in a minimized window with the setting `login = "window"`, and `redit-local login off` undoes it; it needs Windows 11 24H2 or later.
+- `redit-local login on` starts redit-local run each time you log in, on Windows 11 24H2 or later and on macOS, without a window, or with the setting `login = "window"` in a minimized window on Windows or a Terminal window in the background on macOS, and `redit-local login off` undoes it.
 - `redit-local stop` stops the redit-local run on this computer, which is how to stop one without a window, and only this computer can stop it, never one of your servers.
 - The setting `stop` chooses what `redit-local stop` does while files are open: `"refuse"`, the default, names them and stops nothing, `"wait"` stops once they are applied or cancelled, and `"now"` stops at once and keeps your edited copies.
 - redit-local run started without a window says so in its log, with how to stop it.
