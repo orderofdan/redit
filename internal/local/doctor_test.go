@@ -148,7 +148,7 @@ func TestDoctorProblems(t *testing.T) {
 		d.Run(t.Context())
 		if !strings.Contains(
 			d.errs.String(),
-			output.DoctorResolveFailed("web1", "Bad configuration option: x"),
+			output.ResolveFailed("web1", "Bad configuration option: x"),
 		) {
 			t.Errorf("problems %q", d.errs.String())
 		}

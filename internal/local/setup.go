@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -612,29 +613,44 @@ func putConfig(file string, content []byte, existed bool) error {
 // there (otherSSH), which reads the same SSH config; one of those whose -V
 // fails counts as an old one.
 func SSHVersionsWithSSH(ctx context.Context) ([]string, error) {
-	out, err := exec.CommandContext(ctx, "ssh", "-V").CombinedOutput()
+	version, err := sshVersion(ctx, "ssh")
 	if err != nil {
-		return nil, fmt.Errorf("ssh -V: %w", err)
+		return nil, err
 	}
-	versions := []string{string(out)}
+	versions := []string{version}
 	for _, program := range otherSSH() {
 		if _, statErr := os.Stat(program); statErr != nil {
 			continue
 		}
-		//nolint:gosec // G204: a fixed place of the system's own ssh.
-		other, _ := exec.CommandContext(ctx, program, "-V").CombinedOutput()
-		versions = append(versions, string(other))
+		other, _ := sshVersion(ctx, program)
+		versions = append(versions, other)
 	}
 	return versions, nil
+}
+
+// sshVersion is what program -V prints, to standard error.
+func sshVersion(ctx context.Context, program string) (string, error) {
+	out, err := exec.CommandContext(ctx, program, "-V").CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("%s -V: %w", program, err)
+	}
+	return string(out), nil
 }
 
 // ResolveWithSSH is what ssh -G HOST prints: the settings ssh would use for
 // the host, read from the user's SSH config without connecting. A failure is
 // an SSHError with ssh's own last line.
 func ResolveWithSSH(ctx context.Context, host string) (string, error) {
+	return resolveSSH(ctx, "ssh", host, nil)
+}
+
+// resolveSSH is what program -G prints for host with the ssh options given
+// before it, as ResolveWithSSH says.
+func resolveSSH(ctx context.Context, program, host string, options []string) (string, error) {
 	var out, errs bytes.Buffer
-	//nolint:gosec // G204: a host core.CheckHost passed, after --.
-	cmd := exec.CommandContext(ctx, "ssh", "-G", "--", host)
+	args := append(append(slices.Clone(options), "-G", "--"), host)
+	//nolint:gosec // G204: ssh with the user's own options, and the host after --.
+	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	if err := cmd.Run(); err != nil {
 		return "", &SSHError{Host: host, Said: lastLine(errs.String()), Err: err}

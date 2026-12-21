@@ -77,6 +77,13 @@ func SocketFile(name string) string {
 	return socketPrefix + name + socketSuffix
 }
 
+// ConnectionSocketFile is the file name of the socket redit-local ssh
+// forwards for one connection: redit-NAME.ID.sock, with ID 16 lower-case
+// hexadecimal digits (decision 0008, Update 2026-12-21).
+func ConnectionSocketFile(name, id string) string {
+	return socketPrefix + name + "." + id + socketSuffix
+}
+
 // connectionIDs are the IDs redit-local ssh gives one connection's socket:
 // 16 lower-case hexadecimal digits.
 var connectionIDs = regexp.MustCompile(`^[0-9a-f]{16}$`)
