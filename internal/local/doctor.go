@@ -6,8 +6,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path"
-	"slices"
 
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
@@ -196,13 +194,10 @@ func (d *Doctor) forwards(ctx context.Context, port int) {
 		case ctx.Err() != nil:
 			return
 		case err != nil:
-			d.problem(output.DoctorResolveFailed(host, sshSaid(err)))
+			d.problem(output.ResolveFailed(host, sshSaid(err)))
 			continue
 		}
-		ours := func(f core.Forward) bool {
-			return path.Base(f.Socket) == core.SocketFile(d.Name) && f.Port == port
-		}
-		if slices.ContainsFunc(core.Forwards(resolved), ours) {
+		if f, ok := forwardFor(resolved, d.Name); ok && f.Port == port {
 			d.say(output.DoctorForward(host, port))
 		} else {
 			d.problem(output.DoctorNoForward(host, port))

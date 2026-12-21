@@ -41,7 +41,7 @@ func FuzzComputerName(f *testing.F) {
 			t.Errorf("ComputerName(%q) = %q", host, name)
 		}
 		if got, oneConnection, ok := SocketName(
-			"redit-" + name + ".0123456789abcdef.sock",
+			ConnectionSocketFile(name, "0123456789abcdef"),
 		); !ok || !oneConnection ||
 			got != name {
 			t.Errorf("one connection's socket for %q gave %q, %v, %v", name, got, oneConnection, ok)

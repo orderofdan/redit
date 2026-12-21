@@ -87,8 +87,8 @@ func DoctorNoForward(host string, port int) string {
 		"; an earlier Host block may set another forward, or the port has changed", runSetupFor(host))
 }
 
-// DoctorResolveFailed says ssh -G could not read the settings for a host.
-func DoctorResolveFailed(host, said string) string {
+// ResolveFailed says ssh -G could not read the settings for a host.
+func ResolveFailed(host, said string) string {
 	what := "ssh could not read its settings for " + host
 	if said != "" {
 		what += ": " + said

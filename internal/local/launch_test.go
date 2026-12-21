@@ -32,6 +32,9 @@ func TestMain(m *testing.M) {
 	if out := os.Getenv(fakeEditorOut); out != "" {
 		os.Exit(fakeEditor(out))
 	}
+	if dir := os.Getenv(fakeSSHDir); dir != "" {
+		os.Exit(actAsSSH(dir, os.Args[1:]))
+	}
 	// Tests never show a notification: the owner would hear it.
 	notifyHere = noNotify
 	// Tests run in a terminal, or not, as they are started; the Ready line

@@ -16,7 +16,8 @@ import (
 	"github.com/orderofdan/redit/internal/output"
 )
 
-// The exit statuses: 0 when the helper stopped as asked, 1 for every problem.
+// The exit statuses: 0 when the helper stopped as asked, 1 for every problem;
+// redit-local ssh gives ssh's own instead, once ssh has run.
 const (
 	exitOK     = 0
 	exitFailed = 1
@@ -25,8 +26,9 @@ const (
 // Main runs redit-local with its arguments and returns its exit status: run,
 // the helper, setup HOST, editor, which chooses the editor, doctor, which
 // checks this computer, doctor HOST, which checks a server too, log, which
-// says the latest lines of run, stop, which stops run, or login on or off,
-// which start run at login or stop that.
+// says the latest lines of run, stop, which stops run, login on or off,
+// which start run at login or stop that, or ssh, which connects as ssh does
+// with a socket of its own.
 func Main(args []string, in io.Reader, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -42,6 +44,8 @@ func Main(args []string, in io.Reader, out, errs io.Writer) int {
 		return RunStop(ctx, out, errs)
 	case len(args) == 2 && args[0] == "login" && (args[1] == "on" || args[1] == "off"):
 		return RunLogin(ctx, args[1] == "on", out, errs)
+	case len(args) > 0 && args[0] == "ssh":
+		return RunSSH(ctx, args[1:], in, out, errs)
 	case len(args) == 1 && args[0] == "log":
 		return RunLog(ctx, out, errs)
 	case len(args) == 1 && args[0] == "editor":

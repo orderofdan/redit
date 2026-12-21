@@ -92,9 +92,9 @@ func (s SSH) Run(ctx context.Context, script string) (string, error) {
 	case errors.Is(err, exec.ErrNotFound):
 		return "", &SSHError{Host: s.Host, NoSSH: true, Err: err}
 	}
-	code := sshFailed
-	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
-		code = exitErr.ExitCode()
+	code, ran := exitStatus(err)
+	if !ran {
+		code = sshFailed
 	}
 	return "", &SSHError{Host: s.Host, ExitCode: code, Said: lastLine(errs.String()), Err: err}
 }

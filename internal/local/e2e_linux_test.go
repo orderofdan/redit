@@ -34,9 +34,14 @@ func TestEditThroughSSHD(t *testing.T) {
 	name := "e2e" + strconv.Itoa(os.Getpid())
 	// Setup forwards to /run/user/UID when it exists, outside the test's
 	// folders; sshd leaves the socket behind.
-	t.Cleanup(
-		func() { _ = os.Remove("/run/user/" + strconv.Itoa(os.Getuid()) + "/" + core.SocketFile(name)) },
-	)
+	t.Cleanup(func() {
+		runUser := "/run/user/" + strconv.Itoa(os.Getuid())
+		_ = os.Remove(filepath.Join(runUser, core.SocketFile(name)))
+		own, _ := filepath.Glob(filepath.Join(runUser, "redit-"+name+".*.sock"))
+		for _, socket := range own {
+			_ = os.Remove(socket)
+		}
+	})
 	keyFile, err := KeyFile()
 	if err != nil {
 		t.Fatal(err)
@@ -123,8 +128,69 @@ func TestEditThroughSSHD(t *testing.T) {
 		})
 	}
 	callers(t, editorRan, editor)
+	if tagsWork(t.Context(), SSHVersionsWithSSH) {
+		throughOwnSocket(t, name, editorRan, editor)
+	} else {
+		t.Log("redit-local ssh is not tried: an ssh here is older than 9.4")
+	}
 	if now := masterPID(t); now != master {
 		t.Errorf("the master connection was %s after setup and %s after the edits", master, now)
+	}
+}
+
+// throughOwnSocket edits a file through redit-local ssh (RD-4.5.3). The
+// socket of setup's is removed first, as a stale one would be, so the connection's own
+// socket is the only way to the helper; setup's Match form makes no fixed
+// forward for the tagged connection, so that socket does not come back.
+func throughOwnSocket(t *testing.T, name, editorRan, editor string) {
+	t.Helper()
+	resolved, err := ResolveWithSSH(t.Context(), testHost)
+	fixed, ok := forwardFor(resolved, name)
+	if err != nil || !ok {
+		t.Fatalf("no forward of setup's: %v, %q", err, resolved)
+	}
+	if removeErr := os.Remove(fixed.Socket); removeErr != nil {
+		t.Fatal(removeErr)
+	}
+	file := filepath.Join(t.TempDir(), "own-socket.txt")
+	writeFiles(t, map[string]string{file: editMe})
+	_ = os.Remove(editorRan)
+	// A connection of its own, not through the master, which already holds
+	// setup's forward from the edits before, so the socket coming back would
+	// show a fixed forward; and the way Windows always connects.
+	args := []string{
+		"-q", "-tt", "-e", "none", "-o", "RemoteCommand=none", "-o", "ControlPath=none",
+		testHost, remoteRedit + " '" + file + "'",
+	}
+	split, err := core.SplitSSHArgs(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func(ctx context.Context, keys, out *os.File) func() int {
+		r := SSHRun{
+			Args:     split,
+			Name:     name,
+			Program:  "ssh",
+			Versions: SSHVersionsWithSSH,
+			In:       keys,
+			Out:      out,
+			Errors:   out,
+		}
+		status := make(chan int, 1)
+		go func() { status <- r.Run(ctx) }()
+		return func() int { return <-status }
+	}
+	saved := output.Saved("own-socket.txt", core.Repairs{})
+	steps := []step{{output.Opened([]string{"own-socket.txt"}, editor, "", nil, true), "\r"}}
+	status, shown := runWith(t, start, editorRan, steps, saved)
+	if status != exitOK || !strings.HasSuffix(shown, "\n"+saved+"\n") {
+		t.Errorf("status %d, the terminal showed %q", status, shown)
+	}
+	if text, err := readTestFile(file); err != nil || string(text) != edited {
+		t.Errorf("the file holds %q, %v", text, err)
+	}
+	if _, err := os.Lstat(fixed.Socket); err == nil {
+		t.Error("redit-local ssh made setup's fixed forward too")
 	}
 }
 
@@ -380,29 +446,77 @@ type step struct {
 	question, key string
 }
 
-// run runs a command through ssh with a terminal: redit, or a program that
-// starts redit as its editor. It waits for the first question and for the
-// fake editor to run, then at each step presses the key until the next
-// question shows, or the last text when there is no next question. It gives
-// the command's exit status and what the terminal showed.
+// run runs the command on testHost through plain ssh with a terminal, as
+// runWith says.
 func run(t *testing.T, command, editorRan string, steps []step, last string) (int, string) {
+	t.Helper()
+	// RemoteCommand=none: the config's RemoteCommand would refuse a command.
+	args := []string{"-q", "-tt", "-e", "none", "-o", "RemoteCommand=none", testHost, command}
+	return runWith(t, func(ctx context.Context, keys, out *os.File) func() int {
+		cmd := sshCommand(ctx, args...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = keys, out, out
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		return func() int {
+			err := cmd.Wait()
+			if status, ran := exitStatus(err); ran {
+				return status
+			}
+			if err != nil {
+				t.Errorf("ssh did not run: %v", err)
+			}
+			return exitOK
+		}
+	}, editorRan, steps, last)
+}
+
+// A starter starts what runs redit on the server, reading the keys the test
+// presses and writing what the terminal shows, and gives a wait for its exit
+// status.
+type starter func(ctx context.Context, keys, out *os.File) (wait func() int)
+
+// runWith runs redit through what start starts, waits until it asks the
+// first step's question and the fake editor has run, presses each step's key
+// until the next step's question or last shows, and gives the exit status
+// and what the terminal showed. Keys and output go through pipes, which ssh
+// gets as files of its own, as it gets a terminal's.
+func runWith(
+	t *testing.T,
+	start starter,
+	editorRan string,
+	steps []step,
+	last string,
+) (int, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	// RemoteCommand=none: the config's RemoteCommand would refuse a command.
-	cmd := sshCommand(ctx, "-q", "-tt", "-e", "none", "-o", "RemoteCommand=none", testHost, command)
-	s := session{ended: make(chan struct{})}
-	cmd.Stdout, cmd.Stderr = &s.out, &s.out
-	var err error
-	if s.keys, err = cmd.StdinPipe(); err != nil {
-		t.Fatal(err)
+	keysIn, keys, err := os.Pipe()
+	outPipe, out, outErr := os.Pipe()
+	if err != nil || outErr != nil {
+		t.Fatal(err, outErr)
 	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	var waitErr error
+	// On every way out, even a failed test's, ssh reads the end of its input
+	// and redit-local ssh's checks see the output closed.
+	defer func() {
+		_ = keys.Close()
+		_ = outPipe.Close()
+	}()
+	s := session{keys: keys, ended: make(chan struct{})}
+	copied := make(chan struct{})
 	go func() {
-		waitErr = cmd.Wait()
+		_, _ = io.Copy(&s.out, outPipe)
+		close(copied)
+	}()
+	wait := start(ctx, keysIn, out)
+	var status int
+	go func() {
+		status = wait()
+		// The ends of the pipes kept here close only now, as redit-local ssh
+		// writes to its own; then the output ends once everything is read.
+		_ = keysIn.Close()
+		_ = out.Close()
+		<-copied
 		close(s.ended)
 	}()
 	if !testutil.Eventually(20*time.Second, s.showsOrEnds(steps[0].question)) || s.over() {
@@ -423,13 +537,7 @@ func run(t *testing.T, command, editorRan string, steps []step, last string) (in
 		s.press(t, step.key, next)
 	}
 	<-s.ended
-	if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
-		return exitErr.ExitCode(), s.shown()
-	}
-	if waitErr != nil {
-		t.Fatalf("ssh: %v; the terminal showed %q", waitErr, s.shown())
-	}
-	return exitOK, s.shown()
+	return status, s.shown()
 }
 
 // A session is one ssh running redit with a terminal: the keys the test

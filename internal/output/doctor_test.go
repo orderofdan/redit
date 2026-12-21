@@ -57,13 +57,13 @@ func TestDoctor(t *testing.T) {
 				"may set another forward, or the port has changed. Run: redit-local setup web1",
 		},
 		{
-			"ssh failed", DoctorResolveFailed("web1", "Bad configuration option: x"),
+			"ssh failed", ResolveFailed("web1", "Bad configuration option: x"),
 			"Problem: ssh could not read its settings for web1: Bad configuration option: x. " +
 				"Check that ssh web1 works in this terminal.",
 		},
 		{
 			"ssh failed silently",
-			DoctorResolveFailed("web1", ""),
+			ResolveFailed("web1", ""),
 			"Problem: ssh could not read its settings for web1. Check that ssh web1 works in this terminal.",
 		},
 		{
