@@ -45,6 +45,9 @@ type Helper struct {
 	// shown, so a session never waits on the system's notifications.
 	notifications chan notification
 	notified      sync.WaitGroup
+	// stopSecret is the secret redit-local stop must send, which this run
+	// wrote into its stop file; with none, no stop is taken.
+	stopSecret []byte
 
 	// editorExited, when set, hears when an editor the helper started exits.
 	// Tests use it to know the fake editor has run.
@@ -60,18 +63,24 @@ type Helper struct {
 // Notepad from the Microsoft Store does at once, rather than as closed.
 const handOnTime = 3 * time.Second
 
-// Serve answers connections on ln until ctx ends. Then it closes the listener
-// and every connection, and waits for their sessions to end, each keeping its
-// copy. If the listener fails, it says so at once, closes it, and waits for
-// the sessions before returning the error.
+// Serve answers connections on ln until ctx ends or redit-local stop asks it
+// to stop. When ctx ends, or redit-local stop asks to stop now, it closes the
+// listener and every connection, and waits for their sessions to end, each
+// keeping its copy. When redit-local stop asks it to wait, it opens no new
+// sessions, still answers redit-local stop, and stops listening once the open
+// sessions have ended as usual. If the listener fails, it says so at once,
+// closes it, and waits for the sessions before returning the error.
 func (h *Helper) Serve(ctx context.Context, ln net.Listener) error {
+	s := newServing(ctx, ln)
+	defer s.cancel()
+	defer s.closeAsked(h) // after every session, so redit-local stop hears the end
 	var sessions sync.WaitGroup
 	defer sessions.Wait()
-	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
+	stop := context.AfterFunc(s.ctx, func() { _ = ln.Close() })
 	defer stop()
 	for {
 		conn, err := ln.Accept()
-		if ctx.Err() != nil {
+		if s.ctx.Err() != nil || err != nil && s.hasEnded() {
 			if conn != nil {
 				_ = conn.Close() // accepted as the helper stopped; it gets nothing
 			}
@@ -82,25 +91,52 @@ func (h *Helper) Serve(ctx context.Context, ln net.Listener) error {
 			h.problemLine(output.AcceptFailed(err))
 			return fmt.Errorf("accept a connection: %w", err)
 		}
-		sessions.Go(func() { h.serve(ctx, conn) })
+		sessions.Go(func() { h.serve(s, conn) })
 	}
 }
 
-// serve runs one connection: the handshake, then one session.
-func (h *Helper) serve(ctx context.Context, raw net.Conn) {
-	defer raw.Close() //nolint:errcheck // the session's outcome is decided; closing changes nothing.
-	stop := context.AfterFunc(ctx, func() { _ = raw.Close() })
-	defer stop()
-	conn, open, ok := h.greet(raw)
-	if !ok {
+// serve runs one connection: the handshake, then one session, or a stop.
+// While stopping, the helper closes connections still in the handshake.
+func (h *Helper) serve(s *serving, raw net.Conn) {
+	stop := context.AfterFunc(s.ctx, func() { _ = raw.Close() })
+	var conn *proto.Conn
+	var m proto.Message
+	ok := s.greet(raw)
+	if ok {
+		conn, m, ok = h.greet(raw)
+		s.greeted(raw)
+	}
+	if ok && m.Type == proto.TypeStop {
+		if stop() { // the connection is still open: the stop keeps it
+			h.stopAsked(s, conn, raw, m.Proof)
+		}
 		return
 	}
-	paths := make([]string, len(open.Files))
-	for i, f := range open.Files {
-		paths[i] = f.Path
+	defer raw.Close() //nolint:errcheck // the session's outcome is decided; closing changes nothing.
+	defer stop()
+	if ok {
+		h.session(s, conn, raw, m)
 	}
+}
+
+// session runs one session: it opens the files, answers redit until the
+// session ends, and keeps or removes the copies.
+func (h *Helper) session(s *serving, conn *proto.Conn, raw net.Conn, open proto.Message) {
+	paths := fileNames(open.Files)
 	names := core.DisplayNames(paths) // as redit names them
 	out := &sender{raw: raw, conn: conn}
+	record := s.begin(displayPaths(output.FromServer(names, open.Host)))
+	if record != nil {
+		defer s.finished(record)
+	}
+	if record == nil || s.ctx.Err() != nil { // stopping: no new sessions
+		if record == nil {
+			h.problemLine(output.HelperNotOpenedStopping(names, open.Host))
+		}
+		// redit reports it either way
+		_ = out.send(proto.Message{Type: proto.TypeError, Code: proto.CodeNotOpened})
+		return
+	}
 	o, err := h.open(open, paths, names)
 	if err != nil {
 		h.openProblem(err, names)
@@ -117,11 +153,11 @@ func (h *Helper) serve(ctx context.Context, raw net.Conn) {
 		outcome = h.answer(out, conn, o.session, names)
 		close(answered)
 	}
-	h.finish(ctx, o.session, names, open.Host, outcome)
+	h.finish(s.ctx, o.session, names, open.Host, outcome)
 }
 
-// greet runs the handshake, then reads the files to open, each under a
-// deadline. A wrong key or another version is reported; anything else from a
+// greet runs the handshake, then reads the files to open, or redit-local
+// stop's request, each under a deadline. A wrong key or another version is reported; anything else from a
 // program that did not pass the handshake is ignored.
 func (h *Helper) greet(raw net.Conn) (*proto.Conn, proto.Message, bool) {
 	if raw.SetDeadline(time.Now().Add(handshakeTimeout)) != nil {
@@ -136,12 +172,12 @@ func (h *Helper) greet(raw net.Conn) (*proto.Conn, proto.Message, bool) {
 	if err != nil || raw.SetDeadline(time.Now().Add(openTimeout)) != nil {
 		return nil, proto.Message{}, false
 	}
-	open, err := conn.Receive()
-	if err != nil || open.Type != proto.TypeOpen || len(open.Files) == 0 ||
-		raw.SetDeadline(time.Time{}) != nil {
+	m, err := conn.Receive()
+	wanted := m.Type == proto.TypeOpen || m.Type == proto.TypeStop
+	if err != nil || !wanted || raw.SetDeadline(time.Time{}) != nil {
 		return nil, proto.Message{}, false
 	}
-	return conn, open, true
+	return conn, m, true
 }
 
 // An openSession is a session's folder, the editor that opened its files,

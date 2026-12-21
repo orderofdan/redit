@@ -38,6 +38,19 @@ const (
 	TypeClosed  Type = "closed"  // helper: the editor that waits has closed
 )
 
+// The messages that stop the helper, which redit-local stop sends and
+// receives in place of a session. A server's redit has no part in them, and
+// cannot send a stop the helper takes: that needs the secret the helper keeps
+// on its own computer.
+const (
+	TypeStop     Type = "stop"     // redit-local stop: the helper's stop secret
+	TypeBusy     Type = "busy"     // helper: files are open, so it does not stop
+	TypeStopping Type = "stopping" // helper: it stops, with the files open now
+)
+
+// StopSecretSize is the size of the secret a stop must carry.
+const StopSecretSize = 32
+
 // Outcome is how a session ended, so the helper knows whether to keep the
 // edited copy.
 type Outcome string
@@ -56,12 +69,15 @@ type Code string
 
 // The error codes. The handshake uses wrong-key and version; during a
 // session the helper reports not-opened when it could not make its copies or
-// start the editor, and not-read when it could not read an edited copy.
+// start the editor, or when it is stopping and opens no new files, and
+// not-read when it could not read an edited copy.
 const (
 	CodeWrongKey  Code = "wrong-key"
 	CodeVersion   Code = "version"
 	CodeNotOpened Code = "not-opened"
 	CodeNotRead   Code = "not-read"
+	// CodeWrongSecret is a stop without the helper's stop secret.
+	CodeWrongSecret Code = "wrong-secret"
 )
 
 // ChallengeSize is the size of each side's random challenge, and proofSize the
@@ -85,12 +101,12 @@ type Message struct {
 	Type      Type    `json:"type"`
 	Version   int     `json:"version,omitzero"`
 	Challenge []byte  `json:"challenge,omitzero"`
-	Proof     []byte  `json:"proof,omitzero"`
+	Proof     []byte  `json:"proof,omitzero"` // challenge and proof; stop: the stop secret
 	Host      string  `json:"host,omitzero"`  // open: the server's name, as the user knows it
 	Line      int     `json:"line,omitzero"`  // open: the line to start on, from +NUMBER
-	Files     []File  `json:"files,omitzero"` // open and content
+	Files     []File  `json:"files,omitzero"` // open and content; busy and stopping: names only
 	Editor    string  `json:"editor,omitzero"`
-	Waits     bool    `json:"waits,omitzero"` // opened: the editor reports when it closes
+	Waits     bool    `json:"waits,omitzero"` // opened: the editor reports when it closes; stopping: the helper waits for open files
 	Outcome   Outcome `json:"outcome,omitzero"`
 	Code      Code    `json:"code,omitzero"`
 	Text      string  `json:"text,omitzero"`
@@ -158,6 +174,7 @@ var codes = regexp.MustCompile(`^[a-z][a-z-]{0,31}$`)
 var types = []Type{
 	TypeHello, TypeChallenge, TypeProof, TypeReady, TypeError,
 	TypeOpen, TypeOpened, TypeFetch, TypeContent, TypeDone, TypeClosed,
+	TypeStop, TypeBusy, TypeStopping,
 }
 
 // check says whether a message has what its type needs, has no fields of other
@@ -196,6 +213,10 @@ func checkType(m Message) error {
 	case TypeDone:
 		outcomes := []Outcome{OutcomeSaved, OutcomeUnchanged, OutcomeCancelled, OutcomeFailed}
 		return need(slices.Contains(outcomes, m.Outcome), m.Type, "a known outcome")
+	case TypeStop:
+		return need(len(m.Proof) == StopSecretSize, m.Type, sized(StopSecretSize, "secret"))
+	case TypeBusy, TypeStopping:
+		return checkNames(m)
 	default: // ready, fetch and closed have no fields
 		return nil
 	}
@@ -221,6 +242,12 @@ func ownFields(m Message) Message {
 		own.Files = m.Files
 	case TypeDone:
 		own.Outcome = m.Outcome
+	case TypeStop:
+		own.Proof = m.Proof
+	case TypeBusy:
+		own.Files = m.Files
+	case TypeStopping:
+		own.Files, own.Waits = m.Files, m.Waits
 	default: // ready, fetch and closed have no fields
 	}
 	return own
@@ -305,14 +332,8 @@ func checkFiles(m Message) error {
 	}
 	total := 0
 	for _, f := range m.Files {
-		if f.Path == "" {
-			return fmt.Errorf("the %s message has a file without a path", m.Type)
-		}
-		// The size, not the path: a path this long is no name to read out.
-		// In bytes, not SizeText's KiB, as PATH_MAX is given.
-		if len(f.Path) > MaxPathSize {
-			return fmt.Errorf("the %s message has %s; a path is at most %d bytes",
-				m.Type, sized(len(f.Path), "path"), MaxPathSize)
+		if err := checkPath(m.Type, f.Path); err != nil {
+			return err
 		}
 		if len(f.Content) > MaxFileSize {
 			return fmt.Errorf("%s is larger than %s", f.Path, SizeText(MaxFileSize))
@@ -321,6 +342,36 @@ func checkFiles(m Message) error {
 	}
 	if total > MaxTotalSize {
 		return fmt.Errorf("the files together are larger than %s", SizeText(MaxTotalSize))
+	}
+	return nil
+}
+
+// checkNames checks the open files a busy or stopping message names: a busy
+// message names at least one, and neither carries content.
+func checkNames(m Message) error {
+	if m.Type == TypeBusy && len(m.Files) == 0 {
+		return fmt.Errorf("the %s message has no files", m.Type)
+	}
+	for _, f := range m.Files {
+		if err := checkPath(m.Type, f.Path); err != nil {
+			return err
+		}
+		if len(f.Content) > 0 {
+			return fmt.Errorf("the %s message has a file with content", m.Type)
+		}
+	}
+	return nil
+}
+
+func checkPath(t Type, path string) error {
+	if path == "" {
+		return fmt.Errorf("the %s message has a file without a path", t)
+	}
+	// The size, not the path: a path this long is no name to read out. In
+	// bytes, not SizeText's KiB, as PATH_MAX is given.
+	if len(path) > MaxPathSize {
+		return fmt.Errorf("the %s message has %s; a path is at most %d bytes",
+			t, sized(len(path), "path"), MaxPathSize)
 	}
 	return nil
 }

@@ -24,8 +24,8 @@ const (
 
 // Main runs redit-local with its arguments and returns its exit status: run,
 // the helper, setup HOST, editor, which chooses the editor, doctor, which
-// checks this computer, doctor HOST, which checks a server too, or log, which
-// says the latest lines of run.
+// checks this computer, doctor HOST, which checks a server too, log, which
+// says the latest lines of run, or stop, which stops run.
 func Main(args []string, in io.Reader, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -37,6 +37,8 @@ func Main(args []string, in io.Reader, out, errs io.Writer) int {
 	switch {
 	case len(args) == 1 && args[0] == "run":
 		return Run(ctx, out, errs)
+	case len(args) == 1 && args[0] == "stop":
+		return RunStop(ctx, out, errs)
 	case len(args) == 1 && args[0] == "log":
 		return RunLog(ctx, out, errs)
 	case len(args) > 0 && args[0] == "log":
@@ -196,7 +198,9 @@ func Run(ctx context.Context, out, errs io.Writer) int {
 	if oldErr := RemoveOld(h.Sessions, time.Now()); oldErr != nil {
 		h.problemLine(output.OldNotRemoved(h.Sessions, oldErr))
 	}
-	h.say(output.HelperReady(h.Settings.Port))
+	removeSecret := h.keepStopSecret(stopFileBeside(h.Sessions))
+	defer removeSecret()
+	h.say(output.HelperReady(h.Settings.Port, inTerminal()))
 	if line := defaultLine(h.Settings, h.SettingsFile); line != "" {
 		h.say(line)
 	}
@@ -261,4 +265,14 @@ func startProblem(err error, settingsFile string) string {
 		return listenErr.Problem(settingsFile)
 	}
 	return output.NoPlace(err)
+}
+
+// inTerminal says whether redit-local runs in a terminal, where Ctrl+C stops
+// it, by opening the terminal's own device; tests replace it.
+var inTerminal = func() bool {
+	f, err := os.OpenFile(terminalDevice, os.O_RDWR, 0)
+	if err == nil {
+		_ = f.Close() // only a check
+	}
+	return err == nil
 }

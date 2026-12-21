@@ -496,6 +496,9 @@ func checkSpoken(t *testing.T, line string) {
 		"OK: ",
 		"Default: ",
 		"Empty: ",
+		"Stopping: ",
+		"Stopped: ",
+		"Not running: ",
 		"Problem: ",
 	}
 	if !hasAnyPrefix(line, words) && !numberedChoice.MatchString(line) {

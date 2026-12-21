@@ -34,6 +34,9 @@ func TestMain(m *testing.M) {
 	}
 	// Tests never show a notification: the owner would hear it.
 	notifyHere = noNotify
+	// Tests run in a terminal, or not, as they are started; the Ready line
+	// must not depend on it.
+	inTerminal = func() bool { return true }
 	os.Exit(m.Run())
 }
 

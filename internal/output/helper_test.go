@@ -22,9 +22,15 @@ func TestHelper(t *testing.T) {
 	tests := []lineTest{
 		{
 			"ready",
-			HelperReady(23348),
+			HelperReady(23348, true),
 			"Ready: redit-local is waiting for redit on port 23348. Leave it running while " +
-				"you edit, and press Ctrl+C to stop it.",
+				"you edit, and press Ctrl+C or run redit-local stop to stop it.",
+		},
+		{
+			"ready without a window",
+			HelperReady(23348, false),
+			"Ready: redit-local is waiting for redit on port 23348, without a window. Run redit-local stop " +
+				"to stop it.",
 		},
 		{
 			"opened",
@@ -194,8 +200,8 @@ func TestHelper(t *testing.T) {
 			LocalUsage(nil),
 			"Problem: redit-local needs a command. Run redit-local setup HOST, which prepares a server for redit, " +
 				"redit-local editor, which chooses your editor, redit-local run, which waits for redit and opens files " +
-				"in your editor, redit-local doctor, which checks that everything is in place, or redit-local log, " +
-				"which says the latest lines of redit-local run.",
+				"in your editor, redit-local doctor, which checks that everything is in place, redit-local log, " +
+				"which says the latest lines of redit-local run, or redit-local stop, which stops redit-local run.",
 		},
 		{
 			"unknown command",
@@ -203,7 +209,8 @@ func TestHelper(t *testing.T) {
 			"Problem: redit-local does not know the command check. Run redit-local setup HOST, which prepares a " +
 				"server for redit, redit-local editor, which chooses your editor, redit-local run, which waits for " +
 				"redit and opens files in your editor, redit-local doctor, which checks that everything is in place, " +
-				"or redit-local log, which says the latest lines of redit-local run.",
+				"redit-local log, which says the latest lines of redit-local run, or redit-local stop, which stops " +
+				"redit-local run.",
 		},
 	}
 	checkLines(t, tests)

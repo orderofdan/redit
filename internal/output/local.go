@@ -61,6 +61,8 @@ var wordsOf = map[string]string{
 		`of its own.`,
 	"notifications": `Use "problems", to be told of problems only, "all", to hear every line of redit-local ` +
 		`run, or "none".`,
+	"stop": `Use "refuse", to stop only when no files are open, "wait", to stop once the open files are ` +
+		`applied or cancelled, or "now", to stop at once and keep the edited copies.`,
 }
 
 // SettingsBadWord says a setting that takes one of a few words is set to

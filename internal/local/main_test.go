@@ -133,7 +133,7 @@ func TestRun(t *testing.T) {
 		logFile,
 	); !strings.Contains(
 		string(text),
-		output.HelperReady(port)+" At ",
+		output.HelperReady(port, true)+" At ",
 	) {
 		t.Errorf("the log holds %q", text)
 	}
@@ -142,7 +142,7 @@ func TestRun(t *testing.T) {
 func TestMainUsage(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{
-		nil, {"setup"}, {"run", "extra"}, {"setup", "a", "b"}, {"doctor", "a", "b"}, {"check"}, {"editor", "x"}, {"log", "x"},
+		nil, {"setup"}, {"run", "extra"}, {"setup", "a", "b"}, {"doctor", "a", "b"}, {"check"}, {"editor", "x"}, {"log", "x"}, {"stop", "x"},
 	} {
 		errs := make(lines, 1)
 		if got := Main(args, strings.NewReader(""), io.Discard, errs); got != exitFailed {

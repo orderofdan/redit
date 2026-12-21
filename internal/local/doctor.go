@@ -2,27 +2,16 @@ package local
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"io"
 	"io/fs"
-	"net"
 	"os"
 	"path"
 	"slices"
-	"strconv"
-	"time"
 
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
-)
-
-// How long doctor waits for redit-local run to accept and to pass the
-// handshake on this computer.
-const (
-	doctorDialTimeout      = 2 * time.Second
-	doctorHandshakeTimeout = 5 * time.Second
 )
 
 // A Doctor is redit-local doctor: it checks this computer, one line for each
@@ -154,9 +143,8 @@ func (d *Doctor) key() ([]byte, bool) {
 // takes as no session. When nothing answers, it checks that the port could
 // be listened on, which names a port Windows keeps or one taken.
 func (d *Doctor) helper(ctx context.Context, port int, key []byte) {
-	dialer := net.Dialer{Timeout: doctorDialTimeout}
-	raw, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-	if err != nil {
+	c, err := connectHelper(ctx, port, key)
+	if c.raw == nil {
 		ln, listenErr := Listen(ctx, port)
 		switch {
 		case ctx.Err() != nil:
@@ -168,11 +156,7 @@ func (d *Doctor) helper(ctx context.Context, port int, key []byte) {
 		}
 		return
 	}
-	defer raw.Close() //nolint:errcheck // only a check.
-	stop := context.AfterFunc(ctx, func() { _ = raw.SetDeadline(time.Now()) })
-	defer stop()
-	_ = raw.SetDeadline(time.Now().Add(doctorHandshakeTimeout))
-	_, err = proto.HandshakeRedit(raw, key, rand.Reader)
+	defer c.Close()
 	version, isVersion := errors.AsType[*proto.VersionError](err)
 	switch {
 	case err == nil:

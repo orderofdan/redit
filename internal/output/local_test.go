@@ -269,5 +269,12 @@ func TestNotifyLines(t *testing.T) {
 			`Problem: the settings file s.toml sets notifications to "errors". Use "problems", to be told of problems ` +
 				`only, "all", to hear every line of redit-local run, or "none".`,
 		},
+		{
+			"bad stop",
+			SettingsBadWord("s.toml", "stop", "later"),
+			`Problem: the settings file s.toml sets stop to "later". Use "refuse", to stop only when no files are ` +
+				`open, "wait", to stop once the open files are applied or cancelled, or "now", to stop at once ` +
+				`and keep the edited copies.`,
+		},
 	})
 }

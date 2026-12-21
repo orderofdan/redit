@@ -6,7 +6,10 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
-- On Windows 11 24H2 and later, redit-local opens no console window of its own when started without one, such as at login, from a double-click in Explorer, from Win+R, or with start in cmd, so run it in a terminal you keep open; a helper started that way still writes its log and shows its problems as notifications, and taskkill /im redit-local.exe stops it.
+- `redit-local stop` stops the redit-local run on this computer, which is how to stop one without a window, and only this computer can stop it, never one of your servers.
+- The setting `stop` chooses what `redit-local stop` does while files are open: `"refuse"`, the default, names them and stops nothing, `"wait"` stops once they are applied or cancelled, and `"now"` stops at once and keeps your edited copies.
+- redit-local run started without a window says so in its log, with how to stop it.
+- On Windows 11 24H2 and later, redit-local opens no console window of its own when started without one, such as at login, from a double-click in Explorer, from Win+R, or with start in cmd, so run it in a terminal you keep open; a helper started that way still writes its log and shows its problems as notifications.
 - Problems that redit-local run says also come as your computer's own notifications, which your screen reader announces, and the notifications setting can give every line, or none.
 - redit-local run keeps a log of what it says, with the time of each line, and redit-local log says the latest lines.
 - Without a chosen editor, redit-local uses this computer's own text editor, the one that opens .txt files on Windows, the default text editor on macOS, and the desktop's default for plain text on Linux, and says which when it starts.
