@@ -20,14 +20,23 @@ import (
 // Opened says the files are open and how to finish, and on which computer
 // when redit could not tell that it is the one the user is at, so a file that
 // opened elsewhere is heard at once; "" names none. When files are callers'
-// temporary copies, it says whose copies of which real files they are.
-func Opened(names []string, editor, computer string, copies []core.Copy) string {
+// temporary copies, it says whose copies of which real files they are. When
+// the editor's close applies, it says so (owner, 2026-12-20).
+func Opened(names []string, editor, computer string, copies []core.Copy, closeApplies bool) string {
 	where := ""
 	if computer != "" {
 		where = " on " + computer
 	}
-	return "Opened " + List(names) + " in " + editor + where + copiesOf(names, copies) +
-		". Press Enter to apply, or C to cancel."
+	finish := " Press Enter to apply, or C to cancel."
+	if closeApplies {
+		finish = " Close the editor or press Enter to apply, or C to cancel."
+	}
+	return "Opened " + List(
+		names,
+	) + " in " + editor + where + copiesOf(
+		names,
+		copies,
+	) + "." + finish
 }
 
 // copiesOf says whose copies of which files a session's files are, such as

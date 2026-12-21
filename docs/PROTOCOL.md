@@ -1,6 +1,6 @@
 # redit's protocol
 
-Version 1, written 2026-12-19 (RD-2.1). `internal/proto` implements it; decision 0003 explains the handshake and decision 0006 why redit has its own protocol.
+Version 2, written 2026-12-19 (RD-2.1) and changed on 2026-12-20 (RD-4.1), when the `closed` message was added and the version and the proof labels went from 1 to 2. `internal/proto` implements it; decision 0003 explains the handshake and decision 0006 why redit has its own protocol.
 
 redit on the server connects to the helper, `redit-local run`, through the Unix socket that SSH forwards to the helper's TCP port. Both sides speak the same protocol version. Nothing about a file is sent until the handshake has succeeded.
 
@@ -22,10 +22,11 @@ Each message is a JSON object with a `type` field. JSON is read strictly: an unk
 - `fetch`, from redit: asks for the files' current content.
 - `content`, from the helper: `files` with their current content.
 - `done`, from redit: the `outcome`, one of `saved`, `unchanged`, `cancelled` or `failed`, so the helper knows whether to keep the edited copy.
+- `closed`, from the helper: no fields. The editor that waits, as `opened` said with `waits`, has closed: every editor process of the session has exited, and not within three seconds of starting, which would mean it handed the files to another program. The helper sends it at most once, at any time after `opened` and before redit's `done`, so redit reads it while it asks the user, and passes it over when it comes before a reply. redit takes it as the user's Enter (decision 0005).
 
 ## The handshake
 
-Both sides hold the same 32-byte key, which `redit-local setup` creates and copies to the server. Each side sends a random challenge, and each proves it holds the key with HMAC-SHA256 under the key, over a label for its role and then both challenges, redit's first. The labels are `redit/1 helper proof` and `redit/1 redit proof`, so neither side's proof can be sent back as the other's.
+Both sides hold the same 32-byte key, which `redit-local setup` creates and copies to the server. Each side sends a random challenge, and each proves it holds the key with HMAC-SHA256 under the key, over a label for its role and then both challenges, redit's first. The labels are `redit/2 helper proof` and `redit/2 redit proof`, so neither side's proof can be sent back as the other's.
 
 1. redit sends `hello`.
 2. The helper sends `challenge`, with its proof.
@@ -38,7 +39,7 @@ When a side reads a message it cannot accept during the handshake, it closes the
 
 The helper answers anyone who connects with its challenge and proof. That is safe: the proof is an HMAC over a challenge the helper has just made, which says nothing about the key and cannot be used in any later handshake. redit proves itself only after it has checked the helper's proof.
 
-The protocol version is not covered by the proofs themselves; the labels are. A later version must change the labels, so that proofs made for version 1 can never complete a handshake of another version.
+The protocol version is not covered by the proofs themselves; the labels are. A later version must change the labels, so that proofs made for one version can never complete a handshake of another.
 
 After `ready`, the session's messages may be sent, and the handshake's messages may not. redit may also close the connection after `ready` without sending anything: it passes the handshake with the helpers on each computer before it asks the user which one to use, closes all of them, and connects again to the one chosen. `redit-local doctor` does the same on the user's own computer, to check that `redit-local run` answers with the computer's key. The helper treats that as no session and says nothing; a wrong key or another version is reported as for any connection.
 

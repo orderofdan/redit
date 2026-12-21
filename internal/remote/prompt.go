@@ -26,15 +26,18 @@ import (
 // stops at the answer, and Ask always stops its reader before it restores the
 // terminal's mode and returns, so no later key, meant for git, crontab or a
 // second question, is taken.
-func Ask(tty *os.File, stop <-chan struct{}) (core.Answer, error) {
-	return askWith(tty, stop, core.AnswerOf)
+//
+// When closed is closed, the editor that waits has closed its window, which
+// answers core.Closed, as Enter does (decision 0005); a nil closed never is.
+func Ask(tty *os.File, stop, closed <-chan struct{}) (core.Answer, error) {
+	return askWith(tty, stop, closed, core.AnswerOf)
 }
 
 // AskConflict is Ask for the question after a file changed on the server
 // meanwhile: O overwrites, as Apply, and Enter decides nothing
 // (core.ConflictAnswerOf).
 func AskConflict(tty *os.File, stop <-chan struct{}) (core.Answer, error) {
-	return askWith(tty, stop, core.ConflictAnswerOf)
+	return askWith(tty, stop, nil, core.ConflictAnswerOf)
 }
 
 // AskChoice is Ask for a question with choices numbered from 1 to n
@@ -42,7 +45,7 @@ func AskConflict(tty *os.File, stop <-chan struct{}) (core.Answer, error) {
 // or a signal came.
 func AskChoice(tty *os.File, stop <-chan struct{}, n int) (int, error) {
 	choice := 0 // set by the reader, which askWith waits for before it returns
-	answer, err := askWith(tty, stop, func(chunk []byte) core.Answer {
+	answer, err := askWith(tty, stop, nil, func(chunk []byte) core.Answer {
 		number, answer := core.ChoiceOf(chunk, n)
 		if answer == core.Apply {
 			choice = number
@@ -55,10 +58,11 @@ func AskChoice(tty *os.File, stop <-chan struct{}, n int) (int, error) {
 	return choice, err
 }
 
-// askWith waits for an answer, reading each chunk of keys with answerOf.
+// askWith waits for an answer, reading each chunk of keys with answerOf, or
+// until closed is closed, which answers core.Closed; a nil closed never is.
 func askWith(
 	tty *os.File,
-	stop <-chan struct{},
+	stop, closed <-chan struct{},
 	answerOf func([]byte) core.Answer,
 ) (core.Answer, error) {
 	var state *term.State
@@ -71,7 +75,7 @@ func askWith(
 	if err != nil {
 		return core.Cancel, fmt.Errorf("put the terminal in raw mode: %w", err)
 	}
-	answer, err := wait(tty, stop, answerOf)
+	answer, err := wait(tty, stop, closed, answerOf)
 	restoreErr := withFD(tty, func(fd int) error { return term.Restore(fd, state) })
 	// A terminal that is gone has no mode left to restore.
 	if restoreErr != nil && !inputEnded(restoreErr) {
@@ -97,31 +101,40 @@ func withFD(tty *os.File, f func(fd int) error) error {
 	return ferr
 }
 
-// asked is what the reader found: an answer, or the end of input.
+// asked is what the reader found: an answer, keyed when a key gave it, or
+// the end of input.
 type asked struct {
 	answer core.Answer
+	keyed  bool
 	err    error
 }
 
-// wait reads until an answer, the end of input, or stop closes. On stop,
-// it ends the read with a deadline and waits for the reader to finish.
+// wait reads until an answer, the end of input, stop closes, which cancels,
+// or closed closes, which is core.Closed. On either, it ends the read with a
+// deadline and waits for the reader to finish, so no later key is taken.
 func wait(
 	tty *os.File,
-	stop <-chan struct{},
+	stop, closed <-chan struct{},
 	answerOf func([]byte) core.Answer,
 ) (core.Answer, error) {
 	done := make(chan asked, 1)
 	go read(tty, done, answerOf)
+	answer := core.Cancel
 	select {
 	case r := <-done:
 		return r.answer, r.err
 	case <-stop:
-		if tty.SetReadDeadline(time.Now()) == nil {
-			<-done
-			_ = tty.SetReadDeadline(time.Time{}) // the reader has stopped; this only clears it
-		}
-		return core.Cancel, nil
+	case <-closed:
+		answer = core.Closed
 	}
+	if tty.SetReadDeadline(time.Now()) == nil {
+		// A C the user typed as the editor closed wins over the close.
+		if r := <-done; r.keyed && r.answer == core.Cancel {
+			answer = core.Cancel
+		}
+		_ = tty.SetReadDeadline(time.Time{}) // the reader has stopped; this only clears it
+	}
+	return answer, nil
 }
 
 // read reads chunks until one answers or the input ends, and reports it once.
@@ -130,7 +143,7 @@ func read(tty *os.File, done chan<- asked, answerOf func([]byte) core.Answer) {
 	for {
 		n, err := tty.Read(buf)
 		if answer := answerOf(buf[:n]); answer != core.NoAnswer {
-			done <- asked{answer: answer}
+			done <- asked{answer: answer, keyed: true}
 			return
 		}
 		if err != nil {

@@ -22,7 +22,7 @@ func TestRulesOnWindows(t *testing.T) {
 		t.Errorf("notepad's program: %s", notepad.Program)
 	}
 	if len(notepad.Args) > 0 || notepad.Display != "Notepad" || !notepad.oneFile ||
-		notepad.lineArg != "" {
+		notepad.lineArg != "" || !notepad.waits {
 		t.Errorf("notepad: %+v", notepad)
 	}
 	npp := Rule("notepad++")
@@ -30,7 +30,7 @@ func TestRulesOnWindows(t *testing.T) {
 		t.Fatal("no notepad++ rule")
 	}
 	if !strings.HasSuffix(npp.Program, `\Notepad++\notepad++.exe`) ||
-		npp.Display != "Notepad++" || npp.oneFile || npp.lineArg != "-n" {
+		npp.Display != "Notepad++" || npp.oneFile || npp.lineArg != "-n" || !npp.waits {
 		t.Errorf("notepad++: %+v", npp)
 	}
 	if want := []string{"-multiInst", "-nosession"}; !slices.Equal(npp.Args, want) {
@@ -118,5 +118,15 @@ func TestEditorForLine(t *testing.T) {
 	two := proto.Message{Line: 7, Files: []proto.File{{Path: "/a"}, {Path: "/b"}}}
 	if args := h.editorFor(two).Args; !slices.Equal(args, []string{"-multiInst", "-nosession"}) {
 		t.Errorf("two files: %q", args)
+	}
+}
+
+// Without an Image File Execution Options entry for notepad.exe, the path is
+// classic Notepad's, which waits. With the Store Notepad's redirect, tested
+// by hand, it does not (docs/research/local-editors.md).
+func TestStoreNotepad(t *testing.T) {
+	t.Parallel()
+	if storeNotepad(registry.CURRENT_USER, `Software\redit-no-such-key\notepad.exe`) {
+		t.Error("a missing entry was taken as the Store Notepad's")
 	}
 }

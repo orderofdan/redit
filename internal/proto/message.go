@@ -13,8 +13,8 @@ import (
 )
 
 // Version is the protocol version this build speaks. Both sides must speak the
-// same one.
-const Version = 1
+// same one. Version 2 added the closed message (RD-4.1).
+const Version = 2
 
 // Type names a message.
 type Type string
@@ -35,6 +35,7 @@ const (
 	TypeFetch   Type = "fetch"   // redit: asks for the files' current content
 	TypeContent Type = "content" // helper: the files' current content
 	TypeDone    Type = "done"    // redit: how the session ended
+	TypeClosed  Type = "closed"  // helper: the editor that waits has closed
 )
 
 // Outcome is how a session ended, so the helper knows whether to keep the
@@ -156,7 +157,7 @@ var codes = regexp.MustCompile(`^[a-z][a-z-]{0,31}$`)
 // types are the message types this version knows.
 var types = []Type{
 	TypeHello, TypeChallenge, TypeProof, TypeReady, TypeError,
-	TypeOpen, TypeOpened, TypeFetch, TypeContent, TypeDone,
+	TypeOpen, TypeOpened, TypeFetch, TypeContent, TypeDone, TypeClosed,
 }
 
 // check says whether a message has what its type needs, has no fields of other
@@ -195,7 +196,7 @@ func checkType(m Message) error {
 	case TypeDone:
 		outcomes := []Outcome{OutcomeSaved, OutcomeUnchanged, OutcomeCancelled, OutcomeFailed}
 		return need(slices.Contains(outcomes, m.Outcome), m.Type, "a known outcome")
-	default: // ready and fetch have no fields
+	default: // ready, fetch and closed have no fields
 		return nil
 	}
 }
@@ -220,7 +221,7 @@ func ownFields(m Message) Message {
 		own.Files = m.Files
 	case TypeDone:
 		own.Outcome = m.Outcome
-	default: // ready and fetch have no fields
+	default: // ready, fetch and closed have no fields
 	}
 	return own
 }

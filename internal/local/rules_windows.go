@@ -28,6 +28,7 @@ func rules() []EditorRule {
 			Name:    "notepad",
 			Display: "Notepad",
 			oneFile: true,
+			waits:   !storeNotepad(registry.LOCAL_MACHINE, ifeoNotepad),
 			places: []string{
 				filepath.Join(envOr("SystemRoot", `C:\Windows`), "System32", "notepad.exe"),
 			},
@@ -36,6 +37,7 @@ func rules() []EditorRule {
 			Name: "notepad++", Display: "Notepad++", exe: "notepad++.exe",
 			Args:    []string{"-multiInst", "-nosession"},
 			lineArg: "-n",
+			waits:   true,
 			places:  nppPlaces(),
 		},
 	}
@@ -63,6 +65,40 @@ func envOr(name, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// ifeoNotepad is where Windows keeps the Image File Execution Options of
+// notepad.exe, which the Notepad from the Microsoft Store uses to take over
+// classic Notepad's path (docs/research/local-editors.md).
+const ifeoNotepad = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\notepad.exe`
+
+// storeNotepad says whether the path to notepad.exe opens the Notepad from
+// the Microsoft Store: an entry under path, one of its numbered subkeys, has
+// AppExecutionAliasRedirect set. That Notepad's launcher hands the file to
+// the app and exits, so its process does not stay until the window closes,
+// and closing does not apply; the hand-on time is a second guard.
+func storeNotepad(root registry.Key, path string) bool {
+	k, err := registry.OpenKey(root, path, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return false // no entry: classic Notepad
+	}
+	defer k.Close() //nolint:errcheck // only read.
+	subkeys, err := k.ReadSubKeyNames(-1)
+	if err != nil {
+		return true // an entry that cannot be read: do not trust the close
+	}
+	for _, name := range subkeys {
+		sub, err := registry.OpenKey(k, name, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		redirect, _, err := sub.GetIntegerValue("AppExecutionAliasRedirect")
+		_ = sub.Close() // only read
+		if err == nil && redirect != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // appPaths is where Windows lists installed programs by file name, as the

@@ -43,10 +43,10 @@ func Eventually(within time.Duration, cond func() bool) bool {
 	return true
 }
 
-// AnswerVersion2 plays a helper of protocol version 2 to redit's hello: it
-// reads one frame and answers with an error that names version 2, as a
+// AnswerOtherVersion plays a helper of protocol version 3 to redit's hello:
+// it reads one frame and answers with an error that names version 3, as a
 // helper of another version does.
-func AnswerVersion2(c io.ReadWriter) {
+func AnswerOtherVersion(c io.ReadWriter) {
 	var size [4]byte
 	if _, err := io.ReadFull(c, size[:]); err != nil {
 		return
@@ -54,7 +54,7 @@ func AnswerVersion2(c io.ReadWriter) {
 	if _, err := io.CopyN(io.Discard, c, int64(binary.BigEndian.Uint32(size[:]))); err != nil {
 		return
 	}
-	const body = `{"type":"error","code":"version","version":2}`
+	const body = `{"type":"error","code":"version","version":3}`
 	_, _ = c.Write(binary.BigEndian.AppendUint32(nil, uint32(len(body))))
 	_, _ = c.Write([]byte(body))
 }

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/orderofdan/redit/internal/output"
 )
@@ -16,6 +17,11 @@ import (
 // fakeEditorOut names the file the test binary, started as a fake editor,
 // writes its arguments to. No test starts a real editor or opens a window.
 const fakeEditorOut = "REDIT_FAKE_EDITOR_OUT"
+
+// fakeEditorStays, when set to a duration, makes the fake editor stay that
+// long before it exits, as an editor stays until its window closes; the
+// end-to-end test uses it for wait mode.
+const fakeEditorStays = "REDIT_FAKE_EDITOR_STAYS"
 
 func TestMain(m *testing.M) {
 	// The decoy first: it starts where the fake editor's variable is set too.
@@ -57,6 +63,9 @@ func fakeEditor(out string) int {
 			os.WriteFile(file, []byte(before+editedWords+after), 0o600) != nil {
 			return 1
 		}
+	}
+	if stay, err := time.ParseDuration(os.Getenv(fakeEditorStays)); err == nil {
+		time.Sleep(stay) // another process, playing an editor whose window stays open
 	}
 	session := []byte(strconv.Itoa(processSession()))
 	//nolint:gosec // G703: the test that started this fake editor chose the file, in its temporary folder.
