@@ -37,7 +37,8 @@ func TestTaggedBlockWithSSH(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ssh -G %q: %v", args, err)
 		}
-		return string(out)
+		// Windows' own ssh ends its lines with CRLF.
+		return strings.ReplaceAll(string(out), "\r\n", "\n")
 	}
 	fixed := core.Forward{Socket: "/run/user/1000/redit-pc.sock", Port: 23348}
 	plain := resolve("Web1")

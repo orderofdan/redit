@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-21T22:36:55Z'
-updated_date: '2026-12-21T23:08:30Z'
+updated_date: '2026-12-21T23:42:19Z'
 labels: []
 dependencies: []
 parent_task_id: RD-4.5
@@ -53,6 +53,8 @@ Checked by hand here: Git's ssh 10.3p1 and Windows' 9.5p2 read the Match form, g
 Review: no blockers; its three bugs are fixed: several ssh programs reading one config (checked all known), decision 0014's wrong claim that setup recovers a config an older ssh refuses (now a specific problem, and the decision is corrected), and letter case (tested with the real ssh, documented). Should-fixes done: the question in words, the task description now says what doctor HOST does, check-mode tests (TestDoctorHostTaggedConfig), DESIGN's first-step wording, the release-notes link, decision 0014's consequences (several ssh, the user's own Tag). Nice-to-haves done: more TagsWork cases, the real-ssh test fails rather than skips where REDIT_TEST_SSHD is set and checks the user's own lines survive, and the end-to-end test asserts the Match form when tags work. Not done: running ssh -G with each ssh after writing, since checking their versions before writing covers it.
 
 Tests: core (TagsWork, HostHeader, SetHostBlock in both forms, HasTaggedBlock), output (the question in both forms, ConfigNeedsNewerSSH), local (TestSetupTaggedConfig, TestDoctorHostTaggedConfig, TestSetupOldSSHMeetsMatch, TestTaggedBlockWithSSH with the real ssh), and the end-to-end test through a real sshd with the Match form, in WSL. Docs updated: DESIGN, CHANGELOG, decision 0014, research Update.
+
+Fix after CI, 2026-12-21: TestTaggedBlockWithSSH failed on GitHub's Windows runner, whose first ssh on PATH is Windows' own; its ssh -G ends lines with CRLF (confirmed here with System32's ssh.exe), so the test's check for the user's own line missed it. The test now reads the output with LF endings; the product code reads ssh -G line by line with strings.Fields, which drops the carriage return, so it was not affected. Rerun here with Windows' ssh first on PATH.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
