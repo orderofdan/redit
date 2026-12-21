@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -192,7 +191,7 @@ func NoHome() string {
 // Missing says a file does not exist; redit does not create files yet.
 func Missing(file string, extra ...string) string {
 	return problem(file+" does not exist, and redit edits existing files only",
-		"Create it first, for example with: touch "+shellQuote(file), extra...)
+		"Create it first, for example with: touch "+core.ShellQuote(file), extra...)
 }
 
 // Folder says a name given to redit is a folder.
@@ -203,7 +202,10 @@ func Folder(file string, extra ...string) string {
 // NoPermission says the user cannot change a file, and names the command to
 // use instead (docs/DESIGN.md, Writing files safely).
 func NoPermission(file string, extra ...string) string {
-	return problem("no permission to change "+file, "Use: sudoedit "+shellQuote(file), extra...)
+	return problem(
+		"no permission to change "+file,
+		"Use: sudoedit "+core.ShellQuote(file),
+		extra...)
 }
 
 // ReadOnly says a file is on a file system mounted read-only.
@@ -228,9 +230,9 @@ func NotRegular(file string, extra ...string) string {
 func WriteFailed(file, kept string, err error) string {
 	return problem(
 		"writing "+file+" failed partway ("+reason(err)+"), so it may be incomplete",
-		"The original is kept; put it back with: cp "+shellQuote(
+		"The original is kept; put it back with: cp "+core.ShellQuote(
 			kept,
-		)+" "+shellQuote(
+		)+" "+core.ShellQuote(
 			file,
 		),
 		CopyStays,
@@ -256,7 +258,11 @@ func NotPutBack(file, kept string, err error) string {
 	return problem(
 		"redit could not put the original of "+file+" back ("+why+"), so it may be incomplete, "+
 			"while the other files are unchanged",
-		"The original is kept; put it back with: cp "+shellQuote(kept)+" "+shellQuote(file),
+		"The original is kept; put it back with: cp "+core.ShellQuote(
+			kept,
+		)+" "+core.ShellQuote(
+			file,
+		),
 		CopyStays,
 	)
 }
@@ -297,7 +303,7 @@ func KeyMissing(file string) string {
 func KeyNotPrivate(file string) string {
 	return problem(
 		"the key "+file+" is not private to you",
-		"Make it private with: chmod 600 "+shellQuote(file),
+		"Make it private with: chmod 600 "+core.ShellQuote(file),
 	)
 }
 
@@ -380,7 +386,7 @@ func StaleNotRemoved(path string, err error) string {
 		"redit could not remove "+path+", a socket an earlier SSH connection left behind ("+reason(
 			err,
 		)+")",
-		"Remove it with: rm "+shellQuote(path)+", then reconnect with ssh.",
+		"Remove it with: rm "+core.ShellQuote(path)+", then reconnect with ssh.",
 	)
 }
 
@@ -592,16 +598,4 @@ func are(names []string) string {
 		return "are"
 	}
 	return "is"
-}
-
-// plainWord is a path the shell takes as it is.
-var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./+@%:,=-]+$`)
-
-// shellQuote quotes a path for a command the user types, only when it needs it,
-// so a plain path is said as it is.
-func shellQuote(s string) string {
-	if plainWord.MatchString(s) {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

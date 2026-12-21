@@ -15,9 +15,10 @@ import (
 	"github.com/orderofdan/redit/internal/output"
 )
 
-// noRunKey keeps tests from the user's own Run key: without privateRunKey,
-// the key's root is no key at all, which every change fails on.
-func noRunKey() {
+// guardLogin keeps tests from the user's own Run key: without
+// privateRunKey, the key's root is no key at all, which every change fails
+// on.
+func guardLogin() {
 	runKeyRoot = 0
 }
 
@@ -73,23 +74,6 @@ func runValueIn(t *testing.T, root registry.Key) string {
 	return value
 }
 
-// loginSays runs redit-local login with arg and checks its status and line.
-func loginSays(t *testing.T, arg string, wantStatus int, want string) {
-	t.Helper()
-	out := new(strings.Builder)
-	if status := Main(
-		[]string{"login", arg},
-		strings.NewReader(""),
-		out,
-		out,
-	); status != wantStatus {
-		t.Errorf("login %s gave %d: %s", arg, status, out)
-	}
-	if got := out.String(); got != want+"\n" {
-		t.Errorf("login %s said %q, want %q", arg, got, want)
-	}
-}
-
 // disabled writes the value Task Manager writes when the user switches
 // redit-local's start off: 3, then the time, as 12 bytes.
 func disabled(t *testing.T, root registry.Key) {
@@ -129,13 +113,13 @@ func TestLogin(t *testing.T) {
 	}
 	want := `"` + program + `" run`
 	loginSays(t, "off", exitOK, output.LoginOff(false))
-	loginSays(t, "on", exitOK, output.LoginOn(false, settingsFileIn(t)))
+	loginSays(t, "on", exitOK, output.LoginOn(false, settingsFileIn(t), output.LoginWindowWindows))
 	if got := runValueIn(t, root); got != want {
 		t.Errorf("the Run value is %q, want %q", got, want)
 	}
 	disabled(t, root)
 	writeFiles(t, map[string]string{settingsFileIn(t): "login = 'window'\n"})
-	loginSays(t, "on", exitOK, output.LoginOn(true, settingsFileIn(t)))
+	loginSays(t, "on", exitOK, output.LoginOn(true, settingsFileIn(t), output.LoginWindowWindows))
 	if approved(t, root) {
 		t.Error("login on left Task Manager's value, which keeps the start switched off")
 	}
@@ -172,13 +156,13 @@ func TestLoginRefuses(t *testing.T) {
 	end := `\redit-local.exe`
 	fits := `C:\` + strings.Repeat("f", runLimit-len(loginCommand(`C:\`+end))) + end
 	long := `C:\f` + fits[len(`C:`):]
-	if got, want := startAtLogin(long), output.LoginTooLong(long, runLimit); got != want {
+	if got, want := startAtLogin(long, false), output.LoginTooLong(long, runLimit); got != want {
 		t.Errorf("a long path gave %q, want %q", got, want)
 	}
 	if got := runValueIn(t, root); got != "" {
 		t.Errorf("the Run value %q was written", got)
 	}
-	if got := startAtLogin(fits); got != "" || len(loginCommand(fits)) != runLimit {
+	if got := startAtLogin(fits, false); got != "" || len(loginCommand(fits)) != runLimit {
 		t.Errorf("%d characters gave %q", len(loginCommand(fits)), got)
 	}
 }
@@ -186,15 +170,12 @@ func TestLoginRefuses(t *testing.T) {
 // A Run key that cannot be changed is said, for login on and off.
 func TestLoginNotChanged(t *testing.T) {
 	invalid := windows.ERROR_INVALID_HANDLE
-	if got, want := startAtLogin(
-		`C:\redit-local.exe`,
-	), output.LoginNotChanged(
-		invalid,
-		true,
-	); got != want {
+	want := output.LoginNotChanged(invalid, true, output.LoginHintWindows)
+	if got := startAtLogin(`C:\redit-local.exe`, false); got != want {
 		t.Errorf("login on said %q, want %q", got, want)
 	}
-	if wasOn, got := stopAtLogin(); wasOn || got != output.LoginNotChanged(invalid, false) {
+	if wasOn, got := stopAtLogin(); wasOn ||
+		got != output.LoginNotChanged(invalid, false, output.LoginHintWindows) {
 		t.Errorf("login off said %v, %q", wasOn, got)
 	}
 }

@@ -122,6 +122,23 @@ func settingsFileIn(t *testing.T) string {
 	return file
 }
 
+// loginSays runs redit-local login with arg and checks its status and line.
+func loginSays(t *testing.T, arg string, wantStatus int, want string) {
+	t.Helper()
+	out := new(strings.Builder)
+	if status := Main(
+		[]string{"login", arg},
+		strings.NewReader(""),
+		out,
+		out,
+	); status != wantStatus {
+		t.Errorf("login %s gave %d: %s", arg, status, out)
+	}
+	if got := out.String(); got != want+"\n" {
+		t.Errorf("login %s said %q, want %q", arg, got, want)
+	}
+}
+
 // addSetting adds lines to the settings file writeSetup wrote.
 func addSetting(t *testing.T, text string) {
 	t.Helper()

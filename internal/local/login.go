@@ -35,10 +35,11 @@ func RunLogin(_ context.Context, on bool, out, errs io.Writer) int {
 	if err != nil {
 		return sayProblem(errs, output.NoPlace(err))
 	}
-	if problem := startAtLogin(program); problem != "" {
+	window := s.Login == loginWindow
+	if problem := startAtLogin(program, window); problem != "" {
 		return sayProblem(errs, problem)
 	}
-	return sayDone(out, output.LoginOn(s.Login == loginWindow, file))
+	return sayDone(out, output.LoginOn(window, file, loginWindowWay))
 }
 
 // shownIn is where redit-local run says its lines before its log: a window

@@ -6,15 +6,24 @@ package output
 // loginUndo is how to undo redit-local login on.
 const loginUndo = "Run redit-local login off to undo this."
 
+// How redit-local run shows itself at login with login = "window" on each
+// system, for LoginOn.
+const (
+	LoginWindowWindows = "in a minimized window"
+	LoginWindowMac     = "in a Terminal window, with Terminal in the background"
+)
+
 // LoginOn says redit-local run now starts when the user logs in, in a
-// minimized window or without one, as the login setting in settingsFile
-// says.
-func LoginOn(window bool, settingsFile string) string {
+// window, the way this system has it, or without one, as the login setting
+// in settingsFile says. A changed setting takes login on again on macOS and
+// Linux, where login on writes it into what starts at login, so the line
+// says so everywhere.
+func LoginOn(window bool, settingsFile, way string) string {
 	if window {
-		return "Done: redit-local run starts when you log in, in a minimized window. " + loginUndo
+		return "Done: redit-local run starts when you log in, " + way + ". " + loginUndo
 	}
-	return `Done: redit-local run starts when you log in, without a window. Set login to "window" in ` +
-		settingsFile + " for a minimized window instead. " + loginUndo
+	return `Done: redit-local run starts when you log in, without a window. For a window, set login to "window" in ` +
+		settingsFile + " and run redit-local login on again. " + loginUndo
 }
 
 // LoginOff says redit-local run no longer starts when the user logs in, or
@@ -36,16 +45,27 @@ func LoginTooLong(program string, limit int) string {
 	)
 }
 
-// LoginNotChanged says what starts at login could not be changed; on says
-// whether it was login on or login off.
-func LoginNotChanged(err error, on bool) string {
+// LoginHintWindows is what to check on Windows when what starts at login
+// cannot be changed, for LoginNotChanged.
+const LoginHintWindows = "Check that you can change your own registry settings"
+
+// LoginHintMac is what to check on macOS when what starts at login cannot
+// be changed: ~/Library/LaunchAgents, and folder, which holds the script
+// for Terminal.
+func LoginHintMac(folder string) string {
+	return "Check that you can write to ~/Library/LaunchAgents and to " + folder
+}
+
+// LoginNotChanged says what starts at login could not be changed, and what
+// to check; on says whether it was login on or login off.
+func LoginNotChanged(err error, on bool, hint string) string {
 	command := "redit-local login off"
 	if on {
 		command = "redit-local login on"
 	}
 	return problem(
 		"redit-local could not change what starts when you log in: "+cause(err),
-		"Check that you can change your own registry settings, then run "+command+" again.",
+		hint+", then run "+command+" again.",
 	)
 }
 

@@ -280,7 +280,7 @@ func TestNotifyLines(t *testing.T) {
 			"bad login",
 			SettingsBadWord("s.toml", "login", "minimized"),
 			`Problem: the settings file s.toml sets login to "minimized". Use "hidden", to start redit-local run ` +
-				`at login without a window, or "window", to start it in a minimized window.`,
+				`at login without a window, or "window", to start it in a window.`,
 		},
 	})
 }

@@ -34,7 +34,7 @@ type Settings struct {
 	WindowPerFile bool
 	Notifications string // notifyProblems, notifyAll or notifyNone
 	Stop          string // what the helper does about open files when asked to stop: stopRefuse, stopWait or stopNow
-	Login         string // how redit-local run started without a console, as at login, shows itself: loginHidden or loginWindow
+	Login         string // how redit-local run started at login shows itself: loginHidden or loginWindow
 	// system is the system's text editor, found once when the settings were
 	// read and name no editor; nil when they name one, or there is none.
 	system *EditorRule
@@ -75,8 +75,9 @@ const (
 	stopNow    = "now"
 )
 
-// The values of login: whether redit-local run, started without a console as
-// at login, stays hidden or opens a minimized window of its own.
+// The values of login: whether redit-local run, started at login, stays
+// hidden or has a window: a minimized one of its own on Windows, Terminal's
+// in the background on macOS.
 const (
 	loginHidden = "hidden"
 	loginWindow = "window"

@@ -39,7 +39,8 @@ func TestMain(m *testing.M) {
 	inTerminal = func() bool { return true }
 	// Tests never open a window: login = "window" finds none here.
 	windowHere = noWindow
-	noRunKey()
+	// Nor do they change what starts at the user's own login.
+	guardLogin()
 	os.Exit(m.Run())
 }
 
