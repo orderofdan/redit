@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -92,10 +93,7 @@ func writeFiles(t *testing.T, files map[string]string) {
 // the helper takes as handing the files on, so the prompt stays.
 func writeRunSettings(t *testing.T, port int, editor string) {
 	t.Helper()
-	settingsFile, err := SettingsFile()
-	if err != nil {
-		t.Fatal(err)
-	}
+	settingsFile := settingsFileIn(t)
 	writeFiles(t, map[string]string{
 		settingsFile: "port = " + strconv.Itoa(port) + "\neditor_command = ['" + editor + "']\n" +
 			"editor_waits = true\n",
@@ -112,6 +110,49 @@ func writeSetup(t *testing.T, port int) {
 		t.Fatal(err)
 	}
 	writeFiles(t, map[string]string{keyFile: strings.Repeat("ab", proto.KeySize)})
+}
+
+// settingsFileIn is the settings file in the places placesIn made.
+func settingsFileIn(t *testing.T) string {
+	t.Helper()
+	file, err := SettingsFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+// addSetting adds lines to the settings file writeSetup wrote.
+func addSetting(t *testing.T, text string) {
+	t.Helper()
+	settingsFile := settingsFileIn(t)
+	old, err := os.ReadFile(settingsFile) //nolint:gosec // G304: the test's own file.
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, map[string]string{settingsFile: string(old) + text})
+}
+
+// stopRun stops the redit-local run that gives its status on status with
+// redit-local stop, and checks that it stopped as asked.
+func stopRun(t *testing.T, status <-chan int) {
+	t.Helper()
+	if stopped := Main(
+		[]string{"stop"},
+		strings.NewReader(""),
+		io.Discard,
+		io.Discard,
+	); stopped != exitOK {
+		t.Errorf("redit-local stop gave %d", stopped)
+	}
+	select {
+	case got := <-status:
+		if got != exitOK {
+			t.Errorf("redit-local run gave %d", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("redit-local run did not stop")
+	}
 }
 
 // startRun starts redit-local run until ctx ends, waits until it says it is

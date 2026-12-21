@@ -101,7 +101,7 @@ func TestRun(t *testing.T) {
 	if Run(ctx, out, errs) != exitFailed {
 		t.Error("ran without settings for an editor or a key")
 	}
-	settingsFile, _ := SettingsFile()
+	settingsFile := settingsFileIn(t)
 	keyFile, _ := KeyFile()
 	if line := errs.next(
 		t,
@@ -142,7 +142,18 @@ func TestRun(t *testing.T) {
 func TestMainUsage(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{
-		nil, {"setup"}, {"run", "extra"}, {"setup", "a", "b"}, {"doctor", "a", "b"}, {"check"}, {"editor", "x"}, {"log", "x"}, {"stop", "x"},
+		nil,
+		{"setup"},
+		{"run", "extra"},
+		{"setup", "a", "b"},
+		{"doctor", "a", "b"},
+		{"check"},
+		{"editor", "x"},
+		{"log", "x"},
+		{"stop", "x"},
+		{"login"},
+		{"login", "x"},
+		{"login", "on", "x"},
 	} {
 		errs := make(lines, 1)
 		if got := Main(args, strings.NewReader(""), io.Discard, errs); got != exitFailed {
@@ -156,6 +167,8 @@ func TestMainUsage(t *testing.T) {
 			want = output.DoctorUsage()
 		case len(args) > 0 && args[0] == "log":
 			want = output.LogUsage()
+		case len(args) > 0 && args[0] == "login":
+			want = output.LoginUsage()
 		}
 		if line := errs.next(t); line != want {
 			t.Errorf("Main(%q) said %q", args, line)
@@ -184,7 +197,7 @@ func TestRunSecond(t *testing.T) {
 	if Run(t.Context(), io.Discard, errs) != exitFailed {
 		t.Error("a second helper ran")
 	}
-	settingsFile, _ := SettingsFile()
+	settingsFile := settingsFileIn(t)
 	if line := errs.next(t); line != output.PortInUse(addr.Port, settingsFile) {
 		t.Errorf("said %q", line)
 	}

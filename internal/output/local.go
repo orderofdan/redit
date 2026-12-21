@@ -63,6 +63,8 @@ var wordsOf = map[string]string{
 		`run, or "none".`,
 	"stop": `Use "refuse", to stop only when no files are open, "wait", to stop once the open files are ` +
 		`applied or cancelled, or "now", to stop at once and keep the edited copies.`,
+	"login": `Use "hidden", to start redit-local run at login without a window, or "window", to start it ` +
+		`in a minimized window.`,
 }
 
 // SettingsBadWord says a setting that takes one of a few words is set to

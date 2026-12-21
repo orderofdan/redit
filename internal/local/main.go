@@ -25,7 +25,8 @@ const (
 // Main runs redit-local with its arguments and returns its exit status: run,
 // the helper, setup HOST, editor, which chooses the editor, doctor, which
 // checks this computer, doctor HOST, which checks a server too, log, which
-// says the latest lines of run, or stop, which stops run.
+// says the latest lines of run, stop, which stops run, or login on or off,
+// which start run at login or stop that.
 func Main(args []string, in io.Reader, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -39,29 +40,50 @@ func Main(args []string, in io.Reader, out, errs io.Writer) int {
 		return Run(ctx, out, errs)
 	case len(args) == 1 && args[0] == "stop":
 		return RunStop(ctx, out, errs)
+	case len(args) == 2 && args[0] == "login" && (args[1] == "on" || args[1] == "off"):
+		return RunLogin(ctx, args[1] == "on", out, errs)
 	case len(args) == 1 && args[0] == "log":
 		return RunLog(ctx, out, errs)
-	case len(args) > 0 && args[0] == "log":
-		_ = output.Say(errs, output.LogUsage()) // nowhere else to report it
-		return exitFailed
 	case len(args) == 1 && args[0] == "editor":
 		return RunEditor(ctx, in, out, errs)
 	case len(args) == 2 && args[0] == "setup":
 		return RunSetup(ctx, args[1], in, out, errs)
-	case len(args) > 0 && args[0] == "setup":
-		_ = output.Say(errs, output.SetupUsage()) // nowhere else to report it
-		return exitFailed
 	case len(args) == 1 && args[0] == "doctor":
 		return RunDoctor(ctx, out, errs)
 	case len(args) == 2 && args[0] == "doctor":
 		return RunDoctorHost(ctx, args[1], out, errs)
-	case len(args) > 0 && args[0] == "doctor":
-		_ = output.Say(errs, output.DoctorUsage()) // nowhere else to report it
-		return exitFailed
 	default:
-		_ = output.Say(errs, output.LocalUsage(args)) // nowhere else to report it
-		return exitFailed
+		return sayProblem(errs, usage(args))
 	}
+}
+
+// sayDone says how a command went well, and gives exitOK.
+func sayDone(out io.Writer, line string) int {
+	_ = output.Say(out, line) // the terminal is gone if this fails
+	return exitOK
+}
+
+// sayProblem says a command's problem, and gives exitFailed.
+func sayProblem(errs io.Writer, line string) int {
+	_ = output.Say(errs, line) // as for sayDone
+	return exitFailed
+}
+
+// usages are the lines for a command given the wrong arguments.
+var usages = map[string]func() string{
+	"login":  output.LoginUsage,
+	"log":    output.LogUsage,
+	"setup":  output.SetupUsage,
+	"doctor": output.DoctorUsage,
+}
+
+// usage is the line for arguments redit-local does not take: how to use the
+// command they name, or which commands there are.
+func usage(args []string) string {
+	if len(args) > 0 && usages[args[0]] != nil {
+		return usages[args[0]]()
+	}
+	return output.LocalUsage(args)
 }
 
 // RunSetup is redit-local setup HOST: it prepares the server with this
@@ -176,13 +198,19 @@ func computerName() string {
 // session folders, and serves redit until ctx ends. Every line it says also
 // goes to its log.
 func Run(ctx context.Context, out, errs io.Writer) int {
-	out, errs, logProblem := logged(out, errs)
-	h, err := newHelper(out, errs)
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	h, err := newHelper()
+	out, errs, windowProblem := shownIn(h.Settings, stop, out, errs)
+	var logProblem string
+	h.Out, h.Errors, logProblem = logged(out, errs)
 	h.Notify = notifyHere
 	h.startNotifications()
 	defer h.stopNotifications(notifyWait)
-	if logProblem != "" {
-		h.problemLine(logProblem)
+	for _, problem := range []string{logProblem, windowProblem} {
+		if problem != "" {
+			h.problemLine(problem)
+		}
 	}
 	if err != nil {
 		h.problemLine(startProblem(err, h.SettingsFile))
@@ -232,9 +260,10 @@ const notifyWait = 15 * time.Second
 // never show one.
 var notifyHere = systemNotify
 
-// newHelper finds the helper's places and reads its settings and key.
-func newHelper(out, errs io.Writer) (*Helper, error) {
-	h := &Helper{Out: out, Errors: errs}
+// newHelper finds the helper's places and reads its settings and key; Run
+// gives it its writers once the settings say where its lines go.
+func newHelper() (*Helper, error) {
+	h := &Helper{}
 	var err error
 	if h.SettingsFile, err = SettingsFile(); err != nil {
 		return h, err

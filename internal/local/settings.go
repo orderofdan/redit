@@ -34,6 +34,7 @@ type Settings struct {
 	WindowPerFile bool
 	Notifications string // notifyProblems, notifyAll or notifyNone
 	Stop          string // what the helper does about open files when asked to stop: stopRefuse, stopWait or stopNow
+	Login         string // how redit-local run started without a console, as at login, shows itself: loginHidden or loginWindow
 	// system is the system's text editor, found once when the settings were
 	// read and name no editor; nil when they name one, or there is none.
 	system *EditorRule
@@ -48,6 +49,7 @@ const (
 	keyEditorWaits   = "editor_waits"
 	keyNotifications = "notifications"
 	keyStop          = "stop"
+	keyLogin         = "login"
 )
 
 // The values of several_files.
@@ -73,6 +75,13 @@ const (
 	stopNow    = "now"
 )
 
+// The values of login: whether redit-local run, started without a console as
+// at login, stays hidden or opens a minimized window of its own.
+const (
+	loginHidden = "hidden"
+	loginWindow = "window"
+)
+
 // settingsKeys are all the keys a settings file may hold; SaveEditor writes
 // each that it keeps.
 var settingsKeys = []string{
@@ -83,6 +92,7 @@ var settingsKeys = []string{
 	keySeveralFiles,
 	keyNotifications,
 	keyStop,
+	keyLogin,
 }
 
 // A SettingsKind is what is wrong with a settings file.
@@ -184,12 +194,18 @@ func fromRaw(raw map[string]any, system func() (EditorRule, bool)) (Settings, *S
 		slices.Sort(unknown)
 		return Settings{}, &SettingsError{Kind: SettingsUnknownKeys, Keys: unknown}
 	}
-	s := Settings{Port: DefaultPort, Notifications: notifyProblems, Stop: stopRefuse}
+	s := Settings{
+		Port:          DefaultPort,
+		Notifications: notifyProblems,
+		Stop:          stopRefuse,
+		Login:         loginHidden,
+	}
 	reads := []func(map[string]any, *Settings) *SettingsError{
 		readPort,
 		readSeveral,
 		readNotifications,
 		readStop,
+		readLogin,
 	}
 	for _, read := range reads {
 		if problem := read(raw, &s); problem != nil {
@@ -255,12 +271,22 @@ func readStop(raw map[string]any, s *Settings) *SettingsError {
 	return problem
 }
 
+// readLogin reads login: hidden, the default, or window.
+func readLogin(raw map[string]any, s *Settings) *SettingsError {
+	word, problem := readWord(raw, keyLogin)
+	if word != "" {
+		s.Login = word
+	}
+	return problem
+}
+
 // wordSettings are the settings that take one of a few words, and their
 // words; output.SettingsBadWord says each one's words when another is set.
 var wordSettings = map[string][]string{
 	keySeveralFiles:  {severalTabs, severalWindows},
 	keyNotifications: {notifyProblems, notifyAll, notifyNone},
 	keyStop:          {stopRefuse, stopWait, stopNow},
+	keyLogin:         {loginHidden, loginWindow},
 }
 
 // readWord reads a setting that takes one of a few words, exactly as
@@ -433,13 +459,13 @@ const settingsHeader = "# redit-local's settings (docs/SETTINGS.md). redit-local
 
 // SaveEditor writes the settings file with the built-in editor rule chosen,
 // making its folder when missing. It keeps the port, several_files,
-// notifications and stop; any editor, editor_command and editor_waits are
+// notifications, stop and login; any editor, editor_command and editor_waits are
 // replaced, and comments are not kept. A file with any other problem is left
 // as it is, and its problem returned, so nothing in it is lost. The file is
 // written whole under a new name and renamed into place, so redit-local
 // never reads half of it; it is redit-local's own file, not one the user
 // edits, so the safety rules for those do not apply. Its keys are port,
-// several_files, notifications, stop and the editor's three (settingsKeys),
+// several_files, notifications, stop, login and the editor's three (settingsKeys),
 // so nothing else is lost.
 func SaveEditor(file, rule string) error {
 	s, err := loadForChoice(file, noSystemEditor) // the choice replaces any default
@@ -463,6 +489,9 @@ func SaveEditor(file, rule string) error {
 	}
 	if s.Stop != stopRefuse {
 		text += keyStop + " = " + strconv.Quote(s.Stop) + "\n"
+	}
+	if s.Login != loginHidden {
+		text += keyLogin + " = " + strconv.Quote(s.Login) + "\n"
 	}
 	text += keyEditor + " = " + strconv.Quote(rule) + "\n"
 	return replaceFile(file, []byte(text))

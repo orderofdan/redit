@@ -250,7 +250,8 @@ func LocalUsage(args []string) string {
 		"Run redit-local setup HOST, which prepares a server for redit, redit-local editor, which chooses "+
 			"your editor, redit-local run, which waits for redit and opens files in your editor, "+
 			"redit-local doctor, which checks that everything is in place, redit-local log, which says "+
-			"the latest lines of redit-local run, or redit-local stop, which stops redit-local run.",
+			"the latest lines of redit-local run, redit-local stop, which stops redit-local run, or "+
+			"redit-local login on, which starts redit-local run when you log in.",
 	)
 }
 

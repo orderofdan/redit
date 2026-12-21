@@ -62,6 +62,12 @@ func TestLoadSettings(t *testing.T) {
 			t.Errorf("%q: %+v, %v; want stop %s", text, got, err, want)
 		}
 	}
+	for text, want := range map[string]string{"": loginHidden, "login = 'window'\n": loginWindow} {
+		got, err := LoadSettings(writeSettings(t, text+command))
+		if err != nil || got.Login != want {
+			t.Errorf("%q: %+v, %v; want login %s", text, got, err, want)
+		}
+	}
 	for _, file := range []string{writeSettings(t, ""), filepath.Join(t.TempDir(), "missing.toml")} {
 		got, err := loadSettings(file, notepadSystem)
 		if err != nil || got.Port != DefaultPort || got.Editor != "" ||
@@ -152,6 +158,11 @@ func TestLoadSettingsRefuses(t *testing.T) {
 			"stop unknown",
 			"stop = 'later'\n",
 			SettingsError{Kind: SettingsBadWord, Key: keyStop, Value: "later"},
+		},
+		{
+			"login unknown",
+			"login = 'minimized'\n",
+			SettingsError{Kind: SettingsBadWord, Key: keyLogin, Value: "minimized"},
 		},
 		{
 			"notifications unknown",
@@ -258,6 +269,10 @@ func TestSettingsProblem(t *testing.T) {
 			SettingsError{Kind: SettingsBadWord, Key: keyStop, Value: "x"},
 			output.SettingsBadWord(file, "stop", "x"),
 		},
+		{
+			SettingsError{Kind: SettingsBadWord, Key: keyLogin, Value: "x"},
+			output.SettingsBadWord(file, "login", "x"),
+		},
 		{SettingsError{Kind: SettingsBothEditors}, output.SettingsBothEditors(file)},
 		{
 			SettingsError{Kind: SettingsUnknownRule, Value: "vi"},
@@ -347,6 +362,12 @@ func TestSaveEditor(t *testing.T) {
 			"stop kept",
 			"stop = 'now'\neditor = 'notepad'\n",
 			settingsHeader + "stop = \"now\"\neditor = \"notepad++\"\n",
+			false,
+		},
+		{
+			"login kept",
+			"login = 'window'\neditor = 'notepad'\n",
+			settingsHeader + "login = \"window\"\neditor = \"notepad++\"\n",
 			false,
 		},
 		{
