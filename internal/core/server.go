@@ -60,10 +60,11 @@ const (
 	DirLink    = "link"    // either is a symbolic link, which setup will not follow
 )
 
-// rootCopyProbe is the probe's part on RootCopy: its checksum, and what it
-// is, so setup can warn of one someone other than root could change.
+// rootCopyProbe is the probe's part on RootCopy: its checksum, what it is,
+// and the first folder on its way others than root may write, so setup can
+// warn of a copy someone other than root could change.
 var rootCopyProbe = `printf 'rootcopy=%s\n' "$(sum ` + RootCopy + `)"
-` + copyKindScript(RootCopy)
+` + copyKindScript(RootCopy) + folderOpenScript(RootCopyFolders)
 
 // copyKindScript prints rootcopykind= and what file is: a link
 // first, since stat would follow it, then none, then by its owner and mode.
@@ -74,6 +75,33 @@ elif [ "$(stat -c %u ` + file + `)" != 0 ]; then echo rootcopykind=` + CopyNotRo
 elif [ $(( 0$(stat -c %a ` + file + `) & 022 )) -ne 0 ]; then echo rootcopykind=` + CopyOpen + `
 else echo rootcopykind=` + CopyRoot + `; fi
 `
+}
+
+// RootCopyFolders are the folders on the way to RootCopy, from its own:
+// someone other than root who may write any of them could swap RootCopy, by
+// replacing it or by renaming a folder and making another (RD-43).
+var RootCopyFolders = []string{"/usr/local/bin", "/usr/local", "/usr", "/"}
+
+// folderOpenScript prints rootcopydir= and the first of dirs that someone
+// other than root may write, following a link to the folder it is, as writes
+// do, or root when there is none. Group staff may write /usr/local and the
+// folders in it on a Debian installed before 2018, or wherever
+// /etc/staff-group-for-usr-local exists (Debian Policy 9.1.2).
+func folderOpenScript(dirs []string) string {
+	return `open=
+for d in ` + strings.Join(dirs, " ") + `; do
+if [ "$(stat -L -c %u "$d")" != 0 ] || [ $(( 0$(stat -L -c %a "$d") & 022 )) -ne 0 ]; then open=$d; break; fi
+done
+printf 'rootcopydir=%s\n' "${open:-root}"
+`
+}
+
+// openDir reads the probe's rootcopydir: a folder, or root for none.
+func openDir(value string) string {
+	if value == "root" {
+		return ""
+	}
+	return value
 }
 
 // The probe's names for what RootCopy is, so setup can warn of a copy that
@@ -95,7 +123,8 @@ var copyKinds = []string{CopyNone, CopyLink, CopyNotRoot, CopyOpen, CopyRoot}
 // processor, the user's ID and home folder, whether /run/user/UID exists, the
 // state of ~/.redit, the checksums of the key and the program redit
 // installed before, or none, and of the copy of redit only root may change,
-// with what that copy is, the login shell, which sshd sets in SHELL from
+// with what that copy is and whether others than root may write a folder on
+// its way, the login shell, which sshd sets in SHELL from
 // the user database, and the checksum and text of each startup file setup
 // may write VISUAL and EDITOR into. HOME is the server's own for this login; redit
 // on the server reads the home folder from the user database, and the two
@@ -185,6 +214,7 @@ type Probe struct {
 	ReditSum        string                 // the installed redit's SHA-256, "" for none, or SumUnreadable
 	RootCopySum     string                 // RootCopy's SHA-256, "" for none, or SumUnreadable
 	RootCopyKind    string                 // what RootCopy is: CopyNone, CopyLink, CopyNotRoot, CopyOpen or CopyRoot
+	RootCopyOpenDir string                 // the first of RootCopyFolders others than root may write, or ""
 	Shell           string                 // the login shell, "" when SHELL was not set
 	Startup         map[string]StartupFile // by name from StartupFiles
 }
@@ -225,11 +255,14 @@ func ParseProbe(answer string) (Probe, error) {
 		RunUser: values["runuser"] == "yes", ReditDir: values["reditdir"],
 		KeySum: sumOrNone(values["key"]), ReditSum: sumOrNone(values["redit"]),
 		RootCopySum: sumOrNone(values["rootcopy"]), RootCopyKind: values["rootcopykind"],
+		RootCopyOpenDir: openDir(values["rootcopydir"]),
 	}
 	p.Shell = values["shell"]
 	startup, startupOK := parseStartup(values)
 	p.Startup = startup
-	if err != nil || !startupOK || !p.valid(values["runuser"]) {
+	dirRead := values["rootcopydir"] == "root" ||
+		slices.Contains(RootCopyFolders, values["rootcopydir"])
+	if err != nil || !startupOK || !dirRead || !p.valid(values["runuser"]) {
 		return Probe{}, ErrProbe
 	}
 	return p, nil

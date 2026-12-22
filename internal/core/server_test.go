@@ -12,7 +12,7 @@ import (
 const goodSum = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 
 const goodAnswer = "\nredit-local setup probe\nmissing=\nsystem=Linux\nmachine=x86_64\nuid=1000\nhome=/home/bob\n" +
-	"runuser=yes\nreditdir=private\nkey=none\nredit=" + goodSum + "\nrootcopy=none\nrootcopykind=none\nshell=/bin/bash\n" +
+	"runuser=yes\nreditdir=private\nkey=none\nredit=" + goodSum + "\nrootcopy=none\nrootcopykind=none\nrootcopydir=root\nshell=/bin/bash\n" +
 	"startup .bash_profile=none\nstartup .bash_login=unreadable\nstartup .profile=" + goodSum + "\n" +
 	"text .profile=dGVzdA==\nstartup .zshenv=" + goodSum + "\ntext .zshenv=too-large\n" +
 	"startup .config/fish/conf.d/redit.fish=none\n"
@@ -270,6 +270,31 @@ func TestParseProbeRootCopyKind(t *testing.T) {
 	for name, instead := range map[string]string{"without it": "", "another kind": "rootcopykind=yes\n"} {
 		if _, err := ParseProbe(
 			strings.Replace(goodAnswer, "rootcopykind=none\n", instead, 1),
+		); !errors.Is(
+			err,
+			ErrProbe,
+		) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// The first folder on the copy's way that others than root may write is
+// read from the probe; an answer without it, or with another folder, is not
+// read.
+func TestParseProbeRootCopyDir(t *testing.T) {
+	t.Parallel()
+	for value, want := range map[string]string{"/usr/local": "/usr/local", "/": "/", "root": ""} {
+		p, err := ParseProbe(
+			strings.Replace(goodAnswer, "rootcopydir=root", "rootcopydir="+value, 1),
+		)
+		if err != nil || p.RootCopyOpenDir != want {
+			t.Errorf("%s: %q, %v", value, p.RootCopyOpenDir, err)
+		}
+	}
+	for name, instead := range map[string]string{"without it": "", "another folder": "rootcopydir=/home\n"} {
+		if _, err := ParseProbe(
+			strings.Replace(goodAnswer, "rootcopydir=root\n", instead, 1),
 		); !errors.Is(
 			err,
 			ErrProbe,

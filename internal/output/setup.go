@@ -316,6 +316,27 @@ func RootCopyUnsafe(host, kind, installed string) string {
 	)
 }
 
+// RootCopyFolderOpen says someone other than root may write dir, a folder
+// on the way to /usr/local/bin/redit, so the copy could be swapped, and
+// gives the commands that make the folder root's alone. Under /usr/local on
+// Debian, /etc/staff-group-for-usr-local makes an upgrade give group staff
+// the folder again, so the commands remove it first (RD-43).
+func RootCopyFolderOpen(host, dir string) string {
+	command := "sudo chown root " + core.ShellQuote(
+		dir,
+	) + " && sudo chmod go-w " + core.ShellQuote(
+		dir,
+	)
+	debian := ""
+	if strings.HasPrefix(dir, "/usr/local") {
+		command = "sudo rm -f /etc/staff-group-for-usr-local && " + command
+		debian = ", and the first command keeps a Debian upgrade from giving it back to group staff"
+	}
+	return "Skipped: securing " + dir + " on " + host + ", which only root may do. Someone other than root may " +
+		"write it, so " + core.RootCopy + " could be swapped. If no one else needs to install programs there, " +
+		"make it root's alone" + debian + ": " + command
+}
+
 // StartupNoRedit says redit will not be on host after setup, or not the one
 // with the fallback this redit-local installs, so it cannot be the editor.
 func StartupNoRedit(host string) string {

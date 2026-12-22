@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,7 +48,10 @@ func runSetup(t *testing.T, s Setup, answers string, program []byte) setupRun {
 	var said strings.Builder
 	for line := range strings.Lines(out.String()) {
 		if !strings.HasPrefix(line, "Skipped: updating "+core.RootCopy+" on ") &&
-			!strings.HasPrefix(line, "Skipped: replacing "+core.RootCopy+" on ") {
+			!strings.HasPrefix(line, "Skipped: replacing "+core.RootCopy+" on ") &&
+			!slices.ContainsFunc(core.RootCopyFolders, func(dir string) bool {
+				return strings.HasPrefix(line, "Skipped: securing "+dir+" on ")
+			}) {
 			said.WriteString(line)
 		}
 	}

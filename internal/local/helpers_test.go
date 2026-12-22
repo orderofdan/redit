@@ -276,7 +276,7 @@ func probeAnswer(keySum, reditSum, dir string) string {
 		keySum,
 	) + "\nredit=" + none(
 		reditSum,
-	) + "\nrootcopy=none\nrootcopykind=none\nshell=/bin/bash\n" + startupLines(
+	) + "\nrootcopy=none\nrootcopykind=none\nrootcopydir=root\nshell=/bin/bash\n" + startupLines(
 		"/home/bob",
 	)
 }
