@@ -139,7 +139,8 @@ func TestWorkflowPinsActionsToCommits(t *testing.T) {
 }
 
 // Dependabot keeps the actions the workflow pins to commits current, with
-// one pull request a week for all of them (RD-25).
+// one pull request a week for all of them (RD-25), proposing a release only
+// once it is a week old (RD-32).
 func TestDependabotUpdatesActions(t *testing.T) {
 	wantLines(t, "dependabot.yml", readGitHubFile(t, "dependabot.yml"), []string{
 		"version: 2\n",
@@ -147,5 +148,6 @@ func TestDependabotUpdatesActions(t *testing.T) {
 		"    directory: /\n",
 		"      interval: weekly\n",
 		"    groups:\n      actions:\n        patterns: [\"*\"]\n",
+		"    cooldown:\n      default-days: 7\n",
 	})
 }

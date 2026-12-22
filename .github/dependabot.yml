@@ -7,6 +7,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A release must be a week old before it is proposed, so a bad one has
+    # time to be found and pulled first (RD-32). For actions only the
+    # default applies; the per-SemVer-bump days do not.
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
