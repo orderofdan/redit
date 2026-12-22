@@ -1,9 +1,10 @@
 ---
-id: RD-4.4
+id: DRAFT-23
 title: setup offers StreamLocalBindUnlink where the user has root
 status: To Do
 assignee: []
 created_date: '2026-12-21T01:43:13Z'
+updated_date: '2026-12-22T00:42:16Z'
 labels:
   - remote
 dependencies: []
@@ -32,3 +33,9 @@ Released sshd versions leave the socket behind; StreamLocalBindUnlink yes for th
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Deferred to a draft on 2026-12-21 (owner). redit-local ssh (RD-4.5) already keeps a socket an earlier connection left behind from blocking the forward, for every connection made through it, without root or any server change, and redit removes stale sockets for plain ssh and says to reconnect (RD-3.4). This task would change a system service on each server: sudo, an edit of the sshd config in a Match block, whose placement among sshd_config.d files is easy to get wrong, sshd -t and a reload, which can lock out new logins if it goes wrong, and testing it live needs the owner's OK each time. Worth doing only if stale sockets with plain ssh still cost the owner in practice.
+<!-- SECTION:NOTES:END -->
