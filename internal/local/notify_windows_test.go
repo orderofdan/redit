@@ -8,7 +8,7 @@ import "testing"
 // showing one is a manual check for the owner.
 func TestToastWithoutShowing(t *testing.T) {
 	t.Parallel()
-	err := withWinRT(func() error {
+	err := withMTA(func() error {
 		toast, err := newToast("redit.test-not-registered", "Problem: <a&b>.conf is not here.")
 		if err != nil {
 			return err
@@ -22,7 +22,7 @@ func TestToastWithoutShowing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := withWinRT(func() error {
+	if err := withMTA(func() error {
 		doc, err := toastDocument("<toast")
 		release(doc)
 		return err

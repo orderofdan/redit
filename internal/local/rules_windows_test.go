@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/orderofdan/redit/internal/proto"
@@ -196,5 +197,33 @@ func TestEditorFor(t *testing.T) {
 	}
 	if _, err := assocExecutable(".redit-no-such-extension"); err == nil {
 		t.Error("an extension nothing opens was given a program, not refused")
+	}
+}
+
+// The editor lookup holds COM on its own thread: run while the
+// notifications start and stop the Windows Runtime on other threads, the
+// shell's code was unloaded under it now and then, and the test binary
+// crashed (RD-21).
+func TestAssocWhileWinRTComesAndGoes(t *testing.T) {
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	for range 4 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = withMTA(func() error { return nil })
+				}
+			}
+		})
+	}
+	defer wg.Wait()
+	defer close(stop)
+	for range 300 {
+		if _, err := assocExecutable(".txt"); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
