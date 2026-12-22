@@ -64,8 +64,22 @@ func AnswerOf(chunk []byte) Answer {
 // cannot overwrite another change. A chunk of several keys decides nothing,
 // as in AnswerOf.
 func ConflictAnswerOf(chunk []byte) Answer {
+	return letterAnswerOf(chunk, "o")
+}
+
+// CreateAnswerOf reads one chunk of terminal input at the question redit
+// asks, with REDIT_CREATE=ask, before it opens a file that does not exist
+// (owner, 2026-12-22): Y goes on, and is Apply; C, Ctrl+C and Escape cancel;
+// Enter decides nothing, so a name mistyped is not opened by habit.
+func CreateAnswerOf(chunk []byte) Answer {
+	return letterAnswerOf(chunk, "y")
+}
+
+// letterAnswerOf is Apply for the one key letter, in either case, Cancel as
+// at the first question, and nothing for anything else, Enter too.
+func letterAnswerOf(chunk []byte, letter string) Answer {
 	switch keys := splitKeys(string(chunk)); {
-	case len(keys) == 1 && (keys[0] == "o" || keys[0] == "O"):
+	case len(keys) == 1 && strings.EqualFold(keys[0], letter):
 		return Apply
 	case AnswerOf(chunk) == Cancel:
 		return Cancel

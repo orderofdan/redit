@@ -37,11 +37,20 @@ func WriteProblem(file string, err error) string {
 	var undone *UndoneError
 	var failed *WriteError
 	var copyErr *CopyError
+	var folderGone *FolderGoneError
 	// A write's own failures come first: they can wrap a permission error
 	// too, but only one at the open means redit never touched the file.
 	switch {
+	case errors.Is(err, ErrNotMade):
+		return output.NotMade(file)
 	case errors.As(err, &failed):
 		return output.WriteFailed(file, failed.Kept, failed.Err)
+	case errors.As(err, &folderGone):
+		return output.MissingFolder(file, folderGone.Folder, output.CopyStays)
+	case errors.Is(err, ErrLinkAppeared):
+		return output.LinkAppeared(file, output.CopyStays)
+	case errors.As(err, &undone) && undone.Created:
+		return output.CreateUndone(file, undone.Err)
 	case errors.As(err, &undone):
 		return output.WriteUndone(file, undone.Err)
 	case errors.As(err, &copyErr):

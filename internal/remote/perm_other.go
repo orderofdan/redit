@@ -25,6 +25,10 @@ func openKey(file string) (*os.File, error) {
 	return os.Open(file) //nolint:gosec,wrapcheck // G304: as on Unix; readKey wraps it.
 }
 
+// noFollow is nothing on Windows, where redit only builds and tests; the
+// link check before the open still refuses one.
+const noFollow = 0
+
 // private says whether only its owner can read a file. Windows keeps that in
 // access lists, not modes, so every file counts here, where redit only builds
 // and tests.

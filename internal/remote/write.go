@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,9 +27,11 @@ var ErrFolder = errors.New("is a folder")
 var ErrNotRegular = errors.New("is not a regular file")
 
 // UndoneError is a write that failed and was undone: the original content and
-// modification time are back, so the file is as it was.
+// modification time are back, so the file is as it was, or, for a file the
+// write Created, the file is gone again.
 type UndoneError struct {
-	Err error
+	Err     error
+	Created bool
 }
 
 func (e *UndoneError) Error() string {
@@ -41,7 +44,8 @@ func (e *UndoneError) Unwrap() error {
 
 // WriteError is a write that failed and could not be undone, or a file
 // WriteAll wrote and could not put back, so the file may be incomplete. Kept
-// is the private copy of the original.
+// is the private copy of the original, or "" for a file the write created and
+// could not remove.
 type WriteError struct {
 	File string
 	Kept string
@@ -49,6 +53,12 @@ type WriteError struct {
 }
 
 func (e *WriteError) Error() string {
+	if e.Kept == "" {
+		return fmt.Sprintf(
+			"the write of a file redit created failed, and it could not be removed: %v",
+			e.Err,
+		)
+	}
 	return fmt.Sprintf("write failed partway, the original is kept in %s: %v", e.Kept, e.Err)
 }
 
@@ -63,6 +73,30 @@ type Change struct {
 	File     string
 	Content  []byte
 	Original []byte
+	// New is a file that did not exist when redit opened it: WriteAll creates
+	// it, and one that exists by then is a conflict, whatever it holds, until
+	// Agreed says the user agreed to write over Original, what it held when
+	// asked (owner, 2026-12-22). It is never opened through a link.
+	New    bool
+	Agreed bool
+}
+
+// ErrLinkAppeared is a link that appeared at a New file's name after redit
+// opened it, which redit does not write through.
+var ErrLinkAppeared = errors.New("a link appeared at the name")
+
+// FolderGoneError is a New file whose folder no longer exists.
+type FolderGoneError struct {
+	Folder string
+	Err    error
+}
+
+func (e *FolderGoneError) Error() string {
+	return "the folder " + e.Folder + " is gone: " + e.Err.Error()
+}
+
+func (e *FolderGoneError) Unwrap() error {
+	return e.Err
 }
 
 // ConflictError is files that no longer hold their Change's Original, so
@@ -128,6 +162,14 @@ func (e *BatchError) Unwrap() error {
 // copy when undoing fails too. The files written before it, or before a
 // signal, are put back the same way, and any that cannot be are in the
 // BatchError's NotPutBack.
+//
+// A New file is created when every file is opened, only if nothing is there
+// by then (O_EXCL, which also refuses a link), with the mode the umask leaves
+// of 0666, as editors give a new file. Every failure removes it again, and
+// so does putting the files back. A file that is there by then appeared
+// meanwhile: a link there is refused, and anything else is opened without
+// following a link and is a conflict, even when empty, until the change is
+// Agreed to write over what it holds (prepareChange).
 func WriteAll(changes []Change, copies string, stop <-chan struct{}) error {
 	opened, err := prepareAll(changes, copies)
 	if err != nil {
@@ -149,10 +191,10 @@ func WriteAll(changes []Change, copies string, stop <-chan struct{}) error {
 		}
 		notPutBack := putBack(opened[:i])
 		if errors.Is(err, ErrStopped) {
-			discard(opened[i:])
+			abandon(opened[i:])
 		} else {
 			err = settle(err, opened[i])
-			discard(opened[i+1:])
+			abandon(opened[i+1:])
 		}
 		return &BatchError{File: c.File, Err: err, NotPutBack: notPutBack}
 	}
@@ -167,26 +209,78 @@ func prepareAll(changes []Change, copies string) ([]*pending, error) {
 	opened := make([]*pending, 0, len(changes))
 	conflict := &ConflictError{}
 	for _, c := range changes {
-		p, err := prepare(c.File, copies)
+		p, err := prepareChange(c, copies)
 		if err != nil {
-			discard(opened)
+			abandon(opened)
 			closeAll(opened)
 			return nil, &BatchError{File: c.File, Err: err}
 		}
 		opened = append(opened, p)
 		// What the file holds now is read through the file that is written.
 		p.done = bytes.Equal(p.original, c.Content)
-		if !p.done && !bytes.Equal(p.original, c.Original) {
+		if !p.done && (!bytes.Equal(p.original, c.Original) || p.appeared && !c.Agreed) {
 			conflict.Files = append(conflict.Files, c.File)
 			conflict.Holds = append(conflict.Holds, p.original)
 		}
 	}
 	if len(conflict.Files) > 0 {
-		discard(opened)
+		abandon(opened)
 		closeAll(opened)
 		return nil, conflict
 	}
 	return opened, nil
+}
+
+// prepareChange opens a change's file for writing: prepare for a file that
+// exists, and create for a New one that is still not there. A New one that is
+// there by now appeared meanwhile: a link is refused, and anything else is
+// opened without following a link and marked, so it is a conflict.
+func prepareChange(c Change, copies string) (*pending, error) {
+	if !c.New {
+		return prepare(c.File, copies, 0)
+	}
+	p, err := create(c.File)
+	if !errors.Is(err, fs.ErrExist) {
+		return p, err
+	}
+	if isLink(c.File) {
+		return nil, fmt.Errorf("%s: %w", c.File, ErrLinkAppeared)
+	}
+	p, err = prepare(c.File, copies, noFollow)
+	switch {
+	case err != nil && isLink(c.File): // made a link between the two looks
+		return nil, fmt.Errorf("%s: %w", c.File, ErrLinkAppeared)
+	case err != nil:
+		return nil, err
+	}
+	p.appeared = true
+	return p, nil
+}
+
+// isLink says whether a name is a link now.
+func isLink(file string) bool {
+	info, err := os.Lstat(file)
+	return err == nil && info.Mode()&fs.ModeSymlink != 0
+}
+
+// create makes a new, empty file to write, only if nothing is at its name,
+// and notes which file it made, so uncreate removes only that one.
+func create(file string) (*pending, error) {
+	//nolint:gosec // G304, G302: the file the user asked redit to create, with the umask's mode.
+	f, err := os.OpenFile(file, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, &FolderGoneError{Folder: filepath.Dir(file), Err: err}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("create %s: %w", file, err)
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		_ = os.Remove(file) // just made, empty, and not yet known by anyone
+		return nil, fmt.Errorf("create %s: %w", file, err)
+	}
+	return &pending{file: file, f: f, created: true, made: info}, nil
 }
 
 // closeAll closes the files. The data is synced or the error is decided; a
@@ -198,8 +292,10 @@ func closeAll(opened []*pending) {
 }
 
 // pending is a file opened for writing: its original content and
-// modification time, the private copy of that content, and whether it already
-// holds its new content, so it is not written.
+// modification time, the private copy of that content, whether it already
+// holds its new content, so it is not written, and whether WriteAll created
+// it, so it has no copy and is removed rather than put back, with the file it
+// made, or whether a New file appeared at the name meanwhile.
 type pending struct {
 	file     string
 	f        openFile
@@ -207,6 +303,9 @@ type pending struct {
 	modified time.Time
 	kept     string
 	done     bool
+	created  bool
+	made     os.FileInfo
+	appeared bool
 }
 
 // openFile is an open file that WriteAll writes and closes; tests replace it
@@ -219,12 +318,12 @@ type openFile interface {
 // prepare opens a file for writing and keeps a copy of its content, changing
 // nothing in it. A special file is refused before it is opened: opening some
 // devices has effects of its own. The open file is checked again.
-func prepare(file, copies string) (*pending, error) {
+func prepare(file, copies string, flags int) (*pending, error) {
 	if info, err := os.Stat(file); err == nil && !info.Mode().IsRegular() && !info.IsDir() {
 		return nil, fmt.Errorf("%s %w", file, ErrNotRegular)
 	}
 	//nolint:gosec // G304: the file the user asked redit to edit.
-	f, err := os.OpenFile(file, os.O_RDWR|syscall.O_NONBLOCK, 0)
+	f, err := os.OpenFile(file, os.O_RDWR|syscall.O_NONBLOCK|flags, 0)
 	if err != nil {
 		return nil, fmt.Errorf("open %s for writing: %w", file, err)
 	}
@@ -257,6 +356,12 @@ func putBack(written []*pending) []*WriteError {
 			discard([]*pending{p})
 			continue
 		}
+		if p.created {
+			if err := p.uncreate(); err != nil {
+				failed = append(failed, &WriteError{File: p.file, Err: err})
+			}
+			continue
+		}
 		if err := rewrite(p.f, p.original); err != nil {
 			failed = append(failed, &WriteError{File: p.file, Kept: p.kept, Err: err})
 			continue
@@ -267,11 +372,52 @@ func putBack(written []*pending) []*WriteError {
 	return failed
 }
 
+// uncreate removes a file WriteAll created, closing it first, as some systems
+// remove no open file; closeAll closing it again changes nothing. A name that
+// no longer leads to the file it made, as when another program moved a file
+// there, is left alone: redit removes only what it made.
+//
+// It compares while the file is still open, so its inode cannot be reused by
+// the file found; between the look and the removal no check is possible.
+// One already gone is as good as removed.
+func (p *pending) uncreate() error {
+	now, err := os.Lstat(p.file)
+	same := err == nil && os.SameFile(now, p.made)
+	_ = p.f.Close()
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return err //nolint:wrapcheck // the caller names the file.
+	case !same:
+		return ErrNotMade
+	}
+	return os.Remove(p.file) //nolint:wrapcheck // as above.
+}
+
+// ErrNotMade is a created file's name that leads to another file by now,
+// which redit leaves alone.
+var ErrNotMade = errors.New("another file is at the name now")
+
 // discard deletes the kept copies of files that are as they were.
 func discard(untouched []*pending) {
 	for _, p := range untouched {
-		// A copy that cannot be deleted is private to the user and harmless.
-		_ = os.Remove(p.kept)
+		if p.kept != "" {
+			// A copy that cannot be deleted is private to the user and harmless.
+			_ = os.Remove(p.kept)
+		}
+	}
+}
+
+// abandon is discard for files a failure leaves unwritten, and also removes
+// the empty ones WriteAll created for them.
+func abandon(untouched []*pending) {
+	discard(untouched)
+	for _, p := range untouched {
+		if p.created {
+			// Nothing was written to it; one left behind is empty.
+			_ = p.uncreate()
+		}
 	}
 }
 
@@ -281,6 +427,18 @@ func discard(untouched []*pending) {
 func settle(err error, p *pending) error {
 	var undone *UndoneError
 	switch {
+	case p.created:
+		cause := err
+		if errors.As(err, &undone) {
+			cause = undone.Err
+		}
+		if removeErr := p.uncreate(); removeErr != nil {
+			return &WriteError{
+				File: p.file,
+				Err:  fmt.Errorf("%w, and removing it failed too: %w", cause, removeErr),
+			}
+		}
+		return &UndoneError{Err: cause, Created: true}
 	case errors.As(err, &undone):
 		_ = os.Remove(p.kept)
 		// Setting a time needs the file's owner. Without it the time stays

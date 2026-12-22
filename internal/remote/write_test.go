@@ -404,6 +404,18 @@ func TestWriteProblem(t *testing.T) {
 			output.Folder(file, output.CopyStays),
 		},
 		{"not regular", ErrNotRegular, output.NotRegular(file, output.CopyStays)},
+		{"create undone", &UndoneError{Err: full, Created: true}, output.CreateUndone(file, full)},
+		{
+			"folder gone",
+			&FolderGoneError{Folder: "/etc/gone", Err: fs.ErrNotExist},
+			output.MissingFolder(file, "/etc/gone", output.CopyStays),
+		},
+		{"link appeared", ErrLinkAppeared, output.LinkAppeared(file, output.CopyStays)},
+		{
+			"created, not removed",
+			&WriteError{File: file, Err: full},
+			output.WriteFailed(file, "", full),
+		},
 		{
 			"no copy",
 			&CopyError{Folder: "/root/.redit/copies", Err: full},
@@ -435,5 +447,186 @@ func TestWriteProblem(t *testing.T) {
 				t.Errorf("got  %q\nwant %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// A New file is created only when its change is written: a stop, or another
+// file that fails, leaves no file behind, and one that is there by then is a
+// conflict until the change expects what it holds.
+func TestWriteAllNew(t *testing.T) {
+	t.Parallel()
+	stopped := make(chan struct{})
+	close(stopped)
+	tests := []struct {
+		name          string
+		stop          <-chan struct{}
+		secondMissing bool
+		created       bool
+	}{
+		{name: "created", created: true},
+		{name: "stopped", stop: stopped},
+		{name: "another fails", secondMissing: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			changes := []Change{
+				{File: filepath.Join(dir, "new"), Content: []byte("N\n"), New: true},
+				{File: filepath.Join(dir, "b"), Content: []byte("B\n"), Original: []byte("b\n")},
+			}
+			if !tt.secondMissing {
+				writeDated(t, changes[1].File, "b\n", time.Now())
+			}
+			err := WriteAll(changes, filepath.Join(t.TempDir(), "copies"), tt.stop)
+			if (err == nil) != tt.created {
+				t.Fatalf("error %v", err)
+			}
+			_, statErr := os.Stat(changes[0].File)
+			switch {
+			case tt.created && readTestFile(t, changes[0].File) != "N\n":
+				t.Errorf("the new file holds %q", readTestFile(t, changes[0].File))
+			case !tt.created && !errors.Is(statErr, fs.ErrNotExist):
+				t.Errorf("the new file was left behind: %v", statErr)
+			}
+		})
+	}
+}
+
+// A New file someone made meanwhile is a conflict, holding what they wrote,
+// and is written over only once the change expects that.
+func TestWriteAllNewThereByThen(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "new")
+	writeDated(t, file, "theirs\n", time.Now())
+	changes := []Change{{File: file, Content: []byte("N\n"), New: true}}
+	copies := filepath.Join(t.TempDir(), "copies")
+	conflict, ok := errors.AsType[*ConflictError](WriteAll(changes, copies, nil))
+	if !ok || !slices.Equal(conflict.Files, []string{file}) ||
+		string(conflict.Holds[0]) != "theirs\n" {
+		t.Fatalf("conflict %+v", conflict)
+	}
+	if readTestFile(t, file) != "theirs\n" {
+		t.Fatal("their file was written over before the user agreed")
+	}
+	changes[0].Original, changes[0].Agreed = conflict.Holds[0], true
+	if err := WriteAll(changes, copies, nil); err != nil || readTestFile(t, file) != "N\n" {
+		t.Errorf("after the user agreed: %v, file holds %q", err, readTestFile(t, file))
+	}
+}
+
+// createdPending is a file WriteAll created, written through f.
+func createdPending(t *testing.T, f *fakeFile) *pending {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "new")
+	writeDated(t, file, "", time.Now())
+	// From an open file, as create takes it: Windows reads a file's ID
+	// through its name only when the information came from the name.
+	opened, err := os.Open(file) //nolint:gosec // G304: the test's own file.
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close() //nolint:errcheck // read only.
+	made, err := opened.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &pending{file: file, f: f, created: true, made: made}
+}
+
+// A created file whose name leads to another file by now, as when another
+// program moved one there, is not removed, and is named as not put back.
+func TestUncreateOnlyWhatItMade(t *testing.T) {
+	t.Parallel()
+	p := createdPending(t, &fakeFile{content: []byte("new")})
+	theirs := filepath.Join(t.TempDir(), "theirs")
+	writeDated(t, theirs, "theirs\n", time.Now())
+	if err := os.Rename(theirs, p.file); err != nil {
+		t.Fatal(err)
+	}
+	notPutBack := putBack([]*pending{p})
+	if len(notPutBack) != 1 || !errors.Is(notPutBack[0], ErrNotMade) {
+		t.Errorf("putBack: %+v, want the file named as not removed", notPutBack)
+	}
+	if readTestFile(t, p.file) != "theirs\n" {
+		t.Error("redit removed a file it did not make")
+	}
+	if line := WriteProblem(p.file, notPutBack[0]); line != output.NotMade(p.file) {
+		t.Errorf("said %q", line)
+	}
+	_, problems, _ := notWrittenEnd(
+		[]target{{file: p.file, name: "new"}},
+		&BatchError{File: "/other", Err: fs.ErrPermission, NotPutBack: notPutBack},
+	)
+	if !slices.Contains(problems, output.NotMade(p.file)) {
+		t.Errorf("the session said %q", problems)
+	}
+	gone := createdPending(t, &fakeFile{content: []byte("new")})
+	if err := os.Remove(gone.file); err != nil {
+		t.Fatal(err)
+	}
+	if notPutBack := putBack([]*pending{gone}); len(notPutBack) != 0 {
+		t.Errorf("a created file already gone: %+v, want it taken as removed", notPutBack)
+	}
+}
+
+// A New file that is there by the write, even an empty one, is a conflict,
+// and a failure in another file, or its folder gone, leaves no file behind.
+func TestWriteAllNewFailures(t *testing.T) {
+	t.Parallel()
+	t.Run("appeared empty", func(t *testing.T) {
+		t.Parallel()
+		file := filepath.Join(t.TempDir(), "new")
+		writeDated(t, file, "", time.Now())
+		changes := []Change{{File: file, Content: []byte("N\n"), New: true}}
+		if _, ok := errors.AsType[*ConflictError](
+			WriteAll(changes, t.TempDir(), nil),
+		); !ok ||
+			readTestFile(t, file) != "" {
+			t.Errorf("an empty file that appeared was written over without a question")
+		}
+	})
+	t.Run("another is a conflict", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		changes := []Change{
+			{File: filepath.Join(dir, "new"), Content: []byte("N\n"), New: true},
+			{File: filepath.Join(dir, "b"), Content: []byte("B\n"), Original: []byte("b\n")},
+		}
+		writeDated(t, changes[1].File, "someone else's\n", time.Now())
+		_, ok := errors.AsType[*ConflictError](WriteAll(changes, t.TempDir(), nil))
+		if _, statErr := os.Stat(changes[0].File); !ok || !errors.Is(statErr, fs.ErrNotExist) {
+			t.Errorf("conflict %v; the new file: %v, want none before the question", ok, statErr)
+		}
+	})
+	t.Run("folder gone", func(t *testing.T) {
+		t.Parallel()
+		file := filepath.Join(t.TempDir(), "gone", "new")
+		err := WriteAll([]Change{{File: file, Content: []byte("N\n"), New: true}}, t.TempDir(), nil)
+		if gone, ok := errors.AsType[*FolderGoneError](
+			err,
+		); !ok ||
+			gone.Folder != filepath.Dir(file) {
+			t.Errorf("error %v, want the folder named", err)
+		}
+	})
+}
+
+// A created file whose write failed, or that is put back, is removed again.
+func TestCreatedRemoved(t *testing.T) {
+	t.Parallel()
+	failed := createdPending(t, &fakeFile{failing: []int{1}})
+	err := settle(replace(failed.f, nil, []byte("new")), failed)
+	if undone, ok := errors.AsType[*UndoneError](err); !ok || !undone.Created {
+		t.Errorf("settle: %v, want an UndoneError for a created file", err)
+	}
+	written := createdPending(t, &fakeFile{content: []byte("new")})
+	if notPutBack := putBack([]*pending{written}); len(notPutBack) != 0 {
+		t.Errorf("putBack: %+v", notPutBack)
+	}
+	for _, p := range []*pending{failed, written} {
+		if _, statErr := os.Stat(p.file); !errors.Is(statErr, fs.ErrNotExist) {
+			t.Errorf("%s was left: %v", p.file, statErr)
+		}
 	}
 }

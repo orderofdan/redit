@@ -31,7 +31,8 @@ func Main(args []string) int {
 	ed := Editor{
 		Places: places, TTY: tty, Errors: errs, Stop: stopOnSignals(), Host: host,
 		FindFallback: userFallback, Exec: execProgram,
-		AskForOne:  askForOne(os.Getenv(chooseSetting), errs),
+		AskForOne:  asks(os.Getenv(chooseSetting), errs, output.UnknownChooseSetting),
+		CreateAsks: asks(os.Getenv(createSetting), errs, output.UnknownCreateSetting),
 		ParentArgs: parentArgs(),
 	}
 	return ed.Edit(context.Background(), args)
@@ -42,14 +43,19 @@ func Main(args []string) int {
 // the user is at (owner, 2026-12-20).
 const chooseSetting = "REDIT_CHOOSE_COMPUTER"
 
-// askForOne reads REDIT_CHOOSE_COMPUTER: "ask", in any case, asks even for
-// one computer; unset or empty does not; another value is said, and does not.
-func askForOne(value string, errs io.Writer) bool {
+// createSetting names the variable that, set to "ask", makes redit ask
+// before it opens a file that does not exist (owner, 2026-12-22).
+const createSetting = "REDIT_CREATE"
+
+// asks reads one of redit's asking variables: "ask", in any case, asks;
+// unset or empty does not; another value is said with unknown's line, and
+// does not.
+func asks(value string, errs io.Writer, unknown func(string) string) bool {
 	switch {
 	case strings.EqualFold(value, "ask"):
 		return true
 	case value != "":
-		_ = output.Say(errs, output.UnknownChooseSetting(value)) // the session goes on
+		_ = output.Say(errs, unknown(value)) // the session goes on
 	}
 	return false
 }

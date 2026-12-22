@@ -129,3 +129,68 @@ func statOf(t *testing.T, file string) *syscall.Stat_t {
 	}
 	return st
 }
+
+// A link that appears at a New file's name is never written through, even
+// after the user agreed to write over what was there.
+func TestWriteAllNewLinkAppeared(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, []byte("theirs\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "new")
+	if err := os.Symlink(target, file); err != nil {
+		t.Fatal(err)
+	}
+	for _, agreed := range []bool{false, true} {
+		changes := []Change{
+			{
+				File:     file,
+				Content:  []byte("N\n"),
+				New:      true,
+				Agreed:   agreed,
+				Original: []byte("theirs\n"),
+			},
+		}
+		if err := WriteAll(changes, t.TempDir(), nil); !errors.Is(err, ErrLinkAppeared) {
+			t.Errorf("agreed %v: error %v, want ErrLinkAppeared", agreed, err)
+		}
+	}
+	if got := readTestFile(t, target); got != "theirs\n" {
+		t.Errorf("the link's target holds %q", got)
+	}
+}
+
+// O_NOFOLLOW is only for a New file that appeared: opened that way a link is
+// refused and its target left alone, while an existing file named through a
+// link is written through it, as before.
+func TestNoFollowOnlyForNew(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, []byte("old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := prepare(link, t.TempDir(), noFollow); err == nil {
+		_ = p.f.Close()
+		t.Error("a link was opened without following refused")
+	}
+	changes := []Change{{File: link, Content: []byte("new\n"), Original: []byte("old\n")}}
+	if err := WriteAll(
+		changes,
+		t.TempDir(),
+		nil,
+	); err != nil ||
+		readTestFile(t, target) != "new\n" {
+		t.Errorf(
+			"an existing file through a link: %v, target holds %q",
+			err,
+			readTestFile(t, target),
+		)
+	}
+}

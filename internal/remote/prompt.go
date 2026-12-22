@@ -40,6 +40,12 @@ func AskConflict(tty *os.File, stop <-chan struct{}) (core.Answer, error) {
 	return askWith(tty, stop, nil, core.ConflictAnswerOf)
 }
 
+// AskCreate is Ask for the question before redit opens files that do not
+// exist (core.CreateAnswerOf): only Y goes on.
+func AskCreate(tty *os.File, stop <-chan struct{}) (core.Answer, error) {
+	return askWith(tty, stop, nil, core.CreateAnswerOf)
+}
+
 // AskChoice is Ask for a question with choices numbered from 1 to n
 // (core.ChoiceOf): it gives the number pressed, or 0 when the user cancelled
 // or a signal came.

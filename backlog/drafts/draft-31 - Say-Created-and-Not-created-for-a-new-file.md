@@ -1,9 +1,9 @@
 ---
-id: DRAFT-7
-title: Let redit create a file that does not exist
+id: DRAFT-31
+title: Say Created and Not created for a new file
 status: Draft
 assignee: []
-created_date: '2026-12-19T15:28:13Z'
+created_date: '2026-12-22T08:25:13Z'
 labels: []
 dependencies: []
 ---
@@ -11,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-redit refuses a file that does not exist (RD-2.3.1), with the command that creates it, while nano and vim create it. Creating one means choosing its mode and owner, and under sudoedit the caller creates the temporary file anyway. Decide whether redit creates files, with what mode, and update DESIGN.
+From the review of RD-29: a new file that redit creates is announced as Saved new.conf, and one left empty as Unchanged: new.conf. Nothing was written. Created and Not created may be clearer to hear; the owner decides the wording.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done

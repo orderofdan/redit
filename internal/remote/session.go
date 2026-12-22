@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -58,6 +59,9 @@ type Editor struct {
 	// AskForOne asks which computer even when only one answers and it is not
 	// proven to be the one the user is at (REDIT_CHOOSE_COMPUTER).
 	AskForOne bool
+	// CreateAsks asks before opening a file that does not exist
+	// (REDIT_CREATE).
+	CreateAsks bool
 	// mine says whether a socket belongs to this SSH connection; nil means
 	// thisConnection. Tests replace it, since their helpers run in the test's
 	// own process.
@@ -86,6 +90,10 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 		case <-ctx.Done():
 		}
 	}()
+	if ed.CreateAsks && !ed.mayCreate(ctx, parsed.Files, names) {
+		ed.say(output.Cancelled(names))
+		return exitFailed
+	}
 	c, err := ed.connect(ctx)
 	raw := c.Raw
 	if ctx.Err() != nil || errors.Is(err, errNotChosen) { // a signal, or C at the question
@@ -103,6 +111,28 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 	}
 	defer raw.Close() //nolint:errcheck // the session's outcome is decided; closing adds nothing.
 	return ed.withHelper(ctx, c, parsed, naming)
+}
+
+// mayCreate asks, before anything is opened, whether to open the files that
+// do not exist, to be created when the user applies; it gives true when there
+// are none or the user pressed Y. A problem with the terminal is said.
+func (ed Editor) mayCreate(ctx context.Context, files, names []string) bool {
+	var missing []string
+	for i, file := range files {
+		// One redit cannot create is refused later instead, after no question.
+		if _, err := os.Lstat(file); errors.Is(err, fs.ErrNotExist) && newFileProblem(file) == "" {
+			missing = append(missing, names[i])
+		}
+	}
+	if len(missing) == 0 {
+		return true
+	}
+	ed.say(output.CreateAsk(missing))
+	answer, err := AskCreate(ed.TTY, ctx.Done())
+	if err != nil {
+		ed.problem(output.Problem("", err))
+	}
+	return answer == core.Apply
 }
 
 // errNotChosen is the question which computer to use, cancelled.
@@ -208,11 +238,26 @@ func nameFiles(files, parent []string) naming {
 }
 
 // A target is a file the session edits: its path as named, the path shown
-// for it, the name messages use, and the content sent.
+// for it, the name messages use, and the content sent, which is empty for a
+// file that does not exist yet and is created when the user applies.
 type target struct {
 	file, shown, name string
 	original          []byte
 	info              os.FileInfo
+	isNew             bool
+}
+
+// sameAs says whether two targets are one file: the same file for two that
+// exist, the same path for two new ones.
+func (t target) sameAs(u target) bool {
+	switch {
+	case t.isNew && u.isNew:
+		return filepath.Base(t.file) == filepath.Base(u.file) && sameFolder(t.file, u.file)
+	case t.isNew || u.isNew:
+		return false
+	default:
+		return os.SameFile(t.info, u.info)
+	}
 }
 
 // readTargets reads each file to edit, with its name for messages, or gives
@@ -226,25 +271,66 @@ func readTargets(files []string, n naming) ([]target, string) {
 	targets := make([]target, 0, len(files))
 	total := 0
 	for i, file := range files {
-		original, info, err := readOriginal(file)
-		if err != nil {
-			return nil, FileProblem(file, err)
+		t, problem := readTarget(file)
+		if problem != "" {
+			return nil, problem
 		}
-		for _, t := range targets {
-			if os.SameFile(t.info, info) {
-				return nil, output.NamedTwice(file)
-			}
+		if slices.ContainsFunc(targets, t.sameAs) {
+			return nil, output.NamedTwice(file)
 		}
-		total += len(original)
-		targets = append(
-			targets,
-			target{file: file, shown: n.shown[i], name: n.names[i], original: original, info: info},
-		)
+		t.shown, t.name = n.shown[i], n.names[i]
+		total += len(t.original)
+		targets = append(targets, t)
 	}
 	if total > proto.MaxTotalSize {
 		return nil, output.TooMuch()
 	}
 	return targets, ""
+}
+
+// sameFolder says whether two files' folders are one, also through a link.
+func sameFolder(a, b string) bool {
+	aInfo, aErr := os.Stat(filepath.Dir(a))
+	bInfo, bErr := os.Stat(filepath.Dir(b))
+	return aErr == nil && bErr == nil && os.SameFile(aInfo, bInfo)
+}
+
+// readTarget reads a file to edit, or takes one that does not exist as new
+// when it may be created, or gives the line that says why it cannot.
+func readTarget(file string) (target, string) {
+	original, info, err := readOriginal(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		if problem := newFileProblem(file); problem != "" {
+			return target{}, problem
+		}
+		return target{file: file, isNew: true}, ""
+	}
+	if err != nil {
+		return target{}, FileProblem(file, err)
+	}
+	return target{file: file, original: original, info: info}, ""
+}
+
+// newFileProblem says why a file that does not exist cannot be created, or
+// gives "": it is a link that leads nowhere, which redit does not create
+// through; its folder does not exist; or the user may not write the folder.
+func newFileProblem(file string) string {
+	//nolint:gosec // G703: the file the user asked redit to edit.
+	if info, err := os.Lstat(file); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		return output.BrokenLink(file)
+	}
+	dir := filepath.Dir(file)
+	//nolint:gosec // G703: the folder of the file the user asked redit to edit.
+	switch info, err := os.Stat(dir); {
+	case errors.Is(err, fs.ErrNotExist):
+		return output.MissingFolder(file, dir)
+	case err != nil || !info.IsDir(): // a file as a folder gives ENOTDIR before this
+		return FileProblem(file, err)
+	}
+	if err := mayCreateIn(dir); err != nil {
+		return FileProblem(file, err)
+	}
+	return ""
 }
 
 // readOriginal reads a file to edit, refusing before anything is sent a file
@@ -315,6 +401,17 @@ func (s *session) names() []string {
 	return names
 }
 
+// newNames names the files that do not exist yet.
+func (s *session) newNames() []string {
+	var names []string
+	for _, t := range s.targets {
+		if t.isNew {
+			names = append(names, t.name)
+		}
+	}
+	return names
+}
+
 // run sends the files, then asks until the user decides.
 func (s *session) run(line int) int {
 	files := make([]proto.File, len(s.targets))
@@ -333,6 +430,9 @@ func (s *session) run(line int) int {
 		return s.ed.problem(OpenProblem(s.names(), err))
 	}
 	s.waits = opened.Waits
+	if created := s.newNames(); len(created) > 0 {
+		s.ed.say(output.NewFiles(created))
+	}
 	s.ed.say(output.Opened(s.names(), opened.Editor, s.computer, s.copies, s.waits))
 	for {
 		answer, err := Ask(s.ed.TTY, s.ctx.Done(), s.listen())
@@ -460,7 +560,7 @@ func (s *session) write(decisions []core.Decision) int {
 		if decision.Changed {
 			changes = append(
 				changes,
-				Change{File: t.file, Content: decision.Content, Original: t.original},
+				Change{File: t.file, Content: decision.Content, Original: t.original, New: t.isNew},
 			)
 		} else {
 			unchanged = append(unchanged, t.name)
@@ -502,7 +602,7 @@ func (s *session) writeAll(changes []Change) (int, bool) {
 		// nothing else: a change made during the question is asked about too.
 		for i := range changes {
 			if at := slices.Index(conflict.Files, changes[i].File); at >= 0 {
-				changes[i].Original = conflict.Holds[at]
+				changes[i].Original, changes[i].Agreed = conflict.Holds[at], true
 			}
 		}
 	}
@@ -568,6 +668,10 @@ func notWrittenEnd(targets []target, batch *BatchError) (proto.Outcome, []string
 		outcome, problems = proto.OutcomeFailed, []string{WriteProblem(batch.File, batch.Err)}
 	}
 	for _, w := range batch.NotPutBack {
+		if errors.Is(w.Err, ErrNotMade) {
+			problems = append(problems, output.NotMade(w.File))
+			continue
+		}
 		problems = append(problems, output.NotPutBack(w.File, w.Kept, w.Err))
 	}
 	switch {

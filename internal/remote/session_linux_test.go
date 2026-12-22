@@ -422,6 +422,19 @@ func TestEditRefusesFiles(t *testing.T) {
 	folder := t.TempDir()
 	notText := writeTestFile(t, "a\x00b")
 	missing := filepath.Join(folder, "missing")
+	noFolder := filepath.Join(folder, "gone", "new.conf")
+	broken := filepath.Join(folder, "broken")
+	if err := os.Symlink(missing, broken); err != nil {
+		t.Fatal(err)
+	}
+	linkedFolder := filepath.Join(t.TempDir(), "linked")
+	if err := os.Symlink(folder, linkedFolder); err != nil {
+		t.Fatal(err)
+	}
+	shut := filepath.Join(folder, "shut")
+	if err := os.Mkdir(shut, 0o500); err != nil {
+		t.Fatal(err)
+	}
 	readOnly := writeTestFile(t, "old\n")
 	if err := os.Chmod(readOnly, 0o400); err != nil {
 		t.Fatal(err)
@@ -437,7 +450,27 @@ func TestEditRefusesFiles(t *testing.T) {
 		want string
 	}{
 		{"not writable", []string{readOnly}, output.NoPermission(readOnly)},
-		{"missing after a good file", []string{good, missing}, output.Missing(missing)},
+		{
+			"a missing folder after a good file",
+			[]string{good, noFolder},
+			output.MissingFolder(noFolder, filepath.Dir(noFolder)),
+		},
+		{"a link to nothing", []string{broken}, output.BrokenLink(broken)},
+		{
+			"a new file named through a linked folder",
+			[]string{missing, filepath.Join(linkedFolder, "missing")},
+			output.NamedTwice(filepath.Join(linkedFolder, "missing")),
+		},
+		{
+			"a new file in a folder that may not be written",
+			[]string{shut + "/new.conf"},
+			output.NoPermission(shut + "/new.conf"),
+		},
+		{
+			"a new file named twice",
+			[]string{missing, folder + "/./missing"},
+			output.NamedTwice(folder + "/./missing"),
+		},
 		{"named twice", []string{good, good}, output.NamedTwice(good)},
 		{"named through a link", []string{good, link}, output.NamedTwice(link)},
 		{"too large together", largeFiles(t), output.TooMuch()},
@@ -447,7 +480,6 @@ func TestEditRefusesFiles(t *testing.T) {
 			append(manyFiles(t, proto.MaxFiles), missing),
 			output.TooMany(proto.MaxFiles + 1),
 		},
-		{"missing", []string{missing}, output.Missing(missing)},
 		{"a folder", []string{folder}, output.Folder(folder)},
 		{
 			"not text",
@@ -458,6 +490,9 @@ func TestEditRefusesFiles(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			if strings.Contains(tt.name, "may not be written") && os.Getuid() == 0 {
+				t.Skip("root can write a read-only folder")
+			}
 			if tt.name == "not writable" && os.Getuid() == 0 {
 				t.Skip("root can write a read-only file")
 			}
