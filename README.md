@@ -6,16 +6,70 @@ Inside an SSH session, `redit /etc/nginx/nginx.conf` opens the file in your edit
 
 redit is made for screen reader users, who find terminal editors such as nano hard to use. Everything it says is short, starts with a status word, and is worded the same way each time.
 
-Status: the first two milestones are done: the first edit, and the everyday editor, with several files at once, a check before writing over a change someone else made, sudo, visudo, `systemctl edit` and crontab as callers, the right computer among several, and `redit-local doctor`. The third, comfort, is under way: closing Notepad++ or Notepad already applies. `redit`, `redit-local run`, `redit-local setup` and `redit-local editor` exist, are tested together through a real SSH server, and have edited files on a real server from Windows with Notepad++ and NVDA: a file the user owns, a root-owned file through `sudoedit`, and the files git and `crontab -e` open.
+Status: three milestones are done: the first edit; the everyday editor, with several files at once, a check before writing over a change someone else made, sudo, visudo, `systemctl edit` and crontab as callers, the right computer among several, and `redit-local doctor`; and comfort, with closing the editor to apply, the system's default editor, starting at login, notifications, `redit-local stop` and `redit-local ssh`. The fourth, the first release, is under way. redit has edited files on a real server from Windows with Notepad++ and NVDA: a file the user owns, a root-owned file through `sudoedit`, and the files git and `crontab -e` open.
+
+## Installing
+
+Each release on GitHub holds `redit-local` for Windows, macOS and Linux, on x86_64 (named amd64) and on arm64, with the server's `redit` inside it, and a file `SHA256SUMS` to check a download against. The programs are not signed. Downloading with `curl`, as below, avoids the warnings a browser download gets; the commands fetch the latest release, and `releases/download/v0.1.0/` in place of `releases/latest/download/` fetches a given one. Put the program in a folder where it can stay: `redit-local login on` starts it from where it is.
+
+On Windows, in PowerShell:
+
+```powershell
+$dir = "$env:LOCALAPPDATA\Programs\redit"
+$arch = if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { 'arm64' } else { 'amd64' }
+$name = "redit-local-windows-$arch.exe"
+$url = 'https://github.com/orderofdan/redit/releases/latest/download'
+New-Item -ItemType Directory -Force $dir | Out-Null
+Set-Location $dir
+curl.exe -fLO "$url/$name"
+curl.exe -fLO "$url/SHA256SUMS"
+if ((Get-FileHash $name).Hash -eq (Select-String -Path SHA256SUMS -SimpleMatch $name).Line.Split(' ')[0]) {
+    Move-Item -Force $name redit-local.exe
+    $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+    if (($path -split ';') -notcontains $dir) {
+        Set-ItemProperty HKCU:\Environment Path ((@($path, $dir) | Where-Object { $_ }) -join ';') -Type ExpandString
+        [Environment]::SetEnvironmentVariable('REDIT_INSTALL', $null, 'User')
+    }
+    "Installed: $dir\redit-local.exe"
+} else {
+    'Problem: the download does not match SHA256SUMS. Run these lines again.'
+}
+Remove-Item SHA256SUMS
+```
+
+It says Installed when the download matched `SHA256SUMS`, and installs nothing otherwise.
+
+It adds the folder to your own `PATH`, keeping entries such as `%USERPROFILE%` as they are, and the line with `REDIT_INSTALL`, a variable it does not keep, tells Windows that `PATH` changed, so a new PowerShell window opened from the Start menu finds `redit-local`. If it does not, sign out and in once.
+
+With Smart App Control on, Windows 11 may block redit-local, since it is not signed; Microsoft offers no way to allow one program, only turning Smart App Control off in Windows Security. A program downloaded with a browser instead is marked as from the internet, and Windows SmartScreen asks before Explorer runs it; run `Unblock-File` on it first.
+
+On macOS or Linux, in a terminal:
+
+```sh
+cd "$(mktemp -d)"
+arch=$(uname -m); case $arch in x86_64) arch=amd64;; aarch64) arch=arm64;; esac
+name=redit-local-$(uname -s | tr '[:upper:]' '[:lower:]')-$arch
+url=https://github.com/orderofdan/redit/releases/latest/download
+curl -fLO "$url/$name" && curl -fLO "$url/SHA256SUMS"
+grep " $name\$" SHA256SUMS | shasum -a 256 -c && mkdir -p ~/.local/bin && install -m 755 "$name" ~/.local/bin/redit-local
+```
+
+The `shasum` line says the program's name and `OK`, then installs it, when the download matches, and says `FAILED` and installs nothing otherwise; on a Linux without `shasum`, use `sha256sum -c` in its place. If curl says 404, there is no build for this computer's processor: releases are for x86_64 and arm64.
+
+If `command -v redit-local` then finds nothing, `~/.local/bin` is not on your `PATH`. On macOS, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zprofile`, or to `~/.bash_profile` if your shell is bash, and open a new Terminal window. On Debian and Ubuntu, `~/.profile` adds the folder at login when it exists, so log out and in once. On other Linux systems, add the same line to `~/.bash_profile` if you have one, otherwise to `~/.profile`, and log in again.
+
+On macOS, a program downloaded with a browser instead is quarantined, and macOS refuses to open it; run `xattr -d com.apple.quarantine` on the downloaded file before installing it.
+
+To update, run `redit-local stop`, run the same commands again, start redit-local again, and run `redit-local setup HOST` for each server, so it gets the redit inside the new redit-local; `redit-local doctor HOST` says when a server's redit differs. docs/research/unsigned-downloads.md has the sources for this section.
 
 ## Trying it
 
-1. Build `redit-local` with `redit` for Linux inside it: `go run ./internal/dev dist`. The program is `dist/redit-local.exe` on Windows and `dist/redit-local` elsewhere.
-2. Choose your editor: `dist/redit-local editor` lists the editors it finds on this computer, such as Notepad++ and Notepad on Windows; each is said on its own line with its number; type the number of yours and press Enter, or press Enter alone to keep the one marked as used now, which saves it. Setup also asks this first when no editor is chosen yet and it finds more than one. Without a choice, redit-local uses the system's own text editor, and says which when it starts; on macOS and Linux, where redit-local has no built-in editors yet, set `editor_command` in the settings file to use another (`docs/SETTINGS.md`).
-3. Prepare a server: `dist/redit-local setup HOST`, where HOST is the name you type after `ssh`, with the same capital letters. setup lists each change, one at a time, and asks; type `y` and press Enter for each you want. It makes this computer's key, installs `redit` as `~/.local/bin/redit` on the server, copies the key there, sets `VISUAL` and `EDITOR` to it in your shell's startup file there, such as `~/.profile`, and adds a few lines for HOST to your SSH config, each set of lines between two comment lines that mark them as setup's.
-4. Start the helper and leave it running: `dist/redit-local run`. What it says also goes to a log, and `dist/redit-local log` says the latest lines; its problems also come as this computer's own notifications. `dist/redit-local stop` stops it, which is how to stop one running without a window. `dist/redit-local login on` starts it each time you log in, without a window, or in a window with `login = "window"` in the settings file (a minimized one on Windows, Terminal in the background on macOS, a terminal window on Linux). On Windows it needs Windows 11 24H2 or later. `dist/redit-local login off` undoes it; run `login on` again after moving redit-local, since it starts the program from where it was.
-5. Check that everything is in place: `dist/redit-local doctor HOST` says which version this is, then, one line for each check, that it is OK or what is wrong and the command that fixes it, without changing anything.
-6. Connect with `ssh HOST`, or with `dist/redit-local ssh HOST`, which takes the same options and command as ssh and gives the connection a socket of its own, so a socket an earlier connection left on the server never stops redit from reaching your computer (it needs OpenSSH 9.4 or later, and setup run with it). If you keep other sessions open on the server, as in tmux or a second window, connect with `redit-local ssh HOST`: with plain ssh, a socket left behind then often makes redit ask you to reconnect once. Then edit: `~/.local/bin/redit FILE`, or `redit FILE` when `~/.local/bin` is on your PATH there; `git commit`, `crontab -e` and `sudoedit FILE` use redit too, and `sudoedit a b` opens both files at once. Press Enter in the SSH terminal, or close Notepad++ or Notepad, to save the changes to the server, or press C to cancel.
+1. Install `redit-local` as Installing above says, or build it with `redit` for Linux inside it: `go run ./internal/dev dist`, which puts it in `dist/`, and run it as `dist/redit-local` wherever the steps below say `redit-local`.
+2. Choose your editor: `redit-local editor` lists the editors it finds on this computer, such as Notepad++ and Notepad on Windows; each is said on its own line with its number; type the number of yours and press Enter, or press Enter alone to keep the one marked as used now, which saves it. Setup also asks this first when no editor is chosen yet and it finds more than one. Without a choice, redit-local uses the system's own text editor, and says which when it starts; on macOS and Linux, where redit-local has no built-in editors yet, set `editor_command` in the settings file to use another (`docs/SETTINGS.md`).
+3. Prepare a server: `redit-local setup HOST`, where HOST is the name you type after `ssh`, with the same capital letters. setup lists each change, one at a time, and asks; type `y` and press Enter for each you want. It makes this computer's key, installs `redit` as `~/.local/bin/redit` on the server, copies the key there, sets `VISUAL` and `EDITOR` to it in your shell's startup file there, such as `~/.profile`, and adds a few lines for HOST to your SSH config, each set of lines between two comment lines that mark them as setup's.
+4. Start the helper and leave it running: `redit-local run`. What it says also goes to a log, and `redit-local log` says the latest lines; its problems also come as this computer's own notifications. `redit-local stop` stops it, which is how to stop one running without a window. `redit-local login on` starts it each time you log in, without a window, or in a window with `login = "window"` in the settings file (a minimized one on Windows, Terminal in the background on macOS, a terminal window on Linux). On Windows it needs Windows 11 24H2 or later. `redit-local login off` undoes it; run `login on` again after moving redit-local, since it starts the program from where it was.
+5. Check that everything is in place: `redit-local doctor HOST` says which version this is, then, one line for each check, that it is OK or what is wrong and the command that fixes it, without changing anything.
+6. Connect with `ssh HOST`, or with `redit-local ssh HOST`, which takes the same options and command as ssh and gives the connection a socket of its own, so a socket an earlier connection left on the server never stops redit from reaching your computer (it needs OpenSSH 9.4 or later, and setup run with it). If you keep other sessions open on the server, as in tmux or a second window, connect with `redit-local ssh HOST`: with plain ssh, a socket left behind then often makes redit ask you to reconnect once. Then edit: `~/.local/bin/redit FILE`, or `redit FILE` when `~/.local/bin` is on your PATH there; `git commit`, `crontab -e` and `sudoedit FILE` use redit too, and `sudoedit a b` opens both files at once. Press Enter in the SSH terminal, or close Notepad++ or Notepad, to save the changes to the server, or press C to cancel.
 
 Programs that run as root: `sudoedit FILE` is the way to edit a system file, because it runs redit as you on a copy and installs the result itself. `sudo visudo` and `sudo systemctl edit` instead run their editor as root, and sudo does not pass on your `VISUAL` and `EDITOR`, so they fall back to nano or vi. To have them use redit, put a copy of redit that only root can change in `/usr/local/bin` once, and name it on the command line, where UNIT is the service to edit:
 
