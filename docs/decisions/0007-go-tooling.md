@@ -68,3 +68,7 @@ The hook lists the changed files with `git diff-tree -r --name-only --no-renames
 ## Update 2026-12-19, Markdown that a program embeds
 
 CI now runs verify when a push or pull request changes Markdown under `internal/` or `cmd/` (RD-13). Before, its `paths-ignore` skipped every Markdown file, including `internal/local/dist/README.md`, which `//go:embed dist` needs, so deleting it would have broken the build with no CI run. `paths-ignore` cannot make exceptions, so the workflow uses `paths` instead, with `!` patterns: everything, then not Markdown, `docs/` or `backlog/`, then again everything in `internal/` and `cmd/`. GitHub lets the last matching pattern decide. The list is `ciPaths` in `internal/dev/stop.go`, which replaces `docsPaths`; `isCode` evaluates it the same way for the pre-push hook and the Stop hook, and a test keeps the workflow's two lists equal to it, so the hooks and CI agree again.
+
+## Update 2026-12-21, keeping the pins current
+
+The actions stay pinned to commits, and Dependabot now proposes new pins: once a week it opens one pull request for every action with a newer release, which CI checks and the owner or Claude merges (RD-25, `.github/dependabot.yml`). Before, nothing updated them. The details are in `docs/research/github-actions.md`.

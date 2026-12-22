@@ -7,31 +7,41 @@ import (
 	"testing"
 )
 
-// There is no YAML parser in the repo, so these tests pin the CI workflow's
-// lines.
+// There is no YAML parser in the repo, so these tests pin the lines of the CI
+// workflow and of Dependabot's configuration.
 
-func readWorkflow(t *testing.T) string {
+func readGitHubFile(t *testing.T, parts ...string) string {
 	t.Helper()
-	data, err := os.ReadFile(repoFile(t, ".github", "workflows", "verify.yml"))
+	data, err := os.ReadFile(repoFile(t, append([]string{".github"}, parts...)...))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(data)
 }
 
+func readWorkflow(t *testing.T) string {
+	t.Helper()
+	return readGitHubFile(t, "workflows", "verify.yml")
+}
+
+// wantLines checks that text, the file named, holds each line.
+func wantLines(t *testing.T, name, text string, lines []string) {
+	t.Helper()
+	for _, line := range lines {
+		if !strings.Contains(text, line) {
+			t.Errorf("%s has no line %q", name, line)
+		}
+	}
+}
+
 // The CI workflow runs verify on the three systems redit supports.
 func TestWorkflowRunsVerifyOnEverySystem(t *testing.T) {
-	workflow := readWorkflow(t)
-	for _, line := range []string{
+	wantLines(t, "the workflow", readWorkflow(t), []string{
 		"os: [ubuntu-latest, windows-latest, macos-latest]",
 		"runs-on: ${{ matrix.os }}",
 		"go-version-file: go.mod",
 		"- run: go run ./internal/dev verify",
-	} {
-		if !strings.Contains(workflow, line) {
-			t.Errorf("the workflow has no line %q", line)
-		}
-	}
+	})
 }
 
 // On Linux, the end-to-end tests must find sshd rather than skip.
@@ -94,6 +104,7 @@ func TestIsCode(t *testing.T) {
 		{"internal/dev/stop.go", true},
 		{"go.mod", true},
 		{".github/workflows/verify.yml", true},
+		{".github/dependabot.yml", true},
 		{"scripts/backlog", true},
 		{"internal.md", false},
 		{"docs.txt", true},
@@ -125,4 +136,16 @@ func TestWorkflowPinsActionsToCommits(t *testing.T) {
 	if uses == 0 {
 		t.Error("the workflow uses no actions; the test reads the wrong file")
 	}
+}
+
+// Dependabot keeps the actions the workflow pins to commits current, with
+// one pull request a week for all of them (RD-25).
+func TestDependabotUpdatesActions(t *testing.T) {
+	wantLines(t, "dependabot.yml", readGitHubFile(t, "dependabot.yml"), []string{
+		"version: 2\n",
+		"  - package-ecosystem: github-actions\n",
+		"    directory: /\n",
+		"      interval: weekly\n",
+		"    groups:\n      actions:\n        patterns: [\"*\"]\n",
+	})
 }
