@@ -264,6 +264,25 @@ func TestNotifyLines(t *testing.T) {
 				"shows notifications, then start redit-local run again.",
 		},
 		{
+			"editor is a folder",
+			EditorIsFolder(`C:\Tools\Editor`, "s.toml"),
+			`Problem: C:\Tools\Editor is a folder, not a program. Set editor_command in s.toml to the editor's ` +
+				"program, such as the one inside that folder.",
+		},
+		{
+			"editor is an app",
+			EditorIsApp("/Applications/TextEdit.app", "s.toml"),
+			"Problem: /Applications/TextEdit.app is a macOS app, which redit-local cannot start directly. Set " +
+				`editor_command in s.toml to ["open", "-a", "/Applications/TextEdit.app"], which opens the files in it.`,
+		},
+		{
+			"an app with a quote",
+			EditorIsApp("/Applications/Dan's Editor.app", "s.toml"),
+			"Problem: /Applications/Dan's Editor.app is a macOS app, which redit-local cannot start directly. Set " +
+				`editor_command in s.toml to ["open", "-a", "/Applications/Dan's Editor.app"], which opens the files ` +
+				"in it.",
+		},
+		{
 			"bad notifications",
 			SettingsBadWord("s.toml", "notifications", "errors"),
 			`Problem: the settings file s.toml sets notifications to "errors". Use "problems", to be told of problems ` +

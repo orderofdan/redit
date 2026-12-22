@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/orderofdan/redit/internal/output"
 )
 
 // processSession is 0: the fake editor's session is checked on Unix only.
@@ -102,5 +104,18 @@ func TestStartsDirectly(t *testing.T) {
 				t.Errorf("startsDirectly(%q) = %v", tt.program, got)
 			}
 		})
+	}
+}
+
+// A file without an extension, which Windows does not start, is said as such,
+// though Go reports it as not found.
+func TestLocateNoExtension(t *testing.T) {
+	t.Parallel()
+	bare := filepath.Join(t.TempDir(), "editor")
+	writeFiles(t, map[string]string{bare: "not a program"})
+	_, err := EditorRule{Display: "Edit", Program: bare}.Locate()
+	if launchErr, ok := errors.AsType[*LaunchError](err); !ok ||
+		launchErr.Problem("s.toml") != output.EditorNotProgram(bare, "s.toml") {
+		t.Errorf("a file without an extension: %v", err)
 	}
 }
