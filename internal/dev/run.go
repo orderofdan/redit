@@ -36,6 +36,8 @@ func run(ctx context.Context, args []string, e *env) int {
 		ok = runDist(ctx, args[1:], e)
 	case args[0] == "wsl":
 		ok = runWSL(ctx, args[1:], e)
+	case args[0] == "notes":
+		ok = runNotes(args[1:], e, changelogFile)
 	case args[0] == "guard" && len(args) == 2:
 		ok = guard(ctx, args[1], e)
 	default:

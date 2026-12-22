@@ -20,6 +20,8 @@ on:
       - "!backlog/**"
       - "internal/**"
       - "cmd/**"
+  # The release workflow runs it on the tag first (RD-5.2).
+  workflow_call:
 
 permissions:
   contents: read

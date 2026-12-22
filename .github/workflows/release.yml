@@ -1,0 +1,57 @@
+# Publishes a release when a tag such as v0.1.0 is pushed: verify on the
+# three systems, then redit-local for the six release targets with
+# SHA256SUMS, unsigned (RD-5.2, decision 0015).
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/verify.yml
+
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      # To create the release and attach its files.
+      contents: write
+    steps:
+      # All history and tags, so Go stamps the tag's version into the builds.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.mod
+            **/go.sum
+      # The notes first, so a tag without them stops before the builds.
+      - run: go run ./internal/dev notes "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+      - run: go run ./internal/dev dist all
+      # The build must say the tag's version and commit, or the release would
+      # be a development build under a release's name.
+      - name: Check the version
+        run: |
+          said="$(dist/redit-local-linux-amd64 version)"
+          want="Version: redit-local ${GITHUB_REF_NAME#v}, commit ${GITHUB_SHA::12}."
+          test "$said" = "$want" || { echo "Problem: the build says: $said It should say: $want"; exit 1; }
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "redit $GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            dist/SHA256SUMS \
+            dist/redit-local-windows-amd64.exe \
+            dist/redit-local-windows-arm64.exe \
+            dist/redit-local-darwin-amd64 \
+            dist/redit-local-darwin-arm64 \
+            dist/redit-local-linux-amd64 \
+            dist/redit-local-linux-arm64

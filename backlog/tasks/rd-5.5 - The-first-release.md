@@ -4,6 +4,7 @@ title: The first release
 status: To Do
 assignee: []
 created_date: '2026-12-22T20:45:38Z'
+updated_date: '2026-12-22T21:29:18Z'
 labels: []
 dependencies: []
 parent_task_id: RD-5
@@ -31,3 +32,9 @@ Tag v0.1.0 with the owner's go-ahead, check the release's files and checksums, i
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From RD-5.2's review: if the release workflow fails after gh release create made the release, as on a failed upload, a rerun fails because the release exists; delete that release first (gh release delete TAG), or delete the tag and push it again. Record what was done in this task.
+<!-- SECTION:NOTES:END -->

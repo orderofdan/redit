@@ -5,6 +5,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/orderofdan/redit/internal/core"
+	"github.com/orderofdan/redit/internal/output"
 )
 
 // There is no YAML parser in the repo, so these tests pin the lines of the CI
@@ -117,24 +120,62 @@ func TestIsCode(t *testing.T) {
 }
 
 // pinnedAction is a uses: line with a full commit and the version in a comment.
-var pinnedAction = regexp.MustCompile(`^\s*- uses: [\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+(\.\d+)*$`)
+var pinnedAction = regexp.MustCompile(`^\s*(- )?uses: [\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+(\.\d+)*$`)
 
 // Every action is pinned to a commit, so a moved tag cannot change what runs
 // (docs/research/github-actions.md).
 func TestWorkflowPinsActionsToCommits(t *testing.T) {
-	uses := 0
-	for line := range strings.Lines(readWorkflow(t)) {
-		line = strings.TrimRight(line, "\r\n")
-		if !strings.Contains(line, "uses:") {
-			continue
+	for _, name := range []string{"verify.yml", "release.yml"} {
+		uses := 0
+		for line := range strings.Lines(readGitHubFile(t, "workflows", name)) {
+			line = strings.TrimRight(line, "\r\n")
+			_, value, found := strings.Cut(line, "uses: ")
+			if !found || strings.HasPrefix(value, "./") {
+				continue // none, or a workflow of this repo
+			}
+			uses++
+			if !pinnedAction.MatchString(line) {
+				t.Errorf("%s: not pinned to a commit with its version: %q", name, line)
+			}
 		}
-		uses++
-		if !pinnedAction.MatchString(line) {
-			t.Errorf("not pinned to a commit with its version: %q", line)
+		if uses == 0 {
+			t.Errorf("%s uses no actions; the test reads the wrong file", name)
 		}
 	}
-	if uses == 0 {
-		t.Error("the workflow uses no actions; the test reads the wrong file")
+}
+
+// A release tag runs verify, then builds every release target, checks the
+// build says the tag's version, and publishes exactly the programs
+// releaseTargets names with SHA256SUMS and the changelog's notes (RD-5.2).
+func TestReleaseWorkflow(t *testing.T) {
+	release := readGitHubFile(t, "workflows", "release.yml")
+	lines := []string{
+		"    tags: [\"v[0-9]+.[0-9]+.[0-9]+\"]\n",
+		"    uses: ./.github/workflows/verify.yml\n",
+		"    needs: verify\n",
+		"      contents: write\n",
+		"          fetch-depth: 0\n",
+		"      - run: go run ./internal/dev dist all\n",
+		"          want=\"" + output.Version("redit-local", core.Build{
+			Release: "${GITHUB_REF_NAME#v}", Commit: "${GITHUB_SHA::12}",
+		}) + "\"\n",
+		"      - run: go run ./internal/dev notes \"$GITHUB_REF_NAME\" > \"$RUNNER_TEMP/notes.md\"\n",
+		"            dist/" + sumsFile + " \\\n",
+	}
+	for _, target := range releaseTargets {
+		lines = append(lines, "            dist/"+target.program())
+	}
+	wantLines(t, "release.yml", release, lines)
+	if got := strings.Count(release, "            dist/"); got != len(releaseTargets)+1 {
+		t.Errorf(
+			"release.yml publishes %d files, want the %d programs and %s",
+			got,
+			len(releaseTargets),
+			sumsFile,
+		)
+	}
+	if !strings.Contains(readWorkflow(t), "\n  workflow_call:\n") {
+		t.Error("verify.yml cannot be called by the release workflow")
 	}
 }
 
