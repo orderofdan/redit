@@ -1,9 +1,9 @@
 ---
-id: DRAFT-11
-title: 'Research: does Code.exe --wait work when started directly on Windows'
+id: DRAFT-34
+title: A built-in VS Code rule on Windows that waits for the file's tab
 status: Draft
 assignee: []
-created_date: '2026-12-19T17:40:23Z'
+created_date: '2026-12-22T20:39:18Z'
 labels: []
 dependencies: []
 ---
@@ -11,13 +11,8 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From the RD-2.4.3 review: redit-local refuses batch files on Windows, and VS Code's code command is bin\code.cmd, so a built-in VS Code rule must start Code.exe. Find out whether Code.exe with --wait and --new-window waits for the file's tab as the code command does, and record it in docs/research/local-editors.md before M3 adds the rule.
+From RD-46: code.cmd cannot be started, and Code.exe --wait alone does not wait when VS Code was not running. Start Code.exe with --waitMarkerFilePath and wait for the marker's deletion or the process's exit, or run cli.js with ELECTRON_RUN_AS_NODE found through bin\code.cmd (docs/research/local-editors.md, Update 2026-12-22). Needs a check on a PC with VS Code installed.
 <!-- SECTION:DESCRIPTION:END -->
-
-## Acceptance Criteria
-<!-- AC:BEGIN -->
-- [ ] #1 docs/research/local-editors.md says, with sources and dates, how to start VS Code on Windows so that it waits, without a batch file.
-<!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
