@@ -1,10 +1,13 @@
 package local
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -63,8 +66,23 @@ func editorFor(
 const systemEditorNote = ""
 
 // assocExecutable asks the shell which program opens files with the
-// extension (AssocQueryStringW, ASSOCSTR_EXECUTABLE, the open verb).
+// extension (AssocQueryStringW, ASSOCSTR_EXECUTABLE, the open verb). It holds
+// COM on its own thread for the call: without, the shell borrows the
+// process's apartment, which the notifications set up and tear down on
+// threads of their own, and torn down mid-call it unloaded the code the call
+// ran in, about once in 25 test runs (RD-21).
 func assocExecutable(ext string) (string, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	// S_FALSE, COM already set up on this thread, needs its own
+	// CoUninitialize too; a thread in another apartment keeps its own.
+	if err := windows.CoInitializeEx(
+		0,
+		windows.COINIT_MULTITHREADED,
+	); err == nil ||
+		errors.Is(err, errSFalse) {
+		defer windows.CoUninitialize()
+	}
 	const (
 		assocStrExecutable      = 2
 		assocfNoTruncate        = 0x20  // fail rather than cut a long path
@@ -97,6 +115,9 @@ func assocExecutable(ext string) (string, error) {
 	}
 	return windows.UTF16ToString(buf[:size]), nil
 }
+
+// errSFalse is the HRESULT S_FALSE, as x/sys/windows returns it.
+const errSFalse = syscall.Errno(1)
 
 // assocQueryString is shlwapi's AssocQueryStringW.
 var assocQueryString = windows.NewLazySystemDLL("shlwapi.dll").NewProc("AssocQueryStringW")
