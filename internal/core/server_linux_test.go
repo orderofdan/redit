@@ -28,7 +28,7 @@ func TestCopyKindScript(t *testing.T) {
 		filepath.Join(dir, "link"):     CopyLink,
 		filepath.Join(dir, "dangling"): CopyLink,
 		mine:                           CopyNotRoot,
-		"/usr/bin/env":                 CopyRoot, // root's, 0755
+		"/etc/passwd":                  CopyRoot, // root's, 0644, never a link (/usr/bin/env is one on some systems)
 		"/dev/null":                    CopyOpen, // root's, 0666
 	}
 	if os.Getuid() == 0 {
