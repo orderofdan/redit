@@ -4,6 +4,7 @@ title: doctor checks /usr/local/bin/redit against the redit it installs
 status: Draft
 assignee: []
 created_date: '2026-12-22T04:29:29Z'
+updated_date: '2026-12-22T09:00:12Z'
 labels: []
 dependencies: []
 ---
@@ -24,3 +25,9 @@ From the review of RD-28: when /usr/local/bin/redit exists on the server, redit-
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From the review of RD-31: redit-local setup could also notice, after it installs redit, a /usr/local/bin/redit that differs, and give the sudo install line then.
+<!-- SECTION:NOTES:END -->

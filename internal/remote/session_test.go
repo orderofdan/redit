@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -190,4 +191,51 @@ func TestExchangeWaitsForProgress(t *testing.T) {
 			t.Errorf("a signal during the wait for the reply: %v, %v after it", err, time.Since(at))
 		}
 	})
+}
+
+// A redit older than redit-local that is not the one setup installs names
+// itself and how to update it; setup's own, a newer one, one the system
+// cannot name, or a missing setup's redit gets the usual line.
+func TestConnectProblemOfCopy(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	installed, copied := filepath.Join(dir, "installed"), filepath.Join(dir, "copied")
+	for _, file := range []string{installed, copied} {
+		if err := os.WriteFile(file, []byte("redit"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, err := os.Stat(copied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := &proto.VersionError{Ours: 1, Theirs: 2}
+	newer := &proto.VersionError{Ours: 2, Theirs: 1}
+	tests := []struct {
+		name               string
+		program, installed string
+		err                error
+		want               string
+	}{
+		{
+			"a copy",
+			copied,
+			installed,
+			older,
+			output.VersionOfCopy(older, copied, installed, ownedBy(info, 0)),
+		},
+		{"setup's own", installed, installed, older, ConnectProblem(older)},
+		{"a newer copy", copied, installed, newer, ConnectProblem(newer)},
+		{"not named", "", installed, older, ConnectProblem(older)},
+		{"setup's missing", copied, filepath.Join(dir, "gone"), older, ConnectProblem(older)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ed := Editor{Program: tt.program, Places: Places{Installed: tt.installed}}
+			if got := ed.connectProblem(tt.err); got != tt.want {
+				t.Errorf("%q, want %q", got, tt.want)
+			}
+		})
+	}
 }

@@ -631,6 +631,43 @@ func TestEditCannotConnect(t *testing.T) {
 			}
 		})
 	}
+	t.Run("another version, from a copy of redit", func(t *testing.T) {
+		t.Parallel()
+		e := newEditTest(t, nil)
+		serveSocket(
+			t,
+			e.ed.Places.SocketDirs[0],
+			"pc",
+			func(c net.Conn) { testutil.AnswerOtherVersion(c) },
+		)
+		dir := t.TempDir()
+		e.ed.Places.Installed, e.ed.Program = filepath.Join(
+			dir,
+			"installed",
+		), filepath.Join(
+			dir,
+			"copy",
+		)
+		for _, file := range []string{e.ed.Places.Installed, e.ed.Program} {
+			if err := os.WriteFile(file, []byte("redit"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		link := filepath.Join(dir, "link")
+		if err := os.Symlink(e.ed.Places.Installed, link); err != nil {
+			t.Fatal(err)
+		}
+		version := &proto.VersionError{Ours: proto.Version, Theirs: 3}
+		e.start(e.file)
+		want := output.VersionOfCopy(version, e.ed.Program, e.ed.Places.Installed, os.Getuid() == 0)
+		if status := e.finish(t); status != 1 || e.errs.String() != want+"\n" {
+			t.Errorf("status %d, problems %q; want %q", status, e.errs.String(), want)
+		}
+		viaLink := Editor{Program: link, Places: Places{Installed: e.ed.Places.Installed}}
+		if got := viaLink.connectProblem(version); got != ConnectProblem(version) {
+			t.Errorf("setup's redit through a link: %q", got)
+		}
+	})
 	t.Run("another version", func(t *testing.T) {
 		t.Parallel()
 		e := newEditTest(t, nil)

@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T08:25:13Z'
-updated_date: '2026-12-22T08:46:21Z'
+updated_date: '2026-12-22T08:49:43Z'
 labels: []
 dependencies: []
 ---
@@ -42,6 +42,8 @@ FileProblem maps ENOTDIR to output.ParentNotFolder(file, part), where part is th
 
 <!-- SECTION:NOTES:BEGIN -->
 Built 2026-12-22. FileProblem gives ENOTDIR its own line, ParentNotFolder, naming the part of the path that is a file: notFolderIn walks the path as typed from the top, as the system does, so /etc/hosts/../x names /etc/hosts, and gives nothing when no such part is found by now, which keeps the general line rather than naming a folder as a file. The same line serves the write, when a new file's folder was replaced by a file, with the edited copy kept. Review: its bug fixed, the first walk used filepath.Dir, which cleans .. away and named /etc for /etc/hosts/../x, and fell back to naming the file's folder; should-fixes done: a write-time test with its own file rather than the real /etc/hosts, the changelog line, these notes. A trailing slash, redit /etc/hosts/, now says /etc/hosts is a file, not a folder, so /etc/hosts/ cannot be in it, pinned as a deliberate choice. Not done: newFileProblem's race case where the folder became a file between two looks still gives the general line, harmless; a broken link as a path part is DRAFT-33. Docs: DESIGN, CHANGELOG. Tests: output pin; refused-files cases for /x/y, /../x and a trailing slash in WSL; WriteProblem on Windows and Linux; verify passed.
+
+Correction: the draft for a broken link as a path part is DRAFT-32; Backlog.md gave it the number the promoted draft had freed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

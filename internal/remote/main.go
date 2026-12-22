@@ -34,6 +34,7 @@ func Main(args []string) int {
 		AskForOne:  asks(os.Getenv(chooseSetting), errs, output.UnknownChooseSetting),
 		CreateAsks: asks(os.Getenv(createSetting), errs, output.UnknownCreateSetting),
 		ParentArgs: parentArgs(),
+		Program:    program(),
 	}
 	return ed.Edit(context.Background(), args)
 }
@@ -72,4 +73,13 @@ func stopOnSignals() <-chan os.Signal {
 	}
 	signal.Notify(stop, signals...)
 	return stop
+}
+
+// program is the path of the redit running, or "" when the system cannot say.
+func program() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return exe
 }
