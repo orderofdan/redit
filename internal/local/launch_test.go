@@ -32,8 +32,13 @@ func TestMain(m *testing.M) {
 	if out := os.Getenv(fakeEditorOut); out != "" {
 		os.Exit(fakeEditor(out))
 	}
+	// The fake ssh first: the fake redit-local that starts it passes its
+	// own variable on too.
 	if dir := os.Getenv(fakeSSHDir); dir != "" {
 		os.Exit(actAsSSH(dir, os.Args[1:]))
+	}
+	if dir := os.Getenv(sshParent); dir != "" {
+		os.Exit(actAsSSHParent(dir))
 	}
 	// Tests never show a notification: the owner would hear it.
 	notifyHere = noNotify

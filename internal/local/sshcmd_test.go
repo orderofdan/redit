@@ -4,12 +4,16 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/orderofdan/redit/internal/testutil"
 
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
@@ -49,6 +53,7 @@ func actAsSSH(dir string, args []string) int {
 	}
 	//nolint:gosec // G703: the test's own folder, from the test that started this.
 	_ = os.WriteFile(filepath.Join(dir, "args"), []byte(strings.Join(args, "\n")), 0o600)
+	appendLine(filepath.Join(dir, "pid"), strconv.Itoa(os.Getpid()))
 	_, _ = io.Copy(os.Stdout, os.Stdin)
 	status, _ := strconv.Atoi(strings.TrimSpace(read("status")))
 	return status
@@ -62,6 +67,17 @@ func appendLine(file, line string) {
 		_, _ = f.WriteString(line + "\n")
 		_ = f.Close()
 	}
+}
+
+// fakeSSHRun is redit-local ssh for the computer pc with the test binary as
+// ssh, which answers as fakeSSHDir says, -V included.
+func fakeSSHRun(args core.SSHArgs, in io.Reader, out, errs io.Writer) SSHRun {
+	r := SSHRun{Args: args, Name: "pc", Program: os.Args[0], In: in, Out: out, Errors: errs}
+	r.Versions = func(ctx context.Context) ([]string, error) {
+		version, err := sshVersion(ctx, r.Program)
+		return []string{version}, err
+	}
+	return r
 }
 
 // setupLine is ssh -G's line for setup's forward of pc's socket.
@@ -82,14 +98,7 @@ func newSSHRun(t *testing.T, args []string, answers map[string]string) *anSSHRun
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.SSHRun = SSHRun{
-		Args: split, Name: "pc", Program: os.Args[0],
-		In: strings.NewReader("typed\n"), Out: &r.out, Errors: &r.errs,
-	}
-	r.Versions = func(ctx context.Context) ([]string, error) {
-		version, err := sshVersion(ctx, r.Program)
-		return []string{version}, err
-	}
+	r.SSHRun = fakeSSHRun(split, strings.NewReader("typed\n"), &r.out, &r.errs)
 	files := map[string]string{}
 	for name, text := range answers {
 		files[filepath.Join(r.dir, name)] = text
@@ -219,6 +228,10 @@ func TestSSHRunRefuses(t *testing.T) {
 	}
 	r := newSSHRun(t, []string{"web1"}, nil)
 	r.Program = filepath.Join(r.dir, "no-ssh")
+	r.Versions = func(ctx context.Context) ([]string, error) { // the missing program, asked for its version
+		version, err := sshVersion(ctx, r.Program)
+		return []string{version}, err
+	}
 	if status := r.Run(
 		t.Context(),
 	); status != exitFailed ||
@@ -249,5 +262,73 @@ func TestMainSSH(t *testing.T) {
 			errs.String() != tt.want+"\n" {
 			t.Errorf("Main(%q): status %d, said %q", tt.args, status, errs)
 		}
+	}
+}
+
+// sshParent names the folder of a fake ssh for the test binary, started as
+// redit-local running redit-local ssh web1 with that fake ssh.
+const sshParent = "REDIT_TEST_SSH_PARENT"
+
+// actAsSSHParent runs redit-local ssh web1 with the test binary as ssh,
+// answering from dir, on this process's own input and output.
+func actAsSSHParent(dir string) int {
+	_ = os.Setenv(fakeSSHDir, dir)
+	return fakeSSHRun(
+		core.SSHArgs{Host: "web1"},
+		os.Stdin,
+		os.Stdout,
+		os.Stderr,
+	).Run(context.Background())
+}
+
+// When redit-local is killed during redit-local ssh, the ssh it started
+// ends too, where the system can tie them (tieToUs).
+func TestSSHEndsWithReditLocal(t *testing.T) {
+	t.Parallel()
+	if !tiesSSH {
+		t.Skip("this system cannot end a child with its parent")
+	}
+	dir := t.TempDir()
+	writeFiles(t, map[string]string{
+		filepath.Join(dir, "version"):  "OpenSSH_9.6p1",
+		filepath.Join(dir, "G"):        setupLine,
+		filepath.Join(dir, "G-tagged"): "\n",
+	})
+	//nolint:gosec // G204: the test binary itself.
+	parent := exec.CommandContext(t.Context(), os.Args[0])
+	parent.Env = append(os.Environ(), sshParent+"="+dir)
+	// A pipe of the test's own, open until the test ends, so the fake ssh
+	// waits on it; exec would close a StdinPipe once the parent is gone.
+	keysIn, keys, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer keys.Close()   //nolint:errcheck // a test pipe.
+	defer keysIn.Close() //nolint:errcheck // a test pipe.
+	parent.Stdin = keysIn
+	if err := parent.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	started := func() bool {
+		pidFile := filepath.Join(dir, "pid")
+		//nolint:gosec // G304: the test's own file.
+		text, _ := os.ReadFile(pidFile)
+		line, complete := strings.CutSuffix(string(text), "\n") // not a number half written
+		pid, _ = strconv.Atoi(line)
+		return complete && pid > 0
+	}
+	// Waiting on another process, which nothing here signals.
+	if !testutil.Eventually(20*time.Second, started) {
+		_ = parent.Process.Kill()
+		t.Fatal("the fake ssh did not start")
+	}
+	if err := parent.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = parent.Wait()
+	if !testutil.Eventually(10*time.Second, func() bool { return !processAlive(pid) }) {
+		t.Errorf("ssh %d still runs after redit-local was killed", pid)
+		killProcess(pid)
 	}
 }
