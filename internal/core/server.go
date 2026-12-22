@@ -20,7 +20,11 @@ const (
 	ServerKeysDir   = ServerReditDir + "/keys"
 	ServerCopiesDir = ServerReditDir + "/copies"
 	serverProgram   = ".local/bin/redit"
-	runUserBase     = "/run/user"
+	// RootCopy is the copy of redit only root may change that the README
+	// gives for sudo visudo and sudo systemctl edit; setup checks it and
+	// never changes it (RD-36).
+	RootCopy    = "/usr/local/bin/redit"
+	runUserBase = "/run/user"
 )
 
 // KeyFileName is the file name of a computer's key in the keys folder.
@@ -59,7 +63,7 @@ const (
 // needs: the commands setup needs that are missing, the system and
 // processor, the user's ID and home folder, whether /run/user/UID exists, the
 // state of ~/.redit, the checksums of the key and the program redit
-// installed before, or none, the login shell, which sshd sets in SHELL from
+// installed before, or none, and of the copy of redit only root may change, the login shell, which sshd sets in SHELL from
 // the user database, and the checksum and text of each startup file setup
 // may write VISUAL and EDITOR into. HOME is the server's own for this login; redit
 // on the server reads the home folder from the user database, and the two
@@ -89,6 +93,7 @@ elif [ "$(stat -c %a ` + keysDir + `)" != 700 ]; then echo reditdir=` + DirOpen 
 else echo reditdir=` + DirPrivate + `; fi
 printf 'key=%s\n' "$(sum "$HOME/` + ServerKey(name) + `")"
 printf 'redit=%s\n' "$(sum "$HOME/` + serverProgram + `")"
+printf 'rootcopy=%s\n' "$(sum ` + RootCopy + `)"
 printf 'shell=%s\n' "${SHELL:-}"
 for file in ` + strings.Join(StartupFiles, " ") + `; do
 s=$(sum "$HOME/$file")
@@ -147,6 +152,7 @@ type Probe struct {
 	Missing         []string               // commands setup needs that the server lacks
 	KeySum          string                 // the installed key's SHA-256, "" for none, or SumUnreadable
 	ReditSum        string                 // the installed redit's SHA-256, "" for none, or SumUnreadable
+	RootCopySum     string                 // RootCopy's SHA-256, "" for none, or SumUnreadable
 	Shell           string                 // the login shell, "" when SHELL was not set
 	Startup         map[string]StartupFile // by name from StartupFiles
 }
@@ -179,6 +185,7 @@ func ParseProbe(answer string) (Probe, error) {
 		System: values["system"], Machine: values["machine"], UID: uid, Home: values["home"],
 		RunUser: values["runuser"] == "yes", ReditDir: values["reditdir"],
 		KeySum: sumOrNone(values["key"]), ReditSum: sumOrNone(values["redit"]),
+		RootCopySum: sumOrNone(values["rootcopy"]),
 	}
 	p.Shell = values["shell"]
 	startup, startupOK := parseStartup(values)
@@ -226,9 +233,15 @@ func parseStartup(values map[string]string) (map[string]StartupFile, bool) {
 func (p Probe) valid(runuser string) bool {
 	knownDir := p.ReditDir == DirMissing || p.ReditDir == DirPrivate || p.ReditDir == DirOpen ||
 		p.ReditDir == DirLink
-	sumsRead := p.KeySum != "?" && p.ReditSum != "?"
+	sumsRead := p.KeySum != "?" && p.ReditSum != "?" && p.RootCopySum != "?"
 	known := p.System != "" && p.Machine != "" && (runuser == "yes" || runuser == "no")
 	return p.UID >= 0 && path.IsAbs(p.Home) && known && knownDir && sumsRead
+}
+
+// IsSum says whether a value from the probe is a checksum, not none,
+// unreadable or unknown.
+func IsSum(value string) bool {
+	return len(value) == 2*sha256.Size && strings.Trim(value, "0123456789abcdef") == ""
 }
 
 // sumOrNone reads a checksum: "" for none, SumUnreadable as it is, and "?"
@@ -240,7 +253,7 @@ func sumOrNone(value string) string {
 	case SumUnreadable:
 		return SumUnreadable
 	}
-	if len(value) != 2*sha256.Size || strings.Trim(value, "0123456789abcdef") != "" {
+	if !IsSum(value) {
 		return "?"
 	}
 	return value

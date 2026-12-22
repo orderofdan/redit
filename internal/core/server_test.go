@@ -12,7 +12,7 @@ import (
 const goodSum = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 
 const goodAnswer = "\nredit-local setup probe\nmissing=\nsystem=Linux\nmachine=x86_64\nuid=1000\nhome=/home/bob\n" +
-	"runuser=yes\nreditdir=private\nkey=none\nredit=" + goodSum + "\nshell=/bin/bash\n" +
+	"runuser=yes\nreditdir=private\nkey=none\nredit=" + goodSum + "\nrootcopy=none\nshell=/bin/bash\n" +
 	"startup .bash_profile=none\nstartup .bash_login=unreadable\nstartup .profile=" + goodSum + "\n" +
 	"text .profile=dGVzdA==\nstartup .zshenv=" + goodSum + "\ntext .zshenv=too-large\n" +
 	"startup .config/fish/conf.d/redit.fish=none\n"
@@ -226,5 +226,30 @@ func TestInstallScriptStartup(t *testing.T) {
 	}
 	if strings.Contains(script, "mv -f") {
 		t.Error("a startup file was renamed into place")
+	}
+}
+
+// The copy of redit only root may change is read as the other checksums
+// are: a sum, none, or unreadable, and an answer without the line, which
+// the real probe always prints, is not read.
+func TestParseProbeRootCopy(t *testing.T) {
+	t.Parallel()
+	for line, want := range map[string]string{
+		"rootcopy=" + goodSum + "\n": goodSum,
+		"rootcopy=unreadable\n":      SumUnreadable,
+		"rootcopy=none\n":            "",
+	} {
+		p, err := ParseProbe(strings.Replace(goodAnswer, "rootcopy=none\n", line, 1))
+		if err != nil || p.RootCopySum != want {
+			t.Errorf("%q: %q, %v; want %q", line, p.RootCopySum, err, want)
+		}
+	}
+	if _, err := ParseProbe(
+		strings.Replace(goodAnswer, "rootcopy=none\n", "", 1),
+	); !errors.Is(
+		err,
+		ErrProbe,
+	) {
+		t.Errorf("an answer without the line: %v", err)
 	}
 }

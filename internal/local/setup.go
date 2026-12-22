@@ -49,10 +49,11 @@ type Setup struct {
 	reditFor  func(machine string) ([]byte, error)                  // ReditFor; tests replace it
 	putConfig func(file string, content []byte, existed bool) error // putConfig; tests replace it
 	reader    *answerReader
-	cancelled bool // the user stopped setup at a question
-	skipped   int  // in a check, changes setup cannot make, said as Skipped lines
-	needed    int  // changes to the server and the config listed
-	agreed    int  // of those, the ones agreed to
+	cancelled bool   // the user stopped setup at a question
+	afterEnd  string // a line said after setup's last line, or "" for none
+	skipped   int    // in a check, changes setup cannot make, said as Skipped lines
+	needed    int    // changes to the server and the config listed
+	agreed    int    // of those, the ones agreed to
 }
 
 // Run prepares the server and returns setup's exit status.
@@ -251,6 +252,10 @@ func (s *Setup) planServer(
 		s.ask(ctx, output.ChangeInstallRedit(s.Host, p.Machine, p.ReditSum != ""), true) {
 		in.Redit = program
 	}
+	// A check takes the changes it listed as made, so it judges the startup
+	// file and root's copy as setup would after them.
+	reditThere := p.ReditSum == core.Sum(program) || in.Redit != nil || s.Check
+	s.checkRootCopy(p, program, reditThere)
 	keyChange := output.ChangeCopyKey(s.Host, core.ServerKey(s.Name))
 	if p.KeySum != "" {
 		keyChange = output.ChangeReplaceKey(s.Host, core.ServerKey(s.Name))
@@ -258,12 +263,27 @@ func (s *Setup) planServer(
 	if p.KeySum != core.Sum(keyText) && s.ask(ctx, keyChange, true) {
 		in.Key = keyText
 	}
-	// A check takes the changes it listed as made, so it judges the startup
-	// file as setup would after them.
-	reditThere := p.ReditSum == core.Sum(program) || in.Redit != nil || s.Check
 	private := p.ReditDir != core.DirOpen || in.MakeDir || s.Check
 	in.Startup = s.planStartup(ctx, p, reditThere, private)
 	return in
+}
+
+// checkRootCopy notices a /usr/local/bin/redit that differs from the redit
+// this redit-local installs, when redit there will be this one, so the line's
+// command copies it, and setup was not stopped. As setup never uses sudo,
+// it is a Skipped line: in a check where it is found, counted as a problem,
+// and in setup after the end, once redit there is the new one (RD-36).
+func (s *Setup) checkRootCopy(p core.Probe, program []byte, reditThere bool) {
+	if s.cancelled || !reditThere || !core.IsSum(p.RootCopySum) ||
+		p.RootCopySum == core.Sum(program) {
+		return
+	}
+	line := output.RootCopyStale(s.Host, core.InstalledRedit(p.Home))
+	if s.Check {
+		s.skip(line)
+		return
+	}
+	s.afterEnd = line
 }
 
 // planStartup works out setup's lines that set VISUAL and EDITOR in the
@@ -438,9 +458,11 @@ func (s *Setup) apply(ctx context.Context, in core.Install, config configChange)
 		return exitOK
 	case s.needed == 0:
 		s.say(output.SetupUnchanged(s.Host))
+		s.sayAfterEnd()
 		return exitOK
 	case s.agreed == 0:
 		s.say(output.SetupNothingAgreed(s.Host))
+		s.sayAfterEnd()
 		return exitFailed
 	}
 	if in.MakeDir || in.Key != nil || in.Redit != nil || in.Startup != nil {
@@ -456,7 +478,15 @@ func (s *Setup) apply(ctx context.Context, in core.Install, config configChange)
 	} else {
 		s.say(output.SetupDone(s.Host, config.tagged))
 	}
+	s.sayAfterEnd()
 	return exitOK
+}
+
+// sayAfterEnd says the line kept for after setup's last line, if any.
+func (s *Setup) sayAfterEnd() {
+	if s.afterEnd != "" {
+		s.say(s.afterEnd)
+	}
 }
 
 // ask lists a change and asks whether to make it; only y or yes agrees, and
@@ -489,8 +519,7 @@ func (s *Setup) ask(ctx context.Context, change string, counts bool) bool {
 	return true
 }
 
-// skip says a change setup cannot make, which a check counts as a problem:
-// without it, git, crontab and sudoedit do not use redit on the server.
+// skip says a change setup cannot make, which a check counts as a problem.
 func (s *Setup) skip(line string) {
 	if s.Check {
 		s.skipped++

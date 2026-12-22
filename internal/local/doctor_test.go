@@ -251,21 +251,27 @@ func TestDoctorProblems(t *testing.T) {
 }
 
 // doctor HOST checks the server through setup after this computer, and the
-// last line counts its problems too; settings setup cannot read skip it.
+// last line counts its problems too; settings setup cannot read skip it. A
+// /usr/local/bin/redit that differs from the redit it installs is a problem
+// it names; one that is the same, missing or unreadable is not.
 func TestDoctorWithServer(t *testing.T) {
 	h := startHelper(t)
 	port := h.port(t)
 	for _, tt := range []struct {
 		name       string
 		reditSum   string
+		rootCopy   string
 		settings   string
 		wantStatus int
 		wantLast   string
 		skipped    bool
 	}{
-		{"ready", core.Sum(testProgram), "", exitOK, output.DoctorDone(0), false},
-		{"needs setup", "", "", exitFailed, output.DoctorDone(1), false},
-		{"settings broken", "", "colour = 'blue'\n", exitFailed, output.DoctorDone(1), true},
+		{"ready", core.Sum(testProgram), "none", "", exitOK, output.DoctorDone(0), false},
+		{"needs setup", "", "none", "", exitFailed, output.DoctorDone(1), false},
+		{"settings broken", "", "none", "colour = 'blue'\n", exitFailed, output.DoctorDone(1), true},
+		{"root's copy the same", core.Sum(testProgram), core.Sum(testProgram), "", exitOK, output.DoctorDone(0), false},
+		{"root's copy unreadable", core.Sum(testProgram), core.SumUnreadable, "", exitOK, output.DoctorDone(0), false},
+		{"root's copy older", core.Sum(testProgram), core.Sum([]byte("old")), "", exitFailed, output.DoctorDone(1), false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			d := doctorFor(t, port, h.Key, forwardTo(port))
@@ -274,7 +280,10 @@ func TestDoctorWithServer(t *testing.T) {
 			}
 			s := newSetup(t, "", &scripted{})
 			key := s.keyText(t)
-			s.server.answers = []string{probeAnswer(core.Sum(key), tt.reditSum, core.DirPrivate)}
+			answer := probeAnswer(core.Sum(key), tt.reditSum, core.DirPrivate)
+			s.server.answers = []string{
+				strings.Replace(answer, "rootcopy=none", "rootcopy="+tt.rootCopy, 1),
+			}
 			config, _, _ := core.SetHostBlock("", "web1", []string{forward}, false)
 			s.config(t, config)
 			status := d.RunWithServer(
@@ -282,20 +291,22 @@ func TestDoctorWithServer(t *testing.T) {
 				"web1",
 				func() (*Setup, bool) { return s.Setup, true },
 			)
-			if status != tt.wantStatus || !strings.HasSuffix(d.out.String(), tt.wantLast+"\n") {
-				t.Errorf(
-					"status %d, said %q, setup said %q %q",
-					status,
-					d.out.String(),
-					s.out,
-					s.err,
-				)
+			said := d.out.String()
+			if status != tt.wantStatus || !strings.HasSuffix(said, tt.wantLast+"\n") {
+				t.Errorf("status %d, said %q, setup said %q %q", status, said, s.out, s.err)
 			}
 			if skipped := strings.Contains(
-				d.out.String(),
+				said,
 				output.DoctorServerSkipped("web1"),
 			); skipped != tt.skipped {
 				t.Errorf("server skipped %v, want %v", skipped, tt.skipped)
+			}
+			stale := output.RootCopyStale("web1", "/home/bob/.local/bin/redit")
+			if got := strings.Contains(
+				s.out.String(),
+				stale,
+			); got != (tt.name == "root's copy older") {
+				t.Errorf("said the root copy is stale: %v", got)
 			}
 		})
 	}
