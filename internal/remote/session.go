@@ -380,7 +380,13 @@ func newFileProblem(file string) string {
 	switch info, err := os.Stat(dir); {
 	case errors.Is(err, fs.ErrNotExist):
 		if link := brokenLinkIn(file); link != "" {
-			return output.LinkInPathBroken(file, link, linkTarget(link))
+			target := linkTarget(link)
+			return output.LinkInPathBroken(
+				file,
+				link,
+				target,
+				core.FolderToMake(folderOf(file), link, target),
+			)
 		}
 		return output.MissingFolder(file, dir)
 	case err != nil || !info.IsDir(): // a file as a folder gives ENOTDIR before this

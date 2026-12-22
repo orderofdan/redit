@@ -303,3 +303,29 @@ func TestOpenAppName(t *testing.T) {
 		}
 	}
 }
+
+func TestFolderToMake(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ folder, link, target, want string }{
+		{"/srv/site", "/srv/site", "/srv/releases/5", "/srv/releases/5"},
+		{"/srv/site/conf", "/srv/site", "/srv/releases/5", "/srv/releases/5/conf"},
+		{"/srv/site/conf/", "/srv/site", "/srv/releases/5", "/srv/releases/5/conf"},
+		{"/srv/site//conf", "/srv/site", "/srv/releases/5", "/srv/releases/5/conf"},
+		{"/srv/site/..", "/srv/site", "/srv/releases/5", "/srv/releases/5/.."},
+		{"/srv/site/sub/..", "/srv/site", "/srv/releases/5", "/srv/releases/5/sub/.."},
+		{"/srv/site/../x", "/srv/site", "/srv/releases/5", "/srv/releases/5/../x"},
+		{"site/conf", "site", "releases/5", "releases/5/conf"},
+		{"/srv/site/conf", "/srv/site", "", ""},
+	} {
+		if got := FolderToMake(tt.folder, tt.link, tt.target); got != tt.want {
+			t.Errorf(
+				"FolderToMake(%q, %q, %q) = %q, want %q",
+				tt.folder,
+				tt.link,
+				tt.target,
+				got,
+				tt.want,
+			)
+		}
+	}
+}
