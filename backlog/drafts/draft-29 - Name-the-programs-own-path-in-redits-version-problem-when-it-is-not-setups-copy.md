@@ -1,11 +1,11 @@
 ---
-id: DRAFT-19
+id: DRAFT-29
 title: >-
-  Explain in the README how to make sudo visudo and sudo systemctl edit use
-  redit
+  Name the program's own path in redit's version problem when it is not setup's
+  copy
 status: Draft
 assignee: []
-created_date: '2026-12-20T21:13:44Z'
+created_date: '2026-12-22T04:29:29Z'
 labels: []
 dependencies: []
 ---
@@ -13,7 +13,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From the RD-3.6 review: redit works as the editor of root-run programs through SUDO_UID, but nothing tells the owner how the editor variables reach them: env_keep of EDITOR and VISUAL in sudoers, SUDO_EDITOR, or the system's editor alternative. Research the options per distribution and document the safe one.
+From the review of RD-28: a root-owned /usr/local/bin/redit made by the README's install line, after setup updates ~/.local/bin/redit to a new protocol version, makes sudo EDITOR=/usr/local/bin/redit visudo say to update redit on this server, which setup does without fixing that copy. When the running program is not ~/.local/bin/redit, name its path and the README's install line in the next step.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done
