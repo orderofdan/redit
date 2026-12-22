@@ -161,6 +161,13 @@ func ChangeCreateKey(file string) string {
 	return "Change: make this computer's key in " + file + ", readable only by you."
 }
 
+// ChangeMakeKeyPrivate says setup will make this computer's key private,
+// keeping it, since other users can read it.
+func ChangeMakeKeyPrivate(file string) string {
+	return "Change: make this computer's key in " + file + " private to you, keeping the same key; other users can " +
+		"read it now."
+}
+
 // ChangeReplaceLocalKey says the key file cannot be used and setup will make
 // a new one, after which every server needs setup again.
 func ChangeReplaceLocalKey(file string) string {

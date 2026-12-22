@@ -196,6 +196,13 @@ func TestHelper(t *testing.T) {
 				"Set editor_command in /s.toml to use another. Mind TextEdit.",
 		},
 		{
+			"local key not private",
+			LocalKeyNotPrivate(`C:\Users\u\AppData\Local\redit\key`),
+			`Problem: this computer's key C:\Users\u\AppData\Local\redit\key is not private to you: other users ` +
+				"can read it. Run redit-local setup for one of your servers, which offers to make it private, keeping " +
+				"the key.",
+		},
+		{
 			"no command",
 			LocalUsage(nil),
 			"Problem: redit-local needs a command. Run redit-local setup HOST, which prepares a server for redit, " +

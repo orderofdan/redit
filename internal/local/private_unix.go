@@ -43,3 +43,23 @@ func openLog(file string) (*os.File, error) {
 	}
 	return f, nil
 }
+
+// sharedWithOthers says whether users other than the open file's owner
+// may use it: a group or other bit in its mode, the rule redit and OpenSSH
+// keep for a private key. Extended access lists are not looked at, as
+// OpenSSH does not look at them either.
+func sharedWithOthers(f *os.File) (bool, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return false, fmt.Errorf("look at %s: %w", f.Name(), err)
+	}
+	return info.Mode().Perm()&0o077 != 0, nil
+}
+
+// makePrivate makes the file readable and writable by its owner alone.
+func makePrivate(file string) error {
+	if err := os.Chmod(file, 0o600); err != nil {
+		return fmt.Errorf("make %s private: %w", file, err)
+	}
+	return nil
+}

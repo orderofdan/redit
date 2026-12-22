@@ -87,6 +87,20 @@ func writeFiles(t *testing.T, files map[string]string) {
 	}
 }
 
+// writeKeyFile writes this computer's key as setup does, readable only by
+// the user, which redit-local's ReadKey insists on: on Windows a file made
+// the plain way takes its access list from its folder, which may let other
+// accounts read it.
+func writeKeyFile(t *testing.T, file, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivateFile(file, []byte(text)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // writeRunSettings writes settings for the port with the editor as its command,
 // one that waits for its window, where redit-local looks for them; placesIn
 // must come first. The fake editor exits at once unless told to stay, which
@@ -109,7 +123,7 @@ func writeSetup(t *testing.T, port int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFiles(t, map[string]string{keyFile: strings.Repeat("ab", proto.KeySize)})
+	writeKeyFile(t, keyFile, strings.Repeat("ab", proto.KeySize))
 }
 
 // settingsFileIn is the settings file in the places placesIn made.

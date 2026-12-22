@@ -3,6 +3,7 @@ package local
 import (
 	"bufio"
 	"context"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
+	"github.com/orderofdan/redit/internal/proto"
 )
 
 var testProgram = []byte("redit for x86_64")
@@ -118,6 +120,23 @@ func TestSetupBrokenKey(t *testing.T) {
 	}
 	if _, err := ReadKey(s.KeyFile); err != nil {
 		t.Errorf("the new key: %v", err)
+	}
+}
+
+// A key other users can read is made private after asking, and stays the
+// same key, so no server needs setup again (owner, 2026-12-21).
+func TestSetupSharedKey(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t, "y\n", &scripted{err: errors.New("stop after the key")})
+	key := strings.Repeat("ab", proto.KeySize)
+	writeKeyFile(t, s.KeyFile, key+"\n")
+	shareWithOthers(t, s.KeyFile)
+	s.Run(t.Context())
+	if !strings.HasPrefix(s.out.String(), output.ChangeMakeKeyPrivate(s.KeyFile)+"\n") {
+		t.Errorf("said %q", s.out)
+	}
+	if got, err := ReadKey(s.KeyFile); err != nil || hex.EncodeToString(got) != key {
+		t.Errorf("the key after: %x, %v; want the same key, private", got, err)
 	}
 }
 

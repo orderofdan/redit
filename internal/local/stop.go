@@ -80,7 +80,13 @@ func RunStop(ctx context.Context, out, errs io.Writer) int {
 		s.port = settings.Port
 	}
 	if err == nil {
-		s.key, err = ReadKey(f.key)
+		// Whether others can read the key does not matter here: the stop
+		// file proves this computer (decision 0010), and a helper that runs
+		// must stay stoppable.
+		var readErr error
+		if s.key, _, readErr = readKey(f.key); readErr != nil {
+			err = &KeyError{File: f.key, Err: readErr}
+		}
 	}
 	if err == nil {
 		s.sessions, err = SessionsRoot()

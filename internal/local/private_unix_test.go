@@ -97,3 +97,12 @@ func TestLogIsPrivateOnUnix(t *testing.T) {
 		t.Errorf("the log: %v, %v", info, err)
 	}
 }
+
+// shareWithOthers lets everyone read the file.
+func shareWithOthers(t *testing.T, file string) {
+	t.Helper()
+	//nolint:gosec // G302: a key others can read, as the test needs.
+	if err := os.Chmod(file, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -161,15 +161,19 @@ func (a *answerReader) read(ctx context.Context) (string, bool) {
 func (a *answerReader) stop() { close(a.requests) }
 
 // key reads this computer's key, or makes it when there is none, or a new one
-// when the file does not hold a key, each when the user agrees; without a key
-// nothing else can work, so a refusal ends setup.
+// when the file does not hold a key, or makes it private, keeping it, when
+// others can read it (owner, 2026-12-21), each when the user agrees; without
+// a key nothing else can work, so a refusal ends setup.
 func (s *Setup) key(ctx context.Context) ([]byte, bool) {
 	key, err := ReadKey(s.KeyFile)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, proto.ErrKeyFormat) {
+	switch {
+	case errors.Is(err, errKeyNotPrivate):
+		key, err = s.privateKey(ctx)
+	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, proto.ErrKeyFormat):
 		key, err = s.newKey(ctx, errors.Is(err, fs.ErrNotExist))
-		if key == nil && err == nil {
-			return nil, false
-		}
+	}
+	if key == nil && err == nil {
+		return nil, false
 	}
 	if keyErr, ok := errors.AsType[*KeyError](err); ok {
 		return nil, s.fail(keyErr.Problem())
@@ -188,14 +192,7 @@ func (s *Setup) newKey(ctx context.Context, missing bool) ([]byte, error) {
 		change = output.ChangeCreateKey(s.KeyFile)
 	}
 	if !s.ask(ctx, change, false) {
-		switch {
-		case s.Check:
-			s.problem(output.DoctorNeedsSetup(s.Host))
-		case s.cancelled:
-			s.say(output.SetupStoppedAtQuestion(s.Host))
-		default:
-			s.say(output.SetupNothingAgreed(s.Host))
-		}
+		s.declined()
 		return nil, nil
 	}
 	if !missing {
@@ -208,6 +205,33 @@ func (s *Setup) newKey(ctx context.Context, missing bool) ([]byte, error) {
 		return ReadKey(s.KeyFile)
 	}
 	return key, err
+}
+
+// privateKey asks to make the key's file private, keeping the key, so no
+// server needs setup again, and makes it so; it gives neither a key nor an
+// error when the user declined.
+func (s *Setup) privateKey(ctx context.Context) ([]byte, error) {
+	if !s.ask(ctx, output.ChangeMakeKeyPrivate(s.KeyFile), false) {
+		s.declined()
+		return nil, nil
+	}
+	if err := makePrivate(s.KeyFile); err != nil {
+		return nil, &KeyError{File: s.KeyFile, Err: err}
+	}
+	return ReadKey(s.KeyFile)
+}
+
+// declined says what a refused question about the key means: doctor HOST
+// says setup is needed, and setup that it stopped or changed nothing.
+func (s *Setup) declined() {
+	switch {
+	case s.Check:
+		s.problem(output.DoctorNeedsSetup(s.Host))
+	case s.cancelled:
+		s.say(output.SetupStoppedAtQuestion(s.Host))
+	default:
+		s.say(output.SetupNothingAgreed(s.Host))
+	}
 }
 
 // planServer asks about each change the server needs, and gives the agreed
