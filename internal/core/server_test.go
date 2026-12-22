@@ -12,7 +12,7 @@ import (
 const goodSum = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 
 const goodAnswer = "\nredit-local setup probe\nmissing=\nsystem=Linux\nmachine=x86_64\nuid=1000\nhome=/home/dan\n" +
-	"runuser=yes\nreditdir=private\nkey=none\nredit=" + goodSum + "\nrootcopy=none\nshell=/bin/bash\n" +
+	"runuser=yes\nreditdir=private\nkey=none\nredit=" + goodSum + "\nrootcopy=none\nrootcopykind=none\nshell=/bin/bash\n" +
 	"startup .bash_profile=none\nstartup .bash_login=unreadable\nstartup .profile=" + goodSum + "\n" +
 	"text .profile=dGVzdA==\nstartup .zshenv=" + goodSum + "\ntext .zshenv=too-large\n" +
 	"startup .config/fish/conf.d/redit.fish=none\n"
@@ -20,14 +20,15 @@ const goodAnswer = "\nredit-local setup probe\nmissing=\nsystem=Linux\nmachine=x
 func TestParseProbe(t *testing.T) {
 	t.Parallel()
 	want := Probe{
-		System:   "Linux",
-		Machine:  "x86_64",
-		UID:      1000,
-		Home:     "/home/dan",
-		RunUser:  true,
-		ReditDir: DirPrivate,
-		ReditSum: goodSum,
-		Shell:    "/bin/bash",
+		System:       "Linux",
+		Machine:      "x86_64",
+		UID:          1000,
+		Home:         "/home/dan",
+		RunUser:      true,
+		ReditDir:     DirPrivate,
+		ReditSum:     goodSum,
+		RootCopyKind: CopyNone,
+		Shell:        "/bin/bash",
 		Startup: map[string]StartupFile{
 			".bash_profile":                  {},
 			".bash_login":                    {Sum: SumUnreadable},
@@ -251,5 +252,29 @@ func TestParseProbeRootCopy(t *testing.T) {
 		ErrProbe,
 	) {
 		t.Errorf("an answer without the line: %v", err)
+	}
+}
+
+// What the copy of redit only root may change is, is read as one of its
+// kinds; an answer without it, or with another, is not read.
+func TestParseProbeRootCopyKind(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{CopyNone, CopyLink, CopyNotRoot, CopyOpen, CopyRoot} {
+		p, err := ParseProbe(
+			strings.Replace(goodAnswer, "rootcopykind=none", "rootcopykind="+kind, 1),
+		)
+		if err != nil || p.RootCopyKind != kind {
+			t.Errorf("%s: %q, %v", kind, p.RootCopyKind, err)
+		}
+	}
+	for name, instead := range map[string]string{"without it": "", "another kind": "rootcopykind=yes\n"} {
+		if _, err := ParseProbe(
+			strings.Replace(goodAnswer, "rootcopykind=none\n", instead, 1),
+		); !errors.Is(
+			err,
+			ErrProbe,
+		) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

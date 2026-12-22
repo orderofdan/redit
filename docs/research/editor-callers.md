@@ -311,3 +311,7 @@ sudo-rs 0.2.13, the default `visudo` on Ubuntu 26.04, chooses as the original do
 `sudoedit` needs none of this: it runs the editor as the user, on copies, and gets the user's environment, so setup's `VISUAL` and `EDITOR` reach it (tested, above).
 
 Not tested: sudo-rs, Ubuntu 26.04's default, with a variable on its command line (read, above, not run). `sudo EDITOR=... systemctl edit` was not run; the live check above used systemctl with the variable set for root, and systemctl reads `EDITOR` after `SYSTEMD_EDITOR` (above). Whether `/usr/local/bin` is writable by the `staff` group on a current Debian, as on older ones, was not checked; the README asks the user to look. Nothing was run with the root-owned copy; it is the same program as the home folder's.
+
+## Update 2026-12-22, install over a link (RD-38)
+
+Checked in WSL Ubuntu 24.04 with GNU coreutils install 9.4, as a normal user on scratch files: `install -m 755 SRC DEST` where DEST is a link replaces the link with a regular file of mode 0755 and does not write through it, in each case tried: DEST a link to SRC on another file system (SRC on /dev/shm, DEST under /tmp), DEST a link to SRC on the same file system, and DEST a link to a third file, which kept its content. So the command setup and doctor give for a /usr/local/bin/redit that is a link, `sudo install -m 755 ~/.local/bin/redit /usr/local/bin/redit`, leaves a copy only root can change. Not tested: busybox install (Alpine), and coreutils 9.7 on Debian 13, the owner's server, though the behaviour has been the same for years.

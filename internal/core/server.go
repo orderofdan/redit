@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -59,11 +60,42 @@ const (
 	DirLink    = "link"    // either is a symbolic link, which setup will not follow
 )
 
+// rootCopyProbe is the probe's part on RootCopy: its checksum, and what it
+// is, so setup can warn of one someone other than root could change.
+var rootCopyProbe = `printf 'rootcopy=%s\n' "$(sum ` + RootCopy + `)"
+` + copyKindScript(RootCopy)
+
+// copyKindScript prints rootcopykind= and what file is: a link
+// first, since stat would follow it, then none, then by its owner and mode.
+func copyKindScript(file string) string {
+	return `if [ -L ` + file + ` ]; then echo rootcopykind=` + CopyLink + `
+elif [ ! -e ` + file + ` ]; then echo rootcopykind=` + CopyNone + `
+elif [ "$(stat -c %u ` + file + `)" != 0 ]; then echo rootcopykind=` + CopyNotRoot + `
+elif [ $(( 0$(stat -c %a ` + file + `) & 022 )) -ne 0 ]; then echo rootcopykind=` + CopyOpen + `
+else echo rootcopykind=` + CopyRoot + `; fi
+`
+}
+
+// The probe's names for what RootCopy is, so setup can warn of a copy that
+// someone other than root could change, which sudo visudo would run as root
+// (RD-38).
+const (
+	CopyNone    = "none"    // there is none
+	CopyLink    = "link"    // it is a symbolic link
+	CopyNotRoot = "notroot" // root does not own it
+	CopyOpen    = "open"    // group or others may write it
+	CopyRoot    = "root"    // root owns it and alone may write it
+)
+
+// copyKinds are the kinds the probe gives.
+var copyKinds = []string{CopyNone, CopyLink, CopyNotRoot, CopyOpen, CopyRoot}
+
 // ProbeScript is the shell script setup runs on the server to learn what it
 // needs: the commands setup needs that are missing, the system and
 // processor, the user's ID and home folder, whether /run/user/UID exists, the
 // state of ~/.redit, the checksums of the key and the program redit
-// installed before, or none, and of the copy of redit only root may change, the login shell, which sshd sets in SHELL from
+// installed before, or none, and of the copy of redit only root may change,
+// with what that copy is, the login shell, which sshd sets in SHELL from
 // the user database, and the checksum and text of each startup file setup
 // may write VISUAL and EDITOR into. HOME is the server's own for this login; redit
 // on the server reads the home folder from the user database, and the two
@@ -93,8 +125,7 @@ elif [ "$(stat -c %a ` + keysDir + `)" != 700 ]; then echo reditdir=` + DirOpen 
 else echo reditdir=` + DirPrivate + `; fi
 printf 'key=%s\n' "$(sum "$HOME/` + ServerKey(name) + `")"
 printf 'redit=%s\n' "$(sum "$HOME/` + serverProgram + `")"
-printf 'rootcopy=%s\n' "$(sum ` + RootCopy + `)"
-printf 'shell=%s\n' "${SHELL:-}"
+` + rootCopyProbe + `printf 'shell=%s\n' "${SHELL:-}"
 for file in ` + strings.Join(StartupFiles, " ") + `; do
 s=$(sum "$HOME/$file")
 if [ "$s" != none ] && [ "$s" != ` + SumUnreadable + ` ] && [ ! -w "$HOME/$file" ]; then s=` + SumUnwritable + `; fi
@@ -153,8 +184,16 @@ type Probe struct {
 	KeySum          string                 // the installed key's SHA-256, "" for none, or SumUnreadable
 	ReditSum        string                 // the installed redit's SHA-256, "" for none, or SumUnreadable
 	RootCopySum     string                 // RootCopy's SHA-256, "" for none, or SumUnreadable
+	RootCopyKind    string                 // what RootCopy is: CopyNone, CopyLink, CopyNotRoot, CopyOpen or CopyRoot
 	Shell           string                 // the login shell, "" when SHELL was not set
 	Startup         map[string]StartupFile // by name from StartupFiles
+}
+
+// RootCopyUnsafe says whether someone other than root could change what
+// RootCopy runs as root: it is a link, wherever it leads, which setup does not
+// judge, or root does not own it alone.
+func (p Probe) RootCopyUnsafe() bool {
+	return p.RootCopyKind == CopyLink || p.RootCopyKind == CopyNotRoot || p.RootCopyKind == CopyOpen
 }
 
 // ErrProbe is a probe answer that lacks a value or holds one that cannot be
@@ -185,7 +224,7 @@ func ParseProbe(answer string) (Probe, error) {
 		System: values["system"], Machine: values["machine"], UID: uid, Home: values["home"],
 		RunUser: values["runuser"] == "yes", ReditDir: values["reditdir"],
 		KeySum: sumOrNone(values["key"]), ReditSum: sumOrNone(values["redit"]),
-		RootCopySum: sumOrNone(values["rootcopy"]),
+		RootCopySum: sumOrNone(values["rootcopy"]), RootCopyKind: values["rootcopykind"],
 	}
 	p.Shell = values["shell"]
 	startup, startupOK := parseStartup(values)
@@ -233,7 +272,8 @@ func parseStartup(values map[string]string) (map[string]StartupFile, bool) {
 func (p Probe) valid(runuser string) bool {
 	knownDir := p.ReditDir == DirMissing || p.ReditDir == DirPrivate || p.ReditDir == DirOpen ||
 		p.ReditDir == DirLink
-	sumsRead := p.KeySum != "?" && p.ReditSum != "?" && p.RootCopySum != "?"
+	sumsRead := p.KeySum != "?" && p.ReditSum != "?" && p.RootCopySum != "?" &&
+		slices.Contains(copyKinds, p.RootCopyKind)
 	known := p.System != "" && p.Machine != "" && (runuser == "yes" || runuser == "no")
 	return p.UID >= 0 && path.IsAbs(p.Home) && known && knownDir && sumsRead
 }
