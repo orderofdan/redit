@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T16:59:49Z'
-updated_date: '2026-12-22T17:49:40Z'
+updated_date: '2026-12-22T17:53:35Z'
 labels: []
 dependencies: []
 ---
@@ -18,8 +18,7 @@ From the review of RD-40: a broken-into server holding the key controls redit's 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [x] #1 Past 20 sessions begun in the last minute, from all servers, redit-local run refuses a new one with not-opened; it says so in one line, with its notification, the first time, and refuses quietly until a session is let in again.
-- [ ] #2 Past 20 sessions begun in the last minute, from all servers, redit-local run refuses a new one with not-opened; it says so in one line, with its notification, at most once a minute, and refuses quietly otherwise.
+- [x] #1 Past 20 sessions begun in the last minute, from all servers, redit-local run refuses a new one with not-opened; it says so in one line, with its notification, at most once a minute, and refuses quietly otherwise.
 <!-- AC:END -->
 
 ## Definition of Done
