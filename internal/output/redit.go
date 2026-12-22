@@ -77,7 +77,26 @@ func NothingChanged(names []string) string {
 
 // Saved says a file was written, and what was repaired on the way.
 func Saved(name string, repairs core.Repairs) string {
-	line := "Saved " + name + "."
+	return written("Saved ", name, repairs)
+}
+
+// Created says redit created a new file with the user's content, and what it
+// repaired, as Saved does (owner, 2026-12-22).
+func Created(name string, repairs core.Repairs) string {
+	return written("Created ", name, repairs)
+}
+
+// NotCreated names new files left empty, which redit did not create.
+func NotCreated(names []string) string {
+	if len(names) == 1 {
+		return "Not created: " + names[0] + " was left empty."
+	}
+	return "Not created: " + List(names) + " were left empty."
+}
+
+// written is the line for a file written, after word, with its repairs.
+func written(word, name string, repairs core.Repairs) string {
+	line := word + name + "."
 	switch {
 	case repairs.LineEndings && repairs.ByteOrderMark:
 		line += " Changed the editor's Windows line endings back to Unix ones, " +

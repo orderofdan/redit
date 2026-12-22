@@ -1,9 +1,9 @@
 ---
-id: DRAFT-31
-title: Say Created and Not created for a new file
+id: DRAFT-34
+title: Words for a new file in the second question, a cancel and an unfinished write
 status: Draft
 assignee: []
-created_date: '2026-12-22T08:25:13Z'
+created_date: '2026-12-22T09:34:37Z'
 labels: []
 dependencies: []
 ---
@@ -11,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From the review of RD-29: a new file that redit creates is announced as Saved new.conf, and one left empty as Unchanged: new.conf. Nothing was written. Created and Not created may be clearer to hear; the owner decides the wording.
+From the review of RD-33: for a new file left empty, the first Enter still says Unchanged: new.conf. If you have not saved yet..., before Not created at the second; and Cancelled and NoneWritten say a new file is untouched or Unchanged. Ask the owner for wording that matches Created and Not created.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done

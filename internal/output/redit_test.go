@@ -124,6 +124,16 @@ func TestRedit(t *testing.T) {
 				"Create the file it leads to first, or remove the link.",
 		},
 		{
+			"created", Created("new.conf", core.Repairs{LineEndings: true}),
+			"Created new.conf. Changed the editor's Windows line endings back to Unix ones.",
+		},
+		{"not created", NotCreated([]string{"new.conf"}), "Not created: new.conf was left empty."},
+		{
+			"not created, several",
+			NotCreated([]string{"a.conf", "b.conf"}),
+			"Not created: a.conf and b.conf were left empty.",
+		},
+		{
 			"one new file",
 			NewFiles([]string{"x.conf"}),
 			"New: x.conf does not exist yet; redit creates it when you apply.",
@@ -598,6 +608,8 @@ func checkSpoken(t *testing.T, line string) {
 		"Kept: ",
 		"Choose: ",
 		"Create: ",
+		"Created ",
+		"Not created: ",
 		"New: ",
 		"Skipped: ",
 		"Change: ",
