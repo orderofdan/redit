@@ -1,9 +1,9 @@
 ---
-id: DRAFT-32
-title: A broken link as a part of a path says so
+id: DRAFT-34
+title: Name the target of a link that leads nowhere
 status: Draft
 assignee: []
-created_date: '2026-12-22T08:44:35Z'
+created_date: '2026-12-22T10:03:42Z'
 labels: []
 dependencies: []
 ---
@@ -11,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From the review of RD-30: a path whose part is a link that leads nowhere gives ENOENT and reaches MissingFolder, which suggests mkdir -p on the link, a command that fails. Say that the part is a link that leads nowhere instead.
+From the review of RD-35: BrokenLink and LinkInPathBroken say to create what the link leads to, without saying what that is; over SSH the user must run readlink. Name the target from os.Readlink in the line.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done

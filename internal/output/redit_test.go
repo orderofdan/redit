@@ -118,6 +118,13 @@ func TestRedit(t *testing.T) {
 				"Check the path, then run redit again.",
 		},
 		{
+			"link in the path leads nowhere",
+			LinkInPathBroken("/srv/site/new.conf", "/srv/site"),
+			"Problem: /srv/site is a link to a folder that does not exist, so redit cannot create /srv/site/new.conf " +
+				"through it. " +
+				"Create the folder it leads to first, or remove the link.",
+		},
+		{
 			"broken link",
 			BrokenLink("/etc/x.conf"),
 			"Problem: /etc/x.conf is a link to a file that does not exist. " +

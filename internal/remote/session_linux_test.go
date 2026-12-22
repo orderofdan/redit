@@ -427,6 +427,13 @@ func TestEditRefusesFiles(t *testing.T) {
 	if err := os.Symlink(missing, broken); err != nil {
 		t.Fatal(err)
 	}
+	chained := filepath.Join(folder, "chained") // a link to the link to nothing
+	relative := filepath.Join(folder, "relative")
+	for link, target := range map[string]string{chained: broken, relative: "nowhere"} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
 	linkedFolder := filepath.Join(t.TempDir(), "linked")
 	if err := os.Symlink(folder, linkedFolder); err != nil {
 		t.Fatal(err)
@@ -456,6 +463,46 @@ func TestEditRefusesFiles(t *testing.T) {
 			output.MissingFolder(noFolder, filepath.Dir(noFolder)),
 		},
 		{"a link to nothing", []string{broken}, output.BrokenLink(broken)},
+		{
+			"a new file through a link to nothing",
+			[]string{broken + "/new.conf"},
+			output.LinkInPathBroken(broken+"/new.conf", broken),
+		},
+		{
+			"through it, then ..",
+			[]string{broken + "/../new.conf"},
+			output.LinkInPathBroken(broken+"/../new.conf", broken),
+		},
+		{
+			"deeper through it",
+			[]string{broken + "/sub/new.conf"},
+			output.LinkInPathBroken(broken+"/sub/new.conf", broken),
+		},
+		{
+			"through a chain of links",
+			[]string{chained + "/new.conf"},
+			output.LinkInPathBroken(chained+"/new.conf", chained),
+		},
+		{
+			"through a relative link",
+			[]string{relative + "/new.conf"},
+			output.LinkInPathBroken(relative+"/new.conf", relative),
+		},
+		{
+			"a missing folder, then ..",
+			[]string{folder + "/gone/../new.conf"},
+			output.MissingFolder(folder+"/gone/../new.conf", folder+"/gone/.."),
+		},
+		{
+			"a missing folder through a good link",
+			[]string{linkedFolder + "/gone/new.conf"},
+			output.MissingFolder(linkedFolder+"/gone/new.conf", linkedFolder+"/gone"),
+		},
+		{
+			"a new name for a folder",
+			[]string{folder + "/newdir/"},
+			output.Folder(folder + "/newdir/"),
+		},
 		{"a file as a folder", []string{good + "/x/y"}, output.ParentNotFolder(good+"/x/y", good)},
 		{
 			"a file as a folder, then ..",

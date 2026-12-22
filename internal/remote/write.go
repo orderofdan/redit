@@ -259,7 +259,7 @@ func prepareChange(c Change, copies string) (*pending, error) {
 
 // isLink says whether a name is a link now.
 func isLink(file string) bool {
-	info, err := os.Lstat(file)
+	info, err := os.Lstat(file) //nolint:gosec // G703: the file the user asked redit to create.
 	return err == nil && info.Mode()&fs.ModeSymlink != 0
 }
 
@@ -269,7 +269,7 @@ func create(file string) (*pending, error) {
 	//nolint:gosec // G304, G302: the file the user asked redit to create, with the umask's mode.
 	f, err := os.OpenFile(file, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, &FolderGoneError{Folder: filepath.Dir(file), Err: err}
+		return nil, &FolderGoneError{Folder: folderOf(file), Err: err}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("create %s: %w", file, err)

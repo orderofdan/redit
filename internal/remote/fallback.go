@@ -76,6 +76,7 @@ func findFallback(
 	}
 	selfInfo, selfErr := os.Stat(self)
 	isSelf := func(program string) bool {
+		//nolint:gosec // G703: the editor REDIT_FALLBACK or PATH names, only compared with redit.
 		info, err := os.Stat(program)
 		return selfErr == nil && err == nil && os.SameFile(info, selfInfo)
 	}
