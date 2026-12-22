@@ -1,10 +1,10 @@
 ---
 id: RD-5.4
 title: setup can download redit from a release
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-22T20:45:38Z'
-updated_date: '2026-12-22T20:55:32Z'
+updated_date: '2026-12-22T21:53:07Z'
 labels: []
 dependencies: []
 parent_task_id: RD-5
@@ -19,7 +19,7 @@ From DRAFT-15 and decision 0009: once releases exist, setup may download the red
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The owner decides whether setup downloads redit; if so, setup checks the download against the release's checksum and never installs one that differs.
+- [x] #1 The owner decides whether setup downloads redit; if so, setup checks the download against the release's checksum and never installs one that differs.
 <!-- AC:END -->
 
 ## Definition of Done
@@ -37,4 +37,12 @@ From DRAFT-15 and decision 0009: once releases exist, setup may download the red
 
 <!-- SECTION:NOTES:BEGIN -->
 From RD-5.1's review: for setup to download redit, a release must also publish redit-linux-amd64 and redit-linux-arm64 with lines in SHA256SUMS; dist all removes both after embedding them today.
+
+Owner, 2026-12-22: first yes as an option, then dropped after the point that a redit downloaded for the same release is the same file as the one inside redit-local, so the option would only matter with a smaller redit-local without it or a newer redit on servers, neither wanted. setup keeps installing the built-in copy (decision 0009). Nothing built; the criterion is met by the owner's decision.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Not built, by the owner's decision: setup keeps installing the redit built into redit-local, which is the same file a release would offer.
+<!-- SECTION:FINAL_SUMMARY:END -->

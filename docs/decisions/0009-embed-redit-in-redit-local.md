@@ -29,3 +29,7 @@ Chosen: built into `redit-local` (owner, 2026-12-19), with downloading from GitH
 ## Update 2026-12-19, no flags from the environment
 
 dist runs its builds with `GOFLAGS` emptied (RD-2.6). The end-to-end tests build `redit` with an `e2e` build tag that makes it take `HOME` instead of the user database; a developer's `GOFLAGS=-tags=e2e` must never put that into a release.
+
+## Update 2026-12-22, no download from releases (RD-5.4)
+
+Releases now exist (decision 0015), and the owner decided against setup downloading redit from them. The redit a release would offer for a given redit-local is built in the same release run, so it is the same file as the copy inside redit-local; a download would only matter with a smaller redit-local that has no copy, or with a newer redit on servers, which would need a compatibility promise the protocol does not make. setup keeps installing the built-in copy, with no network needed beyond the SSH connection.
