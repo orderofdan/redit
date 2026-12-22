@@ -166,6 +166,31 @@ func EditorNotProgram(program, settingsFile string) string {
 	)
 }
 
+// EditorIsFolder says the editor's program is a folder.
+func EditorIsFolder(program, settingsFile string) string {
+	return problem(
+		program+" is a folder, not a program",
+		"Set editor_command in "+settingsFile+" to the editor's program, such as the one inside that folder.",
+	)
+}
+
+// EditorIsApp says the editor's program is a macOS app, a folder that open
+// starts. The suggested line is TOML, its strings written as SaveEditor
+// writes them, so a quote in the app's path stays valid.
+func EditorIsApp(program, settingsFile string) string {
+	command := "[" + strconv.Quote(
+		"open",
+	) + ", " + strconv.Quote(
+		"-a",
+	) + ", " + strconv.Quote(
+		program,
+	) + "]"
+	return problem(
+		program+" is a macOS app, which redit-local cannot start directly",
+		"Set editor_command in "+settingsFile+" to "+command+", which opens the files in it.",
+	)
+}
+
 // otherEditor is the end of every line about an editor that did not start.
 func otherEditor(settingsFile string) string {
 	return "choose another with redit-local editor, or set editor_command in " + settingsFile + "."

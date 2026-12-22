@@ -249,6 +249,30 @@ func TestStartCurrentFolder(t *testing.T) {
 	}
 }
 
+// An editor_command that names a folder, or a macOS app, which is a folder
+// too, says so with what to give instead, rather than permission denied or
+// not found.
+func TestLocateFolder(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	folder, app := filepath.Join(dir, "Editor"), filepath.Join(dir, "TextEdit.app")
+	for _, made := range []string{folder, app} {
+		if err := os.Mkdir(made, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for program, want := range map[string]string{
+		folder: output.EditorIsFolder(folder, "s.toml"),
+		app:    output.EditorIsApp(app, "s.toml"),
+	} {
+		_, err := EditorRule{Display: "Edit", Program: program}.Locate()
+		launchErr, ok := errors.AsType[*LaunchError](err)
+		if !ok || launchErr.Problem("s.toml") != want {
+			t.Errorf("%s: %v; want %q", program, err, want)
+		}
+	}
+}
+
 // A program that is found but cannot start gives the cause without Go's
 // copy of the path.
 func TestLaunchProblem(t *testing.T) {

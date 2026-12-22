@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- When `editor_command` names a folder, a macOS app, or on Windows a file without `.exe`, redit-local says so in plain words and what to give instead.
 - redit-local refuses a key on your computer that other users can read, as redit already does on the server, and `redit-local setup` offers to make it private, keeping the same key.
 - `redit-local ssh HOST` connects as ssh does, with the same options and command, and gives each connection a socket of its own on the server, so a socket an earlier connection left behind never stops redit from reaching your computer; it needs OpenSSH 9.4 or later, for which `redit-local setup` now writes its lines for a server as a `Match` line that plain `ssh` uses as before, and then names `redit-local ssh` in its last line.
 - `redit-local login on` starts redit-local run each time you log in, on Windows 11 24H2 or later, macOS and Linux, without a window, or with the setting `login = "window"` in a minimized window on Windows, a Terminal window in the background on macOS, or a terminal window on Linux, such as GNOME Terminal, Ptyxis, GNOME Console or Konsole, and `redit-local login off` undoes it.

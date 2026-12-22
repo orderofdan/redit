@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/orderofdan/redit/internal/output"
 )
@@ -53,12 +55,23 @@ func (e *LaunchError) Unwrap() error { return e.Err }
 // errNotProgram is an editor Windows would not start directly.
 var errNotProgram = errors.New("the editor is not a program Windows starts directly")
 
+// errIsFolder and errIsApp are an editor_command whose program is a folder,
+// or a macOS app, which is a folder too, rather than a program.
+var (
+	errIsFolder = errors.New("the editor is a folder")
+	errIsApp    = errors.New("the editor is a macOS app")
+)
+
 // Problem is the line redit-local prints for an editor it could not start,
 // naming the settings file where the editor is chosen.
 func (e *LaunchError) Problem(settingsFile string) string {
 	switch {
 	case errors.Is(e.Err, errNotProgram):
 		return output.EditorNotProgram(e.Program, settingsFile)
+	case errors.Is(e.Err, errIsApp):
+		return output.EditorIsApp(e.Program, settingsFile)
+	case errors.Is(e.Err, errIsFolder):
+		return output.EditorIsFolder(e.Program, settingsFile)
 	case e.NotFound && filepath.Base(e.Program) == e.Program:
 		return output.EditorNotOnPath(e.Program, settingsFile)
 	case e.NotFound:
@@ -78,12 +91,38 @@ func (r EditorRule) Locate() (string, error) {
 	if err != nil {
 		notFound := errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) ||
 			errors.Is(err, exec.ErrDot)
+		if what := notAProgram(r.Program, notFound); what != nil {
+			return "", &LaunchError{Editor: r, Program: r.Program, Err: what}
+		}
 		return "", &LaunchError{Editor: r, Program: r.Program, NotFound: notFound, Err: err}
 	}
 	if !startsDirectly(program) {
 		return "", &LaunchError{Editor: r, Program: program, Err: errNotProgram}
 	}
 	return program, nil
+}
+
+// notAProgram says what a program given with its folder is, when it is there
+// but is no program to start: a macOS app, which is a folder ending in .app,
+// another folder, or, on Windows, which starts only a program with an
+// extension such as .exe, a file without one, which LookPath reports as not
+// found. Anything else, or a name to look up on PATH, gives nil.
+func notAProgram(program string, notFound bool) error {
+	if filepath.Base(program) == program {
+		return nil
+	}
+	info, err := os.Stat(program)
+	switch {
+	case err != nil:
+		return nil //nolint:nilerr // nothing there: LookPath's own error says it
+	case info.IsDir() && strings.EqualFold(filepath.Ext(strings.TrimRight(program, `/\`)), ".app"):
+		return errIsApp
+	case info.IsDir():
+		return errIsFolder
+	case notFound && info.Mode().IsRegular():
+		return errNotProgram
+	}
+	return nil
 }
 
 // Start starts the editor on the files: its exact program and arguments, then
