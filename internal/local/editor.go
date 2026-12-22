@@ -74,7 +74,7 @@ func (c editorChoice) now() output.EditorNow {
 	}
 	switch {
 	case len(c.current.EditorCommand) > 0:
-		return output.EditorNow{Own: programName(c.current.EditorCommand[0])}
+		return output.EditorNow{Own: c.current.ChosenEditor().Display}
 	case c.current.Editor == "":
 		name, _ := display(c.current.systemName())
 		return output.EditorNow{Default: name}

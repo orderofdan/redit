@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/orderofdan/redit/internal/core"
 )
 
 // The lines redit-local prints.
@@ -171,6 +173,17 @@ func EditorIsFolder(program, settingsFile string) string {
 	return problem(
 		program+" is a folder, not a program",
 		"Set editor_command in "+settingsFile+" to the editor's program, such as the one inside that folder.",
+	)
+}
+
+// EditorNotRunnable says the editor's program is a file the user may not run.
+func EditorNotRunnable(program, settingsFile string) string {
+	return problem(
+		program+" is a file you may not run as a program",
+		"Make it runnable with: chmod +x "+core.ShellQuote(
+			program,
+		)+", or set editor_command in "+settingsFile+
+			" to the editor's program.",
 	)
 }
 

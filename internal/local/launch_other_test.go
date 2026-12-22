@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -73,5 +74,33 @@ func TestProgramName(t *testing.T) {
 		if got := programName(program); got != want {
 			t.Errorf("programName(%q) = %q, want %q", program, got, want)
 		}
+	}
+}
+
+// A plain file no one may run, given as the editor, says so with the command
+// that makes it runnable; one that only its group may run says permission
+// denied, since chmod +x is not what it needs.
+func TestLocateNotRunnable(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file, group := filepath.Join(dir, "editor"), filepath.Join(dir, "group-only")
+	for name, mode := range map[string]os.FileMode{file: 0o600, group: 0o610} {
+		if err := os.WriteFile(name, []byte("#!/bin/sh\n"), mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(name, mode); err != nil { // the umask may have taken bits
+			t.Fatal(err)
+		}
+	}
+	_, err := EditorRule{Display: "Edit", Program: file}.Locate()
+	if launchErr, ok := errors.AsType[*LaunchError](err); !ok ||
+		launchErr.Problem("s.toml") != output.EditorNotRunnable(file, "s.toml") {
+		t.Errorf("a file that may not run: %v", err)
+	}
+	// One its group may run, but not its owner: chmod +x is not the answer.
+	_, err = EditorRule{Display: "Edit", Program: group}.Locate()
+	if launchErr, ok := errors.AsType[*LaunchError](err); !ok || errors.Is(err, errNotRunnable) ||
+		!strings.Contains(launchErr.Problem("s.toml"), "permission denied") {
+		t.Errorf("a file only its group may run: %v", err)
 	}
 }
