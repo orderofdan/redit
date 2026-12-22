@@ -63,7 +63,7 @@ If unsure about OpenSSH, sudo, a program that calls an editor, an editor's comma
 
 - Windows 11 PC: development. Go 1.27 (the toolchain line fetches go1.27.5), Git Bash with OpenSSH 10.3p1, Windows OpenSSH 9.5p2, a per-user gcc for the race detector, the GitHub CLI 2.100.0, Notepad++ 8.9 and classic Notepad.
 - WSL Ubuntu 24.04 on the same PC: Linux tests (`go run ./internal/dev wsl`), sudo and sudoedit behaviour, the end-to-end sshd tests. It has git, gcc, curl and the ssh client, but no Go of its own (the wsl command fetches one into `.tools`) and no sshd of its own (the wsl command unpacks Ubuntu's into `.tools/wsl/openssh`).
-- The owner's Macs and Linux servers: manual tests by the owner only.
+- The owner's Macs and Linux servers: manual tests, by the owner or with the owner's OK for each. A Claude Code session on the owner's Mac, reached with SendMessage over Remote Control, runs macOS checks from its own clone in the owner's desktop session; it ran verify, the Login Items check and a full edit from the owner's server on 2026-12-22 (macOS 26.7.3, Apple Silicon). Send it plans that list everything they write, and let it ask the owner.
 
 ## Where things are
 
