@@ -129,3 +129,35 @@ func TestLoginNotChangedLinux(t *testing.T) {
 		output.LoginNotChanged(errNoLoginRoot, false, output.LoginHintLinux("")),
 	)
 }
+
+// What starts redit-local run at login is off, what login on wrote, stale
+// once the login setting or the program changed, still good when other
+// terminals come or go, and switched off by the desktop.
+func TestLoginNowLinux(t *testing.T) {
+	placesIn(t)
+	loginInTemp(t)
+	fakeTerminals(t, "konsole")
+	loginNowIs(t, "/opt/redit-local", true, loginOff)
+	if problem := startAtLogin("/opt/redit-local", true); problem != "" {
+		t.Fatal(problem)
+	}
+	loginNowIs(t, "/opt/redit-local", true, loginCurrent)
+	loginNowIs(t, "/opt/redit-local", false, loginStale)
+	loginNowIs(t, "/usr/bin/redit-local", true, loginStale)
+	// A terminal earlier in the list installed since keeps the entry good.
+	fakeTerminals(t, "gnome-terminal", "konsole")
+	loginNowIs(t, "/opt/redit-local", true, loginCurrent)
+	fakeTerminals(t)
+	loginNowIs(t, "/opt/redit-local", true, loginCurrent)
+	// The desktop's startup settings switch an entry off with Hidden=true.
+	file, err := autostartFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := os.ReadFile(file) //nolint:gosec // G304: the test's own file.
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, map[string]string{file: string(text) + "Hidden=true\n"})
+	loginNowIs(t, "/opt/redit-local", true, loginSwitchedOff)
+}

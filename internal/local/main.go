@@ -165,6 +165,9 @@ func newDoctor(out, errs io.Writer) (*Doctor, bool) {
 		Errors:      errs,
 		Name:        computerName(),
 	}
+	if loginHere() == "" { // where login on refuses, doctor does not send the user to it
+		d.Login = loginOfThisProgram
+	}
 	f, err := localFiles()
 	d.SettingsFile, d.KeyFile, d.ConfigFile = f.settings, f.key, f.config
 	if err != nil {

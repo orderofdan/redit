@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -63,6 +64,7 @@ func TestDoctorAllOK(t *testing.T) {
 	h := startHelper(t)
 	port := h.port(t)
 	d := doctorFor(t, port, h.Key, forwardTo(port))
+	d.Login = func(bool) (loginState, error) { return loginCurrent, nil }
 	if status := d.Run(t.Context()); status != exitOK || d.errs.String() != "" {
 		t.Fatalf("status %d, problems %q", status, d.errs.String())
 	}
@@ -75,6 +77,7 @@ func TestDoctorAllOK(t *testing.T) {
 		output.DoctorEditor(programName(os.Args[0]), program),
 		output.DoctorKey(d.KeyFile),
 		output.DoctorHelper(port),
+		output.DoctorLogin(true),
 		output.DoctorForward("web1", port),
 		output.DoctorDone(0),
 	}, "\n") + "\n"
@@ -117,6 +120,18 @@ func TestDoctorProblems(t *testing.T) {
 		d.Run(t.Context())
 		if !strings.HasPrefix(d.errs.String(), output.LocalKeyNotPrivate(d.KeyFile)+"\n") {
 			t.Errorf("problems %q", d.errs.String())
+		}
+	})
+	t.Run("a stale start at login counts", func(t *testing.T) {
+		port := freePort(t)
+		d := doctorFor(t, port, make([]byte, 32), forwardTo(port))
+		d.Login = func(bool) (loginState, error) { return loginStale, nil }
+		if status := d.Run(t.Context()); status != exitFailed ||
+			d.errs.String() != output.DoctorHelperNotRunning(
+				port,
+			)+"\n"+output.DoctorLoginStale()+"\n" ||
+			!strings.HasSuffix(d.out.String(), output.DoctorDone(2)+"\n") {
+			t.Errorf("status %d, problems %q, said %q", status, d.errs.String(), d.out.String())
 		}
 	})
 	t.Run("not running", func(t *testing.T) {
@@ -172,6 +187,11 @@ func TestDoctorProblems(t *testing.T) {
 		port := freePort(t)
 		d := doctorFor(t, port, make([]byte, 32), forwardTo(DefaultPort))
 		writeFiles(t, map[string]string{d.SettingsFile: "colour = 'blue'\n"})
+		// Without the settings, the login setting is unknown too.
+		d.Login = func(bool) (loginState, error) {
+			t.Error("doctor looked at the start at login without the settings")
+			return loginOff, nil
+		}
 		if d.Run(t.Context()) != exitFailed ||
 			!strings.HasPrefix(
 				d.errs.String(),
@@ -278,5 +298,46 @@ func TestDoctorWithServer(t *testing.T) {
 				t.Errorf("server skipped %v, want %v", skipped, tt.skipped)
 			}
 		})
+	}
+}
+
+// doctor says what it finds starts redit-local run at login, asking with
+// the login setting, and nothing when it cannot look, as in other tests.
+func TestDoctorLogin(t *testing.T) {
+	t.Parallel()
+	failed := errors.New("access is denied")
+	tests := []struct {
+		state            loginState
+		err              error
+		wantOut, wantErr string
+	}{
+		{loginOff, nil, output.DoctorLogin(false), ""},
+		{loginCurrent, nil, output.DoctorLogin(true), ""},
+		{loginStale, nil, "", output.DoctorLoginStale()},
+		{loginSwitchedOff, nil, "", output.DoctorLoginSwitchedOff(loginSwitch)},
+		{loginOff, failed, "", output.DoctorLoginUnreadable(failed)},
+	}
+	for _, tt := range tests {
+		d := doctorFor(t, 1, nil, "")
+		var asked []bool
+		d.Login = func(window bool) (loginState, error) {
+			asked = append(asked, window)
+			return tt.state, tt.err
+		}
+		d.login(Settings{Login: loginWindow})
+		if got := strings.TrimSuffix(d.out.String(), "\n"); got != tt.wantOut {
+			t.Errorf("state %d: said %q, want %q", tt.state, got, tt.wantOut)
+		}
+		if got := strings.TrimSuffix(d.errs.String(), "\n"); got != tt.wantErr {
+			t.Errorf("state %d: problems %q, want %q", tt.state, got, tt.wantErr)
+		}
+		if !slices.Equal(asked, []bool{true}) {
+			t.Errorf("asked with %v, want the window setting", asked)
+		}
+	}
+	d := doctorFor(t, 1, nil, "")
+	d.login(Settings{})
+	if d.out.String()+d.errs.String() != "" {
+		t.Error("doctor without a way to look said something")
 	}
 }

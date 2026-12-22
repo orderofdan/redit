@@ -78,12 +78,22 @@ func runValueIn(t *testing.T, root registry.Key) string {
 // redit-local's start off: 3, then the time, as 12 bytes.
 func disabled(t *testing.T, root registry.Key) {
 	t.Helper()
+	switchAt(t, root, 3)
+}
+
+// switchAt writes Task Manager's value for redit-local with the first byte
+// given, 3 for off and 2 for on, then the time.
+func switchAt(t *testing.T, root registry.Key, first byte) {
+	t.Helper()
 	key, _, err := registry.CreateKey(root, approvedKeyPath, registry.SET_VALUE)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer key.Close() //nolint:errcheck // written and checked below.
-	if err := key.SetBinaryValue(runValue, []byte{3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}); err != nil {
+	if err := key.SetBinaryValue(
+		runValue,
+		[]byte{first, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+	); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -225,4 +235,35 @@ func TestWindowCtrl(t *testing.T) {
 	if windowCtrl(func() { t.Error("stopped for event 9") }, 0)(9) != 0 {
 		t.Error("event 9 was taken")
 	}
+}
+
+// What starts redit-local run at login is off, this program's, another
+// program's, or switched off in Task Manager, and switched on again there.
+func TestLoginNowWindows(t *testing.T) {
+	root := privateRunKey(t)
+	program := `C:\Tools\redit-local.exe`
+	check := func(want loginState) {
+		t.Helper()
+		if got, err := loginNow(program, false); err != nil || got != want {
+			t.Errorf("state %d, %v; want %d", got, err, want)
+		}
+	}
+	check(loginOff)
+	if problem := startAtLogin(program, false); problem != "" {
+		t.Fatal(problem)
+	}
+	check(loginCurrent)
+	disabled(t, root)
+	check(loginSwitchedOff)
+	switchAt(t, root, 2)
+	check(loginCurrent)
+	// Windows paths ignore letter case, so another case of the same path is
+	// the same program.
+	if got, err := loginNow(strings.ToLower(program), false); err != nil || got != loginCurrent {
+		t.Errorf("the path in another case: state %d, %v", got, err)
+	}
+	if problem := startAtLogin(`D:\Old\redit-local.exe`, false); problem != "" {
+		t.Fatal(problem)
+	}
+	check(loginStale)
 }

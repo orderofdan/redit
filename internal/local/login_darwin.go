@@ -1,7 +1,9 @@
 package local
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +15,10 @@ import (
 // loginWindowWay is how redit-local run shows itself with login = "window":
 // the LaunchAgent has Terminal run it, in the background.
 const loginWindowWay = output.LoginWindowMac
+
+// loginSwitch is never said here: loginNow cannot see macOS's Login Items
+// switch, kept in a database of its own.
+const loginSwitch = ""
 
 // commandName is the script Terminal runs for login = "window", beside the
 // settings file.
@@ -70,13 +76,22 @@ func startAtLogin(program string, window bool) string {
 	return ""
 }
 
+// agentArgs are what the LaunchAgent runs: program's run, or for window
+// Terminal on the script command.
+func agentArgs(program string, window bool, command string) []string {
+	if window {
+		return append(slices.Clone(openTerminal), command)
+	}
+	return []string{program, "run"}
+}
+
 // writeLogin writes the script for window, then the agent; without window
 // it removes the script only once the agent no longer runs it.
 func writeLogin(program string, window bool, agent, command string) error {
 	if !window {
 		if err := replaceFile(
 			agent,
-			[]byte(core.LaunchAgent([]string{program, "run"})),
+			[]byte(core.LaunchAgent(agentArgs(program, false, command))),
 		); err != nil {
 			return err
 		}
@@ -90,7 +105,32 @@ func writeLogin(program string, window bool, agent, command string) error {
 	if err := os.Chmod(command, 0o700); err != nil { //nolint:gosec // G302: as said above.
 		return fmt.Errorf("make %s runnable: %w", command, err)
 	}
-	return replaceFile(agent, []byte(core.LaunchAgent(append(slices.Clone(openTerminal), command))))
+	return replaceFile(agent, []byte(core.LaunchAgent(agentArgs(program, true, command))))
+}
+
+// loginNow says what starts redit-local run at login: the LaunchAgent, and
+// for window its script, which must be what login on would write now.
+func loginNow(program string, window bool) (loginState, error) {
+	agent, command, err := loginFiles()
+	if err != nil {
+		return loginOff, err
+	}
+	text, err := os.ReadFile(agent) //nolint:gosec // G304: redit-local's own LaunchAgent.
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return loginOff, nil
+	case err != nil:
+		return loginOff, fmt.Errorf("read %s: %w", agent, err)
+	case string(text) != core.LaunchAgent(agentArgs(program, window, command)):
+		return loginStale, nil
+	}
+	if window {
+		script, err := os.ReadFile(command) //nolint:gosec // G304: redit-local's own script.
+		if err != nil || string(script) != core.RunCommand(program) {
+			return loginStale, nil //nolint:nilerr // a script missing or changed is stale
+		}
+	}
+	return loginCurrent, nil
 }
 
 // stopAtLogin removes the LaunchAgent, then its script, and says whether
