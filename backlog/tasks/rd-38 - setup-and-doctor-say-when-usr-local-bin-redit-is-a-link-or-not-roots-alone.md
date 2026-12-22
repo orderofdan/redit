@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T10:23:18Z'
-updated_date: '2026-12-22T11:02:10Z'
+updated_date: '2026-12-22T17:54:37Z'
 labels: []
 dependencies: []
 ---
@@ -42,6 +42,8 @@ core: the probe prints rootcopykind (none, link, notroot, open, root), read stri
 
 <!-- SECTION:NOTES:BEGIN -->
 Built 2026-12-22. The probe also prints rootcopykind, what /usr/local/bin/redit is (none, link, notroot, open or root), from copyKindScript: a link first, since stat follows one, then none, then root as owner, then the group and other write bits of its mode; read strictly. Probe.RootCopyUnsafe says link, notroot or open, in core with the list of kinds; setup's checkRootCopy then gives RootCopyUnsafe, whatever the copy holds and whatever redit there is, before the stale check: doctor counts it as a problem, setup says it after its last line. Review: its blocker fixed, the shell logic had only a check by hand: TestCopyKindScript now runs it in sh on Linux against none, a link, a link to nowhere, the test user's file, /usr/bin/env (root's) and /dev/null (open), and the doctor table covers every kind, the setup table a link with redit declined. Its suspected bug checked and not found: GNU install 9.4 replaces a link with a regular file in every case, also a link to its source on another file system, recorded in docs/research/editor-callers.md. Should-fixes done: wording that no longer sounds as if only root may change the file it says others may; the kinds in one place in core; ProbeScript's comment; these notes. Nice-to-haves done: the end-to-end filter matches the two lines exactly; the doctor rows carry their kind, with root beside a checksum; DESIGN says a link is reported wherever it leads. The folder /usr/local/bin itself is DRAFT-37. By hand in WSL's dash, before the test: none, link and notroot told apart, and 0666 & 022 is 18. No dependency added. Docs: README, DESIGN, CHANGELOG, tests.md, the research. Tests passed in WSL and verify.
+
+Found after the push, 2026-12-22: CI's Ubuntu runner has /usr/bin/env as a link, so TestCopyKindScript's root case said link there; it now uses /etc/passwd, root's regular file on every Linux. The code was right; the test's choice of file was not.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
