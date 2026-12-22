@@ -379,6 +379,9 @@ func TestPutBack(t *testing.T) {
 // permission error.
 func TestWriteProblem(t *testing.T) {
 	t.Parallel()
+	plain := filepath.Join(t.TempDir(), "plain")
+	writeDated(t, plain, "", time.Now())
+	under := filepath.Join(plain, "new")
 	full := errors.New("no space left on device")
 	denied := &fs.PathError{Op: "write", Path: "/etc/hosts", Err: syscall.EACCES}
 	const file = "/etc/hosts"
@@ -411,6 +414,7 @@ func TestWriteProblem(t *testing.T) {
 			output.MissingFolder(file, "/etc/gone", output.CopyStays),
 		},
 		{"link appeared", ErrLinkAppeared, output.LinkAppeared(file, output.CopyStays)},
+
 		{
 			"created, not removed",
 			&WriteError{File: file, Err: full},
@@ -447,6 +451,19 @@ func TestWriteProblem(t *testing.T) {
 				t.Errorf("got  %q\nwant %q", got, tt.want)
 			}
 		})
+	}
+	// A folder replaced by a file at the write: the part is named, never the
+	// real /etc/hosts the table above uses.
+	notFolder := &fs.PathError{Op: "create", Path: under, Err: syscall.ENOTDIR}
+	if got, want := WriteProblem(
+		under,
+		notFolder,
+	), output.ParentNotFolder(
+		under,
+		plain,
+		output.CopyStays,
+	); got != want {
+		t.Errorf("a file as a folder: %q, want %q", got, want)
 	}
 }
 

@@ -247,6 +247,12 @@ func UnknownCreateSetting(value string) string {
 	)
 }
 
+// ParentNotFolder says a part of a file's path is a file, not a folder.
+func ParentNotFolder(file, part string, extra ...string) string {
+	return problem(part+" is a file, not a folder, so "+file+" cannot be in it",
+		"Check the path, then run redit again.", extra...)
+}
+
 // Folder says a name given to redit is a folder.
 func Folder(file string, extra ...string) string {
 	return problem(file+" is a folder", "Run redit with a file in it.", extra...)

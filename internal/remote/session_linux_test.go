@@ -456,6 +456,13 @@ func TestEditRefusesFiles(t *testing.T) {
 			output.MissingFolder(noFolder, filepath.Dir(noFolder)),
 		},
 		{"a link to nothing", []string{broken}, output.BrokenLink(broken)},
+		{"a file as a folder", []string{good + "/x/y"}, output.ParentNotFolder(good+"/x/y", good)},
+		{
+			"a file as a folder, then ..",
+			[]string{good + "/../x"},
+			output.ParentNotFolder(good+"/../x", good),
+		},
+		{"a file with a slash", []string{good + "/"}, output.ParentNotFolder(good+"/", good)},
 		{
 			"a new file named through a linked folder",
 			[]string{missing, filepath.Join(linkedFolder, "missing")},

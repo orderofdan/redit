@@ -1,9 +1,9 @@
 ---
 id: DRAFT-32
-title: A line of its own for a path whose folder is a file
+title: A broken link as a part of a path says so
 status: Draft
 assignee: []
-created_date: '2026-12-22T08:25:13Z'
+created_date: '2026-12-22T08:44:35Z'
 labels: []
 dependencies: []
 ---
@@ -11,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From the review of RD-29: redit /etc/hosts/x gives ENOTDIR, which reaches the generic problem line; say that the parent is a file, not a folder.
+From the review of RD-30: a path whose part is a link that leads nowhere gives ENOENT and reaches MissingFolder, which suggests mkdir -p on the link, a command that fails. Say that the part is a link that leads nowhere instead.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done
