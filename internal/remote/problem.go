@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"net"
+	"os"
 	"path/filepath"
 	"syscall"
 
@@ -15,6 +16,11 @@ import (
 // before the session or at the write; after the edit, extra says the edited
 // copy is kept.
 func FileProblem(file string, err error, extra ...string) string {
+	if errors.Is(err, syscall.ENOTDIR) {
+		if part := notFolderIn(file); part != "" {
+			return output.ParentNotFolder(file, part, extra...)
+		}
+	}
 	switch {
 	case errors.Is(err, fs.ErrPermission):
 		return output.NoPermission(file, extra...)
@@ -29,6 +35,22 @@ func FileProblem(file string, err error, extra ...string) string {
 	default:
 		return output.Problem(filepath.Base(file), err, extra...)
 	}
+}
+
+// notFolderIn finds the part of a path, as typed, that is there but is no
+// folder, the first one the system meets walking it from the top, or "" when
+// there is none by now.
+func notFolderIn(file string) string {
+	for i := 1; i < len(file); i++ {
+		if !os.IsPathSeparator(file[i]) {
+			continue
+		}
+		//nolint:gosec // G703: the parts of the path of the file the user asked redit to edit.
+		if info, err := os.Stat(file[:i]); err == nil && !info.IsDir() {
+			return file[:i]
+		}
+	}
+	return ""
 }
 
 // WriteProblem chooses the line for a file's error from WriteAll. The write

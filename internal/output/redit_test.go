@@ -112,6 +112,12 @@ func TestRedit(t *testing.T) {
 				"Find out who made it and remove it, then run redit again.",
 		},
 		{
+			"parent not a folder",
+			ParentNotFolder("/etc/hosts/x", "/etc/hosts"),
+			"Problem: /etc/hosts is a file, not a folder, so /etc/hosts/x cannot be in it. " +
+				"Check the path, then run redit again.",
+		},
+		{
 			"broken link",
 			BrokenLink("/etc/x.conf"),
 			"Problem: /etc/x.conf is a link to a file that does not exist. " +

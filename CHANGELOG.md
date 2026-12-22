@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- redit says which part of a path is a file rather than a folder, such as /etc/hosts in /etc/hosts/x, instead of a general error.
 - redit opens a file that does not exist yet, says it is new, and creates it when you apply with something in it; set `REDIT_CREATE=ask` on the server to be asked first.
 - A large edit of many files over a slow connection takes as long as it needs: redit and redit-local give up only when the connection stalls for 30 seconds or more.
 - An `editor_command` of `open -a APP` on macOS is named after the app, such as TextEdit, in redit's and redit-local's lines.
