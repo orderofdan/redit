@@ -7,7 +7,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 ### Added
 
 - When a copy of redit such as /usr/local/bin/redit is too old for redit-local, redit names it and gives the command that updates it from the one setup installs.
-- redit says which part of a path is a file rather than a folder, such as /etc/hosts in /etc/hosts/x, instead of a general error.
+- redit says which part of a path is a file rather than a folder, such as /etc/hosts in /etc/hosts/x, instead of a general error, and names a link in the path of a new file that leads to no folder, rather than suggesting mkdir -p.
 - redit opens a file that does not exist yet, says it is new, and creates it when you apply with something in it, saying Created, or Not created when you left it empty; set `REDIT_CREATE=ask` on the server to be asked first.
 - A large edit of many files over a slow connection takes as long as it needs: redit and redit-local give up only when the connection stalls for 30 seconds or more.
 - An `editor_command` of `open -a APP` on macOS is named after the app, such as TextEdit, in redit's and redit-local's lines.

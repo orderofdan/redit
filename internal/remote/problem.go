@@ -41,12 +41,47 @@ func FileProblem(file string, err error, extra ...string) string {
 // folder, the first one the system meets walking it from the top, or "" when
 // there is none by now.
 func notFolderIn(file string) string {
-	for i := 1; i < len(file); i++ {
-		if !os.IsPathSeparator(file[i]) {
-			continue
+	return firstPart(file, func(part string) bool {
+		//nolint:gosec // G703: a part of the path of the file the user asked redit to edit.
+		info, err := os.Stat(part)
+		return err == nil && !info.IsDir()
+	})
+}
+
+// brokenLinkIn finds the part of a path, as typed, that is a link leading
+// nowhere, or "" when there is none.
+func brokenLinkIn(file string) string {
+	return firstPart(file, func(part string) bool {
+		if !isLink(part) {
+			return false
 		}
-		//nolint:gosec // G703: the parts of the path of the file the user asked redit to edit.
-		if info, err := os.Stat(file[:i]); err == nil && !info.IsDir() {
+		//nolint:gosec // G703: a part of the path of the file the user asked redit to edit.
+		_, err := os.Stat(part)
+		return errors.Is(err, fs.ErrNotExist)
+	})
+}
+
+// folderOf is a file's folder as typed, not cleaned as filepath.Dir cleans
+// it: the system resolves a link before a .. after it, so broken/../x is in
+// broken/.., not in the folder that holds broken.
+func folderOf(file string) string {
+	for i := len(file) - 1; i > 0; i-- {
+		if os.IsPathSeparator(file[i]) {
+			return file[:i]
+		}
+	}
+	if file != "" && os.IsPathSeparator(file[0]) {
+		return file[:1]
+	}
+	return "."
+}
+
+// firstPart gives the first part of a path, as typed, for which is says
+// true, walking from the top as the system does: each part a separator
+// follows, so the last name only when the path ends in one.
+func firstPart(file string, is func(string) bool) string {
+	for i := 1; i < len(file); i++ {
+		if os.IsPathSeparator(file[i]) && is(file[:i]) {
 			return file[:i]
 		}
 	}

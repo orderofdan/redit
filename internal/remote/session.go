@@ -330,8 +330,8 @@ func readTargets(files []string, n naming) ([]target, string) {
 
 // sameFolder says whether two files' folders are one, also through a link.
 func sameFolder(a, b string) bool {
-	aInfo, aErr := os.Stat(filepath.Dir(a))
-	bInfo, bErr := os.Stat(filepath.Dir(b))
+	aInfo, aErr := os.Stat(folderOf(a))
+	bInfo, bErr := os.Stat(folderOf(b))
 	return aErr == nil && bErr == nil && os.SameFile(aInfo, bInfo)
 }
 
@@ -355,14 +355,19 @@ func readTarget(file string) (target, string) {
 // gives "": it is a link that leads nowhere, which redit does not create
 // through; its folder does not exist; or the user may not write the folder.
 func newFileProblem(file string) string {
-	//nolint:gosec // G703: the file the user asked redit to edit.
-	if info, err := os.Lstat(file); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+	if isLink(file) {
 		return output.BrokenLink(file)
 	}
-	dir := filepath.Dir(file)
+	if os.IsPathSeparator(file[len(file)-1]) { // a name for a folder, not a file
+		return output.Folder(file)
+	}
+	dir := folderOf(file)
 	//nolint:gosec // G703: the folder of the file the user asked redit to edit.
 	switch info, err := os.Stat(dir); {
 	case errors.Is(err, fs.ErrNotExist):
+		if link := brokenLinkIn(file); link != "" {
+			return output.LinkInPathBroken(file, link)
+		}
 		return output.MissingFolder(file, dir)
 	case err != nil || !info.IsDir(): // a file as a folder gives ENOTDIR before this
 		return FileProblem(file, err)

@@ -283,6 +283,15 @@ func LinkAppeared(file string, extra ...string) string {
 		extra...)
 }
 
+// LinkInPathBroken says a part of a new file's path is a link that leads
+// nowhere, so the folder cannot be made with mkdir -p either.
+func LinkInPathBroken(file, link string) string {
+	return problem(
+		link+" is a link to a folder that does not exist, so redit cannot create "+file+" through it",
+		"Create the folder it leads to first, or remove the link.",
+	)
+}
+
 // BrokenLink says a file is a link that leads to no file, which redit does
 // not create through.
 func BrokenLink(file string) string {
