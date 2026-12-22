@@ -13,7 +13,8 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
-	"time"
+
+	"github.com/orderofdan/redit/internal/idle"
 
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
@@ -176,7 +177,7 @@ func (s *serving) closeAsked(h *Helper) {
 // stopAsked answers a stop: an error unless it carries this run's stop
 // secret; busy, naming the open files, when the helper refuses; or stopping,
 // naming them, after which the helper stops as the stop setting says.
-func (h *Helper) stopAsked(s *serving, conn *proto.Conn, raw net.Conn, secret []byte) {
+func (h *Helper) stopAsked(s *serving, conn *proto.Conn, raw *idle.Conn, secret []byte) {
 	if len(h.stopSecret) == 0 || subtle.ConstantTimeCompare(secret, h.stopSecret) != 1 {
 		h.problemLine(output.HelperStopRefused())
 		h.reply(conn, raw, proto.Message{Type: proto.TypeError, Code: proto.CodeWrongSecret})
@@ -216,8 +217,8 @@ func (h *Helper) stopMode() string {
 
 // reply sends redit-local stop the answer, giving it sendTimeout to take it;
 // redit-local stop says it when the answer does not come.
-func (*Helper) reply(conn *proto.Conn, raw net.Conn, m proto.Message) {
-	if raw.SetWriteDeadline(time.Now().Add(sendTimeout)) == nil {
+func (*Helper) reply(conn *proto.Conn, raw *idle.Conn, m proto.Message) {
+	if raw.WaitWrites(sendTimeout) == nil {
 		_ = conn.Send(m) // as above
 	}
 }

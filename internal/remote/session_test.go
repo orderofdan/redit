@@ -5,9 +5,15 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"net"
 	"os"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/orderofdan/redit/internal/idle"
+	"github.com/orderofdan/redit/internal/testutil"
 
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
@@ -125,4 +131,74 @@ func TestAskForOne(t *testing.T) {
 			)
 		}
 	}
+}
+
+// A large reply on a slow link takes as long as it needs on redit's side,
+// many times the fetch deadline; a helper that sends nothing still ends the
+// wait at the deadline, and a signal ends the wait for the reply at once
+// (RD-27).
+func TestExchangeWaitsForProgress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, server := net.Pipe()
+		defer client.Close() //nolint:errcheck // a test pipe.
+		raw := idle.New(client)
+		conn, helper := testutil.Handshaken(
+			t,
+			raw,
+			testutil.Slow{Conn: server, Every: fetchTimeout / 3},
+		)
+		ctx, cancel := context.WithCancel(t.Context())
+		s := &session{ctx: ctx, conn: conn, raw: raw}
+		fetch := proto.Message{Type: proto.TypeFetch}
+		took := make(chan struct{}, 3) // a fetch the helper has read
+		helperDone := make(chan struct{})
+		defer func() {
+			_ = server.Close()
+			<-helperDone // the helper's slow read ends before the bubble does
+		}()
+		go func() { // answers the first fetch only
+			defer close(helperDone)
+			for answer := true; ; answer = false {
+				if m, err := helper.Receive(); err != nil || m.Type != proto.TypeFetch {
+					return
+				}
+				took <- struct{}{}
+				if answer {
+					_ = helper.Send(
+						proto.Message{Type: proto.TypeContent, Files: testutil.BigFiles()},
+					)
+				}
+			}
+		}()
+		start := time.Now()
+		reply, err := s.exchange(fetch, fetchTimeout, proto.TypeContent)
+		if took := time.Since(start); err != nil || len(reply.Files) != 1 || took <= fetchTimeout {
+			t.Fatalf(
+				"the reply took %v: %v; want it whole after more than %v",
+				took,
+				err,
+				fetchTimeout,
+			)
+		}
+		<-took
+		start = time.Now()
+		_, err = s.exchange(fetch, fetchTimeout, proto.TypeContent)
+		<-took
+		if waited := time.Since(
+			start,
+		); !errors.Is(err, os.ErrDeadlineExceeded) ||
+			waited < fetchTimeout {
+			t.Errorf("a helper that sent nothing: %v after %v", err, waited)
+		}
+		cancelled := make(chan time.Time, 1)
+		go func() {
+			<-took // the helper has the fetch: redit waits for the reply
+			cancelled <- time.Now()
+			cancel()
+		}()
+		_, err = s.exchange(fetch, fetchTimeout, proto.TypeContent)
+		if at := <-cancelled; err == nil || time.Since(at) != 0 {
+			t.Errorf("a signal during the wait for the reply: %v, %v after it", err, time.Since(at))
+		}
+	})
 }

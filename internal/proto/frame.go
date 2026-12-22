@@ -74,7 +74,9 @@ type closedError struct{ err error }
 func (*closedError) Error() string     { return ErrClosed.Error() }
 func (e *closedError) Unwrap() []error { return []error{ErrClosed, e.err} }
 
-// writeFrame writes one frame in a single write, so frames never interleave.
+// writeFrame writes one frame in a single write, so frames never interleave;
+// a writer that splits a write, such as idle.Conn, must keep its chunks
+// together.
 func writeFrame(w io.Writer, body []byte, limit int) error {
 	if len(body) == 0 || len(body) > limit {
 		return &FrameSizeError{Size: int64(len(body)), Limit: int64(limit)}
