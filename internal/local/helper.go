@@ -61,6 +61,9 @@ type Helper struct {
 	// still be taken as having handed the files to another program rather
 	// than closed; zero means handOnTime. Tests shorten it.
 	handedOn time.Duration
+	// clock gives the time for the limits of sessions a minute and of
+	// dropped folders; nil is time.Now. Tests move it on.
+	clock func() time.Time
 }
 
 // handOnTime is how soon an editor that should wait for its window may exit
@@ -194,10 +197,19 @@ type openSession struct {
 	closed  <-chan struct{}
 }
 
+// now is the time by the helper's clock.
+func (h *Helper) now() time.Time {
+	if h.clock != nil {
+		return h.clock()
+	}
+	return time.Now()
+}
+
 // refusal says whether the helper opens no new session, and the line that
-// says why, if any: it already runs as many as it may, it is stopping, or
-// as many sessions whose connection dropped have left their copies as it
-// keeps waiting.
+// says why, if any: it already runs as many as it may, it is stopping, as
+// many began in the last minute as it lets in, said once each time that is
+// reached, or as many sessions whose connection dropped have left their
+// copies as it keeps waiting.
 func (h *Helper) refusal(s *serving, begun, full bool, names []string, host string) (string, bool) {
 	switch {
 	case full:
@@ -206,7 +218,14 @@ func (h *Helper) refusal(s *serving, begun, full bool, names []string, host stri
 		return output.HelperNotOpenedStopping(names, host), true
 	case s.ctx.Err() != nil:
 		return "", true
-	case CountDropped(h.Sessions, time.Now()) >= maxDropped:
+	}
+	if ok, speak := s.admit(h.now()); !ok {
+		if speak {
+			return output.HelperNotOpenedTooFast(names, host, maxPerMinute), true
+		}
+		return "", true // said when the limit was reached
+	}
+	if CountDropped(h.Sessions, h.now()) >= maxDropped {
 		return output.HelperNotOpenedDropped(names, host, maxDropped, h.Sessions), true
 	}
 	return "", false

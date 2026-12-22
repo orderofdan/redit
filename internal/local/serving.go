@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/orderofdan/redit/internal/idle"
 
@@ -33,6 +34,8 @@ type serving struct {
 	stopping bool                  // no new sessions; the end comes with the last
 	ended    bool                  // the listener and greeting connections are closed
 	asked    []net.Conn            // the stop requests, answered by closing them at the end
+	begun    []time.Time           // when the sessions let in during the last minute began
+	said     time.Time             // when the limit of a minute was last said
 }
 
 // openFiles are the names of one open session's files, as the busy and
@@ -78,6 +81,34 @@ const maxSessions = 20
 // dropped connections only. Up to maxSessions running together may each see
 // one fewer and open.
 const maxDropped = 100
+
+// maxPerMinute is the most sessions the helper lets begin in any minute,
+// from all servers together, so a server that misuses the key, cancelling or
+// finishing its sessions as fast as it opens them, cannot open editor windows
+// without end (owner, 2026-12-22, RD-41).
+const maxPerMinute = 20
+
+// admit lets a session begin when fewer than maxPerMinute began in the minute
+// before now, and records it; refused, it says to speak at most once a
+// minute, so a flood gets one line and one notification, however the
+// sessions before it were spread.
+func (s *serving) admit(now time.Time) (ok, speak bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.begun = slices.DeleteFunc(
+		s.begun,
+		func(t time.Time) bool { return now.Sub(t) >= time.Minute },
+	)
+	if len(s.begun) >= maxPerMinute {
+		speak = s.said.IsZero() || now.Sub(s.said) >= time.Minute
+		if speak {
+			s.said = now
+		}
+		return false, speak
+	}
+	s.begun = append(s.begun, now)
+	return true, false
+}
 
 // begin records a session as open, in the same step that checks for a stop,
 // so a stop either sees the session or the session sees the stop; nil when

@@ -86,6 +86,14 @@ func TestStopLines(t *testing.T) {
 				"then run redit again; each goes by itself 14 days after it was made.",
 		},
 		{
+			"not opened, too fast",
+			HelperNotOpenedTooFast([]string{"hosts"}, "web1", 20),
+			"Problem: redit-local run did not open hosts from web1, because 20 sessions began in the last minute, the " +
+				"most it allows in a minute; a server may be misusing this computer's key. Wait a minute, then run " +
+				"redit again; this line comes at most once a minute. If you did not start those sessions, the Opened " +
+				"lines before this one name their servers.",
+		},
+		{
 			"not opened with too many sessions",
 			HelperNotOpenedTooMany(one, "web1", 20),
 			"Problem: redit-local run did not open hosts from web1, because it already runs 20 sessions, the most " +
