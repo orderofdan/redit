@@ -4,7 +4,7 @@ title: 'Release workflow: a tag builds and publishes a GitHub release'
 status: To Do
 assignee: []
 created_date: '2026-12-22T20:45:36Z'
-updated_date: '2026-12-22T20:55:31Z'
+updated_date: '2026-12-22T21:12:10Z'
 labels: []
 dependencies: []
 parent_task_id: RD-5
@@ -38,4 +38,6 @@ Owner, 2026-12-22: releases are made by GitHub Actions when a tag such as v0.1.0
 
 <!-- SECTION:NOTES:BEGIN -->
 From RD-5.1's review: upload the files releaseTargets names and SHA256SUMS, not dist/*, since a local dist/ can hold other builds; a test keeps the workflow's list equal to releaseTargets.
+
+From RD-5.6's review: after dist all on the tag, run the linux-amd64 redit-local's version and fail unless it says Version: redit-local X.Y.Z for the pushed tag, which catches a checkout without the tag, a changed tree, or VCS stamping turned off; nothing else tests stamping from a real tag.
 <!-- SECTION:NOTES:END -->

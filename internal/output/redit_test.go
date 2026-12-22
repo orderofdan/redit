@@ -638,6 +638,12 @@ func TestProblem(t *testing.T) {
 				"in its config file, or put two dashes before a file name that starts with a dash.",
 		},
 		{
+			"version with files",
+			&core.OptionError{Arg: "--version"},
+			"Problem: redit takes --version only on its own. Run redit --version, or put two dashes before a " +
+				"file named --version.",
+		},
+		{
 			"not text",
 			core.ErrBinary,
 			"Problem: hosts has a NUL byte, so it is not a text file. redit edits text files only.",
@@ -786,6 +792,7 @@ func checkSpoken(t *testing.T, line string) {
 		"Stopping: ",
 		"Stopped: ",
 		"Not running: ",
+		"Version: ",
 		"Problem: ",
 	}
 	if !hasAnyPrefix(line, words) && !numberedChoice.MatchString(line) {

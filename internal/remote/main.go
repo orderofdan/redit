@@ -5,9 +5,11 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 
+	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
 )
 
@@ -15,6 +17,9 @@ import (
 // on /dev/tty, not on standard input, which a caller such as git may have
 // taken; status lines go to the terminal and problems to standard error.
 func Main(args []string) int {
+	if status, asked := sayVersion(args, output.Out()); asked {
+		return status
+	}
 	errs := output.Errors()
 	places, err := UserPlaces()
 	if err != nil {
@@ -37,6 +42,20 @@ func Main(args []string) int {
 		Program:    program(),
 	}
 	return ed.Edit(context.Background(), args)
+}
+
+// sayVersion says which build redit is when its one argument is --version,
+// and nothing otherwise: redit is run as an editor, so any other argument
+// is a file, and a file named --version opens as ./--version (RD-5.6).
+func sayVersion(args []string, out io.Writer) (status int, asked bool) {
+	if len(args) != 1 || args[0] != "--version" {
+		return 0, false
+	}
+	info, _ := debug.ReadBuildInfo() // nil when there is none, a development build
+	if output.Say(out, output.Version("redit", core.BuildOf(info))) != nil {
+		return exitFailed, true
+	}
+	return exitOK, true
 }
 
 // chooseSetting names the variable that, set to "ask", makes redit ask which

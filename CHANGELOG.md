@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- `redit-local version` and `redit --version` say which build you have, a release such as 0.1.0 or a development build, with the commit it was built from, and redit-local doctor says it first.
 - redit-local run lets at most 20 sessions begin in any minute, refusing more and saying so at most once a minute, so a server misusing this computer's key cannot open editor windows again and again.
 - redit-local run refuses new sessions, saying why, once 100 sessions whose connection dropped in the last 14 days have left their copies.
 - When a write did not finish, because of a crash or a power cut, the next redit run on that server says which file and offers to put its original back.
