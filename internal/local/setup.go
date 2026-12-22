@@ -268,17 +268,27 @@ func (s *Setup) planServer(
 	return in
 }
 
-// checkRootCopy notices a /usr/local/bin/redit that differs from the redit
-// this redit-local installs, when redit there will be this one, so the line's
-// command copies it, and setup was not stopped. As setup never uses sudo,
+// checkRootCopy notices a /usr/local/bin/redit that someone other than root
+// could change, or, when redit there will be this one, so the line's command
+// copies it, one that differs from the redit this redit-local installs; not
+// after setup was stopped. As setup never uses sudo,
 // it is a Skipped line: in a check where it is found, counted as a problem,
 // and in setup after the end, once redit there is the new one (RD-36).
 func (s *Setup) checkRootCopy(p core.Probe, program []byte, reditThere bool) {
-	if s.cancelled || !reditThere || !core.IsSum(p.RootCopySum) ||
-		p.RootCopySum == core.Sum(program) {
+	installed := core.InstalledRedit(p.Home)
+	var line string
+	switch {
+	case s.cancelled:
+		return
+	case p.RootCopyUnsafe():
+		// Whatever it holds: someone other than root could change what runs
+		// as root (RD-38).
+		line = output.RootCopyUnsafe(s.Host, p.RootCopyKind, installed)
+	case reditThere && core.IsSum(p.RootCopySum) && p.RootCopySum != core.Sum(program):
+		line = output.RootCopyStale(s.Host, installed)
+	default:
 		return
 	}
-	line := output.RootCopyStale(s.Host, core.InstalledRedit(p.Home))
 	if s.Check {
 		s.skip(line)
 		return

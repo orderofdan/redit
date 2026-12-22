@@ -3,6 +3,8 @@ package output
 import (
 	"errors"
 	"testing"
+
+	"github.com/orderofdan/redit/internal/core"
 )
 
 func TestSetup(t *testing.T) {
@@ -147,6 +149,24 @@ func TestSetup(t *testing.T) {
 			StartupUnplainPath("web1", "/home/a b/.local/bin/redit"),
 			"Skipped: setting VISUAL and EDITOR on web1, because the path to redit there, /home/a b/.local/bin/redit, " +
 				"holds a space or another character that sudoedit and others split. Run redit there by its path instead.",
+		},
+		{
+			"root's copy a link",
+			RootCopyUnsafe("web1", core.CopyLink, "/home/bob/.local/bin/redit"),
+			"Skipped: replacing /usr/local/bin/redit on web1, which only root may do. It is a link, so whatever it leads to runs as root. " +
+				"Replace it there with: sudo install -m 755 /home/bob/.local/bin/redit /usr/local/bin/redit",
+		},
+		{
+			"root's copy not root's",
+			RootCopyUnsafe("web1", core.CopyNotRoot, "/home/bob/.local/bin/redit"),
+			"Skipped: replacing /usr/local/bin/redit on web1, which only root may do. It belongs to a user other than root, who can change what runs as root. " +
+				"Replace it there with: sudo install -m 755 /home/bob/.local/bin/redit /usr/local/bin/redit",
+		},
+		{
+			"root's copy open",
+			RootCopyUnsafe("web1", core.CopyOpen, "/home/bob/.local/bin/redit"),
+			"Skipped: replacing /usr/local/bin/redit on web1, which only root may do. Users other than root may write to it, and so change what runs as root. " +
+				"Replace it there with: sudo install -m 755 /home/bob/.local/bin/redit /usr/local/bin/redit",
 		},
 		{
 			"root's copy stale",

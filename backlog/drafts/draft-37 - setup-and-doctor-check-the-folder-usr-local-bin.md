@@ -1,9 +1,9 @@
 ---
-id: DRAFT-35
-title: doctor says when /usr/local/bin/redit is a link or not root's
+id: DRAFT-37
+title: setup and doctor check the folder /usr/local/bin
 status: Draft
 assignee: []
-created_date: '2026-12-22T10:23:18Z'
+created_date: '2026-12-22T10:59:52Z'
 labels: []
 dependencies: []
 ---
@@ -11,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From the review of RD-36: a /usr/local/bin/redit that is a link to ~/.local/bin/redit, or owned by the user, lets any program running as the user change what runs as root under sudo visudo; the probe could report -L and the owner, and doctor say so.
+From the review of RD-38: on older Debian /usr/local/bin was root:staff with mode 2775, so members of staff could swap /usr/local/bin/redit; the probe could report the folder's owner and mode, and setup and doctor say when someone other than root may write it. Research current Debian base-files first.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done

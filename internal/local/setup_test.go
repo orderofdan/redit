@@ -172,19 +172,32 @@ func TestSetupUnchanged(t *testing.T) {
 // A /usr/local/bin/redit that differs is said after setup's last line, when
 // redit there is the one this redit-local installs, and setup still ends as
 // it would; it is not said when the user declined to install redit, nor
-// after the user stopped at a question.
+// after the user stopped at a question. One that is a link is said whatever
+// redit there is.
 func TestSetupRootCopy(t *testing.T) {
 	t.Parallel()
-	stale := output.RootCopyStale("web1", "/home/bob/.local/bin/redit")
+	installed := "/home/bob/.local/bin/redit"
+	stale := output.RootCopyStale("web1", installed)
+	unsafe := output.RootCopyUnsafe("web1", core.CopyLink, installed)
 	tests := []struct {
-		name, input, reditSum, dir string
-		stopAt                     int
-		wantStale                  bool
+		name, input, reditSum, dir, kind string
+		stopAt                           int
+		want                             string
 	}{
-		{"redit there is this one", "", core.Sum(testProgram), core.DirPrivate, 0, true},
-		{"redit there declined", "n\n", "", core.DirPrivate, 0, false},
+		{
+			"redit there is this one",
+			"",
+			core.Sum(testProgram),
+			core.DirPrivate,
+			core.CopyRoot,
+			0,
+			stale,
+		},
+		{"redit there declined", "n\n", "", core.DirPrivate, core.CopyRoot, 0, ""},
 		// redit is right, and setup stops at the question before.
-		{"stopped at a question", "", core.Sum(testProgram), core.DirOpen, 1, false},
+		{"stopped at a question", "", core.Sum(testProgram), core.DirOpen, core.CopyRoot, 1, ""},
+		// A copy others could change is said even when redit there is not this one.
+		{"a link, redit declined", "n\n", "", core.DirPrivate, core.CopyLink, 0, unsafe},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -192,9 +205,14 @@ func TestSetupRootCopy(t *testing.T) {
 			s := newSetup(t, tt.input, &scripted{})
 			key := s.keyText(t)
 			answer := probeAnswer(core.Sum(key), tt.reditSum, tt.dir)
-			s.server.answers = []string{
-				strings.Replace(answer, "rootcopy=none", "rootcopy="+core.Sum([]byte("old")), 1),
-			}
+			answer = strings.Replace(
+				answer,
+				"rootcopy=none",
+				"rootcopy="+core.Sum([]byte("old")),
+				1,
+			)
+			answer = strings.Replace(answer, "rootcopykind=none", "rootcopykind="+tt.kind, 1)
+			s.server.answers = []string{answer}
 			config, _, _ := core.SetHostBlock("", "web1", []string{forward}, false)
 			s.config(t, config)
 			ctx := t.Context()
@@ -203,12 +221,17 @@ func TestSetupRootCopy(t *testing.T) {
 			}
 			status := s.Run(ctx)
 			said := s.out.String()
-			if strings.Contains(said, stale) != tt.wantStale {
-				t.Errorf("said %q; want the stale line %v", said, tt.wantStale)
+			for _, line := range []string{stale, unsafe} {
+				if strings.Contains(said, line) != (line == tt.want) {
+					t.Errorf("said %q; want only %q of the root copy's lines", said, tt.want)
+				}
 			}
-			if tt.wantStale &&
-				(status != exitOK || said != output.SetupUnchanged("web1")+"\n"+stale+"\n") {
+			if tt.want != "" && !strings.HasSuffix(said, "\n"+tt.want+"\n") {
 				t.Errorf("status %d, said %q; want the line after the last one", status, said)
+			}
+			if tt.name == "redit there is this one" &&
+				(status != exitOK || said != output.SetupUnchanged("web1")+"\n"+stale+"\n") {
+				t.Errorf("status %d, said %q", status, said)
 			}
 		})
 	}

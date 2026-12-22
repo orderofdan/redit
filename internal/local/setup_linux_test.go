@@ -38,15 +38,16 @@ type setupRun struct {
 
 // runSetup runs setup as s describes it, with answers to its questions and
 // program as the redit it installs. The probe reads the test machine's own
-// /usr/local/bin/redit, which setup only reads; the line about it, which
-// depends on that machine, is left out of what it said.
+// /usr/local/bin/redit, which setup only reads; the lines about it, which
+// depend on that machine, are left out of what it said.
 func runSetup(t *testing.T, s Setup, answers string, program []byte) setupRun {
 	t.Helper()
 	out, errs := s.answering(answers, program)
 	status := s.Run(t.Context())
 	var said strings.Builder
 	for line := range strings.Lines(out.String()) {
-		if !strings.HasPrefix(line, "Skipped: updating "+core.RootCopy+" ") {
+		if !strings.HasPrefix(line, "Skipped: updating "+core.RootCopy+" on ") &&
+			!strings.HasPrefix(line, "Skipped: replacing "+core.RootCopy+" on ") {
 			said.WriteString(line)
 		}
 	}

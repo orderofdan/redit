@@ -293,6 +293,29 @@ func RootCopyStale(host, installed string) string {
 	)
 }
 
+// RootCopyUnsafe says the server's /usr/local/bin/redit is a link, belongs
+// to another user, or may be written by others than root (core's Copy
+// kinds), so someone other than root could change what sudo visudo runs as
+// root; it gives the command that puts a copy only root can change there,
+// which install does by replacing a link rather than following it.
+func RootCopyUnsafe(host, kind, installed string) string {
+	var why string
+	switch kind {
+	case core.CopyLink:
+		why = "It is a link, so whatever it leads to runs as root."
+	case core.CopyNotRoot:
+		why = "It belongs to a user other than root, who can change what runs as root."
+	default: // core.CopyOpen
+		why = "Users other than root may write to it, and so change what runs as root."
+	}
+	return "Skipped: replacing " + core.RootCopy + " on " + host + ", which only root may do. " + why +
+		" Replace it there with: " + updateCopy(
+		installed,
+		core.RootCopy,
+		true,
+	)
+}
+
 // StartupNoRedit says redit will not be on host after setup, or not the one
 // with the fallback this redit-local installs, so it cannot be the editor.
 func StartupNoRedit(host string) string {
