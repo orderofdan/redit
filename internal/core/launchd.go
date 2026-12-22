@@ -45,3 +45,19 @@ func xmlText(s string) string {
 func RunCommand(program string) string {
 	return "#!/bin/sh\nexec " + ShellQuote(program) + " run\n"
 }
+
+// LoginItemScript is the JavaScript for Automation that osascript runs to
+// read macOS's Login Items switch for a LaunchAgent, given the agent's path:
+// the status SMAppService gives for a property list that is not in an app,
+// which Apple documents for this, on macOS 13 and later; no administrator
+// rights are needed (RD-45).
+const LoginItemScript = `ObjC.import('ServiceManagement');
+function run(argv) { return $.SMAppService.statusForLegacyURL($.NSURL.fileURLWithPath(argv[0])); }`
+
+// LoginItemOff reads what LoginItemScript printed: requiresApproval, 2, is
+// the switch off. Anything else, enabled or a status it does not know, is
+// not taken as off, so a system where it cannot be read is not said to have
+// it off.
+func LoginItemOff(printed string) bool {
+	return strings.TrimSpace(printed) == "2"
+}

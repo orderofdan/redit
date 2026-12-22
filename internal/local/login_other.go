@@ -16,9 +16,11 @@ import (
 	"github.com/orderofdan/redit/internal/output"
 )
 
-// loginSwitch is where the desktop keeps the switch that turns a start at
-// login off: its startup applications settings, which write Hidden=true.
-const loginSwitch = output.LoginSwitchLinux
+// loginSwitchedOffLine says the start at login is switched off in the desktop's startup applications,
+// which login on switches on again.
+func loginSwitchedOffLine() string {
+	return output.DoctorLoginSwitchedOff(output.LoginSwitchLinux)
+}
 
 // loginWindowWay is how redit-local run shows itself with login = "window":
 // the autostart entry runs it in a terminal.

@@ -27,3 +27,7 @@ Chosen: no `KeepAlive`, no `launchctl`, and the agent running Terminal on a scri
 - Bad: a helper that crashes is not started again until the next login.
 - Bad: a helper started by launchd has launchd's `PATH`, so `editor_command` needs the editor's full path.
 - Bad: a start switched off in Login Items stays off after `login on`, since macOS keeps that switch in a database of its own; unlike Windows, login on cannot clear it.
+
+## Update 2026-12-22, doctor reads the Login Items switch (RD-45)
+
+The switch is still out of reach of `login on`, but doctor now reads it: `/usr/bin/osascript -l JavaScript` with a fixed script calls `SMAppService.statusForLegacyURL` on the agent's path, which Apple documents for property lists outside an app on macOS 13 and later and which needs no administrator rights. `requiresApproval` is read as switched off, and doctor then says to switch it on in System Settings, General, Login Items. Anything else, or a failure, leaves doctor saying what the agent file shows, as before. `launchctl print-disabled` does not show the switch, and `sfltool dumpbtm` needs administrator rights, so neither was used (docs/research/login-and-notifications.md).

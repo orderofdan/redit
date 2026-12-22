@@ -16,7 +16,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 - A large edit of many files over a slow connection takes as long as it needs: redit and redit-local give up only when the connection stalls for 30 seconds or more.
 - An `editor_command` of `open -a APP` on macOS is named after the app, such as TextEdit, in redit's and redit-local's lines.
 - redit opens at most 20 files at once, and redit-local run runs at most 20 sessions at once, each saying so plainly when asked for more.
-- `redit-local doctor` says whether redit-local run starts when you log in, and when what starts it is out of date or switched off in Task Manager, with the command that fixes it.
+- `redit-local doctor` says whether redit-local run starts when you log in, and when what starts it is out of date or switched off in Task Manager or the desktop's startup applications, with the command that fixes it, or in Login Items on macOS, with where to switch it on.
 - When `editor_command` names a folder, a macOS app, a file you may not run on macOS or Linux, or on Windows a file without `.exe`, redit-local says so in plain words and what to give instead.
 - redit-local refuses a key on your computer that other users can read, as redit already does on the server, and `redit-local setup` offers to make it private, keeping the same key.
 - `redit-local ssh HOST` connects as ssh does, with the same options and command, and gives each connection a socket of its own on the server, so a socket an earlier connection left behind never stops redit from reaching your computer; it needs OpenSSH 9.4 or later, for which `redit-local setup` now writes its lines for a server as a `Match` line that plain `ssh` uses as before, and then names `redit-local ssh` in its last line.

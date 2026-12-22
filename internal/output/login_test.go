@@ -121,6 +121,13 @@ func TestLoginLines(t *testing.T) {
 				"it switched off. Run redit-local login on to switch it on again, or redit-local login off to remove it.",
 		},
 		{
+			"doctor, switched off on macOS",
+			DoctorLoginSwitchedOffMac(),
+			"Problem: redit-local run is set to start when you log in, but it is switched off in System Settings, " +
+				"General, Login Items, under Allow in the Background. Switch it on there, or run redit-local login " +
+				"off to remove it.",
+		},
+		{
 			"doctor, unreadable",
 			DoctorLoginUnreadable(
 				errors.New("read /home/u/.config/autostart/redit-local.desktop: permission denied"),
