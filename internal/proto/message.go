@@ -91,6 +91,12 @@ const (
 // largest size, which base64 keeps within MaxFrame.
 const MaxTotalSize = 5 * MaxFileSize
 
+// MaxFiles is the most files one message may carry, and so one redit
+// command may open (owner, 2026-12-21): with one window per file, more is
+// too many to move through with a screen reader, and it bounds the folders
+// a helper makes for one session.
+const MaxFiles = 20
+
 // MaxPathSize is the longest path a file in a message may have: Linux's
 // PATH_MAX, the longest path one system call takes. A path can still be
 // longer, through a deep working folder, so redit sends DisplayPath.
@@ -326,6 +332,9 @@ func sized(size int, what string) string {
 func checkFiles(m Message) error {
 	if len(m.Files) == 0 {
 		return fmt.Errorf("the %s message has no files", m.Type)
+	}
+	if len(m.Files) > MaxFiles {
+		return fmt.Errorf("the %s message has more than %d files", m.Type, MaxFiles)
 	}
 	if m.Line < 0 {
 		return fmt.Errorf("the %s message has a negative line", m.Type)

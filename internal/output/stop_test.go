@@ -73,6 +73,12 @@ func TestStopLines(t *testing.T) {
 				"Start redit-local run again once it has stopped, then run redit again.",
 		},
 		{
+			"not opened with too many sessions",
+			HelperNotOpenedTooMany(one, "web1", 20),
+			"Problem: redit-local run did not open hosts from web1, because it already runs 20 sessions, the most " +
+				"it runs at once. Apply or cancel some of them in their SSH terminals, then run redit again.",
+		},
+		{
 			"stop refused without the secret",
 			HelperStopRefused(),
 			"Problem: a program asked redit-local run to stop without the secret in its stop file, and was " +

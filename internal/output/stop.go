@@ -127,6 +127,16 @@ func HelperNotOpenedStopping(names []string, host string) string {
 	)
 }
 
+// HelperNotOpenedTooMany says redit-local run opened no files because as
+// many sessions as it takes at once are open already.
+func HelperNotOpenedTooMany(names []string, host string, sessions int) string {
+	return problem(
+		"redit-local run did not open "+List(FromServer(names, host))+", because it already runs "+
+			itoa(sessions)+" sessions, the most it runs at once",
+		"Apply or cancel some of them in their SSH terminals, then run redit again.",
+	)
+}
+
 // HelperStopRefused says a program that holds the key, but not this run's
 // stop secret, asked redit-local run to stop: redit-local stop of another
 // user or other folders, or a program on a server.

@@ -64,18 +64,28 @@ func (s *serving) greeted(raw net.Conn) {
 	delete(s.greeting, raw)
 }
 
+// maxSessions is the most sessions the helper runs at once, and so the most
+// sets of editor windows open from redit at once (owner's 20 for files,
+// 2026-12-21, taken for sessions too). It does not bound the folders kept
+// from sessions whose connection ended, which RemoveOld clears.
+const maxSessions = 20
+
 // begin records a session as open, in the same step that checks for a stop,
 // so a stop either sees the session or the session sees the stop; nil when
-// the helper is stopping and opens nothing new.
-func (s *serving) begin(names []string) *openFiles {
+// the helper is stopping, or runs as many sessions as it takes (full), and
+// opens nothing new.
+func (s *serving) begin(names []string) (o *openFiles, full bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopping {
-		return nil
+	switch {
+	case s.stopping:
+		return nil, false
+	case len(s.open) >= maxSessions:
+		return nil, true
 	}
-	o := &openFiles{names}
+	o = &openFiles{names}
 	s.open = append(s.open, o)
-	return o
+	return o, false
 }
 
 // finished records that a session has ended; the last one to end while the

@@ -286,7 +286,19 @@ func NamedTwice(file string) string {
 	return problem(file+" is named more than once", "Name each file once.")
 }
 
-// TooMuch says the files together are more than one session carries.
+// TooMany says more files were named than redit opens at once.
+func TooMany(count int) string {
+	return problem(
+		"redit opens at most "+itoa(
+			proto.MaxFiles,
+		)+" files at once, and "+itoa(
+			count,
+		)+" were named",
+		"Edit fewer files at a time.",
+	)
+}
+
+// TooMuch says the files together are too large for one session.
 func TooMuch() string {
 	return problem(
 		"the files together are larger than "+proto.SizeText(proto.MaxTotalSize),

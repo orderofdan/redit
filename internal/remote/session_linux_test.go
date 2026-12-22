@@ -441,6 +441,12 @@ func TestEditRefusesFiles(t *testing.T) {
 		{"named twice", []string{good, good}, output.NamedTwice(good)},
 		{"named through a link", []string{good, link}, output.NamedTwice(link)},
 		{"too large together", largeFiles(t), output.TooMuch()},
+		{
+			// A missing file among them: the count is refused before any is read.
+			"too many",
+			append(manyFiles(t, proto.MaxFiles), missing),
+			output.TooMany(proto.MaxFiles + 1),
+		},
 		{"missing", []string{missing}, output.Missing(missing)},
 		{"a folder", []string{folder}, output.Folder(folder)},
 		{
@@ -498,6 +504,18 @@ func TestEditFallsBack(t *testing.T) {
 		}
 		if got := readTestFile(t, e.file); got != "old\n" {
 			t.Errorf("the file holds %q", got)
+		}
+	})
+	t.Run("more files than redit opens at once", func(t *testing.T) {
+		t.Parallel()
+		e := newEditTest(t, nil)
+		files := manyFiles(t, proto.MaxFiles+1)
+		e.start(files...)
+		if status := e.finish(t); status != 1 || e.errs.String() != noHelper+"\n" {
+			t.Errorf("status %d, problems %q", status, e.errs.String())
+		}
+		if want := append([]string{fakeFallback}, files...); !slices.Equal(e.fallbackRan, want) {
+			t.Errorf("Exec got %q, want all %d files", e.fallbackRan, len(files))
 		}
 	})
 	t.Run("files redit would refuse", func(t *testing.T) {
@@ -889,6 +907,16 @@ func TestEditNoPermission(t *testing.T) {
 	if o := outcomeOf(t, h); o != proto.OutcomeFailed {
 		t.Errorf("outcome %q", o)
 	}
+}
+
+// manyFiles makes count small files to edit at once.
+func manyFiles(t *testing.T, count int) []string {
+	t.Helper()
+	files := make([]string, count)
+	for i := range files {
+		files[i] = writeTestFile(t, "old\n")
+	}
+	return files
 }
 
 // largeFiles makes six files whose content together is one byte more than a
@@ -1663,5 +1691,16 @@ func TestEditHelperStopsDuringQuestion(t *testing.T) {
 			e.errs.String(),
 			readTestFile(t, e.file),
 		)
+	}
+}
+
+// As many files as redit opens at once are read, none refused for their
+// number.
+func TestReadMostFiles(t *testing.T) {
+	t.Parallel()
+	files := manyFiles(t, proto.MaxFiles)
+	targets, problem := readTargets(files, nameFiles(files, nil))
+	if problem != "" || len(targets) != proto.MaxFiles {
+		t.Errorf("%d targets, problem %q", len(targets), problem)
 	}
 }
