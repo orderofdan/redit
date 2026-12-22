@@ -260,8 +260,9 @@ func LocalUsage(args []string) string {
 			"your editor, redit-local run, which waits for redit and opens files in your editor, "+
 			"redit-local doctor, which checks that everything is in place, redit-local log, which says "+
 			"the latest lines of redit-local run, redit-local stop, which stops redit-local run, "+
-			"redit-local login on, which starts redit-local run when you log in, or redit-local ssh HOST, "+
-			"which connects as ssh does and "+ownSocket+".",
+			"redit-local login on, which starts redit-local run when you log in, redit-local ssh HOST, "+
+			"which connects as ssh does and "+ownSocket+", or redit-local version, which says which "+
+			"build this is.",
 	)
 }
 

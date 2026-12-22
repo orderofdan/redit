@@ -73,6 +73,7 @@ func TestDoctorAllOK(t *testing.T) {
 	}
 	program, _ := EditorRule{Program: os.Args[0]}.Locate()
 	want := strings.Join([]string{
+		versionLine(),
 		output.DoctorSettings(d.SettingsFile, true),
 		output.DoctorEditor(programName(os.Args[0]), program),
 		output.DoctorKey(d.KeyFile),

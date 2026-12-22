@@ -821,6 +821,9 @@ func explain(name string, err error) (what, next string) {
 	switch {
 	case errors.Is(err, core.ErrNoFiles):
 		return core.ErrNoFiles.Error(), "Run redit with the file to edit, for example: redit /etc/hosts"
+	case errors.As(err, &option) && option.Arg == "--version":
+		return "redit takes --version only on its own", "Run redit --version, or put two dashes before a " +
+			"file named --version."
 	case errors.As(err, &option):
 		return "redit takes only file names, and " + option.Arg + " is an option", "Put redit's options in its " +
 			"config file, or put two dashes before a file name that starts with a dash."

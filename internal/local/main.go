@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -28,7 +29,7 @@ const (
 // checks this computer, doctor HOST, which checks a server too, log, which
 // says the latest lines of run, stop, which stops run, login on or off,
 // which start run at login or stop that, or ssh, which connects as ssh does
-// with a socket of its own.
+// with a socket of its own, or version, which says which build it is.
 func Main(args []string, in io.Reader, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -56,9 +57,17 @@ func Main(args []string, in io.Reader, out, errs io.Writer) int {
 		return RunDoctor(ctx, out, errs)
 	case len(args) == 2 && args[0] == "doctor":
 		return RunDoctorHost(ctx, args[1], out, errs)
+	case len(args) == 1 && (args[0] == "version" || args[0] == "--version"):
+		return sayDone(out, versionLine())
 	default:
 		return sayProblem(errs, usage(args))
 	}
+}
+
+// versionLine says which build this redit-local is (RD-5.6).
+func versionLine() string {
+	info, _ := debug.ReadBuildInfo() // nil when there is none, a development build
+	return output.Version("redit-local", core.BuildOf(info))
 }
 
 // sayDone says how a command went well, and gives exitOK.

@@ -44,6 +44,7 @@ func (d *Doctor) Run(ctx context.Context) int {
 // check runs the checks of this computer, in order, until a stop. With
 // settings that lose the port, the checks that need it wait for the fix.
 func (d *Doctor) check(ctx context.Context) {
+	d.say(versionLine())
 	settings, portKnown := d.settings()
 	d.portKnown = portKnown
 	key, haveKey := d.key()

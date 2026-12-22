@@ -246,3 +246,18 @@ func TestDefaultLine(t *testing.T) {
 		}
 	}
 }
+
+// redit-local version and --version say which build it is.
+func TestMainVersion(t *testing.T) {
+	t.Parallel()
+	for _, arg := range []string{"version", "--version"} {
+		var out strings.Builder
+		if got := Main([]string{arg}, strings.NewReader(""), &out, io.Discard); got != exitOK ||
+			out.String() != versionLine()+"\n" {
+			t.Errorf("%s: status %d, said %q", arg, got, out.String())
+		}
+	}
+	if !strings.HasPrefix(versionLine(), "Version: redit-local ") {
+		t.Errorf("version line %q", versionLine())
+	}
+}
