@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"net"
@@ -10,6 +11,10 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/orderofdan/redit/internal/idle"
 
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
@@ -147,4 +152,32 @@ func TestSessionProblem(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
 	}
+}
+
+// A signal that came before the handshake ends it at once, not at its
+// deadline: the deadline the handshake sets does not undo the stop.
+func TestShakeAfterSignal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		key := filepath.Join(t.TempDir(), "pc.key")
+		if err := os.WriteFile(
+			key,
+			[]byte(strings.Repeat("ab", proto.KeySize)+"\n"),
+			0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+		client, server := net.Pipe() // the helper's end says nothing
+		defer server.Close()         //nolint:errcheck // a test pipe.
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		r := reached{key: key, owner: os.Getuid(), raw: idle.New(client)}
+		start := time.Now()
+		if _, err := shake(ctx, r, handshakeTimeout); err == nil || time.Since(start) != 0 {
+			t.Errorf(
+				"a signalled handshake ended after %v with %v, want at once",
+				time.Since(start),
+				err,
+			)
+		}
+	})
 }

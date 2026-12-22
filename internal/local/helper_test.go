@@ -18,6 +18,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/orderofdan/redit/internal/testutil"
+
+	"github.com/orderofdan/redit/internal/idle"
+
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
@@ -453,9 +457,9 @@ func letGo(t *testing.T, done <-chan struct{}, deadline time.Duration) {
 	}
 }
 
-// A stranger who connects and says nothing is let go after 10 seconds, and a
-// redit that passes the handshake but sends no files after 30 more; neither
-// leaves a session.
+// A stranger who connects and says nothing is let go after 10 seconds, as is
+// one who sends a byte now and then, and a redit that passes the handshake
+// but sends no files after 30 more; none leaves a session.
 func TestHelperDeadlines(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		key := make([]byte, proto.KeySize)
@@ -472,7 +476,25 @@ func TestHelperDeadlines(t *testing.T) {
 		}
 		_, done := serve()
 		letGo(t, done, handshakeTimeout)
+		// One who sends a frame's body a byte at a time is let go at the same
+		// deadline: the handshake has one for all of it (RD-27).
 		client, done := serve()
+		trickled := make(chan struct{})
+		go func() {
+			defer close(trickled)
+			if _, err := client.Write([]byte{0, 0, 1, 0}); err != nil { // a 256-byte frame
+				return
+			}
+			for {
+				time.Sleep(handshakeTimeout / 4)
+				if _, err := client.Write([]byte{'x'}); err != nil {
+					return // let go
+				}
+			}
+		}()
+		letGo(t, done, handshakeTimeout)
+		<-trickled
+		client, done = serve()
 		if _, err := proto.HandshakeRedit(client, key, rand.Reader); err != nil {
 			t.Fatal(err)
 		}
@@ -542,30 +564,80 @@ func TestServeAcceptedAtStop(t *testing.T) {
 	}
 }
 
-// A reply redit does not take within 30 seconds ends the session.
+// A reply redit takes nothing of for 30 seconds ends the session.
 func TestSendDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		key := make([]byte, proto.KeySize)
 		client, server := net.Pipe()
 		defer client.Close() //nolint:errcheck // a test pipe.
-		helperSide := make(chan *proto.Conn, 1)
-		go func() {
-			conn, _ := proto.HandshakeHelper(server, key, rand.Reader)
-			helperSide <- conn
-		}()
-		if _, err := proto.HandshakeRedit(client, key, rand.Reader); err != nil {
-			t.Fatal(err)
-		}
-		conn := <-helperSide
+		_, conn := testutil.Handshaken(t, client, server)
 		done := make(chan struct{})
 		go func() {
-			out := &sender{raw: server, conn: conn}
+			out := &sender{raw: idle.New(server), conn: conn}
 			if out.send(proto.Message{Type: proto.TypeOpened, Editor: "Fake"}) == nil {
 				t.Error("a reply nobody took was sent")
 			}
 			close(done)
 		}()
 		letGo(t, done, sendTimeout)
+	})
+}
+
+// A large message on a slow link takes as long as it needs on the helper's
+// side: an open that keeps moving is read to the end, and a reply redit keeps
+// taking is sent whole, each over many times its deadline (RD-27).
+func TestHelperWaitsForProgress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		key := make([]byte, proto.KeySize)
+		h := &Helper{Key: key, Sessions: t.TempDir(), Out: io.Discard, Errors: io.Discard}
+		client, server := net.Pipe()
+		defer client.Close() //nolint:errcheck // a test pipe.
+		raw := idle.New(server)
+		greeted := make(chan *proto.Conn, 1)
+		go func() {
+			conn, _, _ := h.greet(raw)
+			greeted <- conn
+		}()
+		slow := testutil.Slow{
+			Conn:  client,
+			Every: handshakeTimeout / 8,
+		} // the handshake, 6 waits, fits its deadline
+		redit, err := proto.HandshakeRedit(slow, key, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files := testutil.BigFiles()
+		start := time.Now()
+		if err := redit.Send(
+			proto.Message{Type: proto.TypeOpen, Host: "web1", Files: files},
+		); err != nil {
+			t.Fatal(err)
+		}
+		conn := <-greeted
+		if took := time.Since(start); conn == nil || took <= openTimeout {
+			t.Fatalf(
+				"the open took %v and was taken: %v; want it taken after more than %v",
+				took,
+				conn != nil,
+				openTimeout,
+			)
+		}
+		sent := make(chan error, 1)
+		go func() {
+			sent <- (&sender{raw: raw, conn: conn}).send(proto.Message{Type: proto.TypeContent, Files: files})
+		}()
+		start = time.Now()
+		if m, err := redit.Receive(); err != nil || len(m.Files) != 1 ||
+			len(m.Files[0].Content) != len(files[0].Content) {
+			t.Errorf("the reply: %v", err)
+		}
+		if err := <-sent; err != nil || time.Since(start) <= sendTimeout {
+			t.Errorf(
+				"the reply took %v: %v; want it sent after more than %v",
+				time.Since(start),
+				err,
+				sendTimeout,
+			)
+		}
 	})
 }
 

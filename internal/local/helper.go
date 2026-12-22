@@ -12,15 +12,20 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/orderofdan/redit/internal/idle"
+
 	"github.com/orderofdan/redit/internal/core"
 
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
 )
 
-// The helper's deadlines: a stranger who connects and says nothing, or a redit
-// that passes the handshake and never sends its files, is let go, and a reply
-// redit does not take within sendTimeout ends the session.
+// The helper's deadlines: a stranger who connects and does not finish the
+// handshake within handshakeTimeout is let go, however slowly it sends; after
+// it, each is the time the connection may go without moving a byte
+// (idle.Conn), so a large session on a slow link takes as long as it needs: a
+// redit that sends nothing of its files for openTimeout is let go, and a
+// reply redit takes nothing of for sendTimeout ends the session.
 const (
 	handshakeTimeout = 10 * time.Second
 	openTimeout      = 30 * time.Second
@@ -97,7 +102,8 @@ func (h *Helper) Serve(ctx context.Context, ln net.Listener) error {
 
 // serve runs one connection: the handshake, then one session, or a stop.
 // While stopping, the helper closes connections still in the handshake.
-func (h *Helper) serve(s *serving, raw net.Conn) {
+func (h *Helper) serve(s *serving, accepted net.Conn) {
+	raw := idle.New(accepted)
 	stop := context.AfterFunc(s.ctx, func() { _ = raw.Close() })
 	var conn *proto.Conn
 	var m proto.Message
@@ -121,7 +127,7 @@ func (h *Helper) serve(s *serving, raw net.Conn) {
 
 // session runs one session: it opens the files, answers redit until the
 // session ends, and keeps or removes the copies.
-func (h *Helper) session(s *serving, conn *proto.Conn, raw net.Conn, open proto.Message) {
+func (h *Helper) session(s *serving, conn *proto.Conn, raw *idle.Conn, open proto.Message) {
 	paths := fileNames(open.Files)
 	names := core.DisplayNames(paths) // as redit names them
 	out := &sender{raw: raw, conn: conn}
@@ -162,8 +168,8 @@ func (h *Helper) session(s *serving, conn *proto.Conn, raw net.Conn, open proto.
 // greet runs the handshake, then reads the files to open, or redit-local
 // stop's request, each under a deadline. A wrong key or another version is reported; anything else from a
 // program that did not pass the handshake is ignored.
-func (h *Helper) greet(raw net.Conn) (*proto.Conn, proto.Message, bool) {
-	if raw.SetDeadline(time.Now().Add(handshakeTimeout)) != nil {
+func (h *Helper) greet(raw *idle.Conn) (*proto.Conn, proto.Message, bool) {
+	if raw.Within(handshakeTimeout) != nil { // small messages, from anyone: one deadline for all
 		return nil, proto.Message{}, false
 	}
 	conn, err := proto.HandshakeHelper(raw, h.Key, rand.Reader)
@@ -172,12 +178,12 @@ func (h *Helper) greet(raw net.Conn) (*proto.Conn, proto.Message, bool) {
 	} else if errors.Is(err, proto.ErrWrongKey) {
 		h.problemLine(output.HelperWrongKey())
 	}
-	if err != nil || raw.SetDeadline(time.Now().Add(openTimeout)) != nil {
+	if err != nil || raw.Wait(openTimeout) != nil {
 		return nil, proto.Message{}, false
 	}
 	m, err := conn.Receive()
 	wanted := m.Type == proto.TypeOpen || m.Type == proto.TypeStop
-	if err != nil || !wanted || raw.SetDeadline(time.Time{}) != nil {
+	if err != nil || !wanted || raw.Wait(0) != nil {
 		return nil, proto.Message{}, false
 	}
 	return conn, m, true
@@ -309,17 +315,17 @@ func (h *Helper) fetch(s *Session, names []string) proto.Message {
 // editor's close come from different goroutines.
 type sender struct {
 	mu   sync.Mutex
-	raw  net.Conn
+	raw  *idle.Conn
 	conn *proto.Conn
 }
 
-// send sends one message, giving redit sendTimeout to take it, so a stalled
-// connection cannot hold the session forever.
+// send sends one message, ending it when redit takes nothing of it for
+// sendTimeout, so a stalled connection cannot hold the session forever.
 func (s *sender) send(m proto.Message) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.raw.SetWriteDeadline(time.Now().Add(sendTimeout)); err != nil {
-		return err //nolint:wrapcheck // only tells the session to end.
+	if err := s.raw.WaitWrites(sendTimeout); err != nil {
+		return err
 	}
 	return s.conn.Send(m)
 }

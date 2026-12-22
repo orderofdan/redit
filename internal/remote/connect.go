@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/orderofdan/redit/internal/idle"
+
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/proto"
 )
@@ -35,7 +37,7 @@ var ErrNoHelper = errors.New("no redit-local answered")
 // the way.
 type Connection struct {
 	Conn     *proto.Conn
-	Raw      net.Conn
+	Raw      *idle.Conn
 	Computer string
 	Proven   bool
 	Choices  []Choice
@@ -202,7 +204,7 @@ func shakeAll(
 // this SSH connection, closing the others, and says so, when there are any;
 // otherwise all.
 func onlyOurs(live []reached, mine func(net.Conn) bool) ([]reached, bool) {
-	ours := slices.DeleteFunc(slices.Clone(live), func(r reached) bool { return !mine(r.raw) })
+	ours := slices.DeleteFunc(slices.Clone(live), func(r reached) bool { return !mine(r.raw.Conn) })
 	if len(ours) == 0 {
 		return live, false
 	}
@@ -217,7 +219,7 @@ func onlyOurs(live []reached, mine func(net.Conn) bool) ([]reached, bool) {
 // reached is a socket that accepted a connection, and that connection.
 type reached struct {
 	socket
-	raw net.Conn
+	raw *idle.Conn
 }
 
 // reach connects to each socket, within dialTimeout each, removing the stale
@@ -238,7 +240,7 @@ func (f *Found) reach(ctx context.Context, candidates []socket) []reached {
 		switch {
 		case err == nil:
 			f.Reached = true
-			live = append(live, reached{socket: s, raw: raw})
+			live = append(live, reached{socket: s, raw: idle.New(raw)})
 		case errors.Is(err, syscall.ECONNREFUSED):
 			f.removeStale(s, before)
 		}
@@ -282,23 +284,25 @@ func first(kept, next error) error {
 // shake reads the key of a socket that accepted and runs the handshake
 // within the time given, closing the connection when it fails.
 func shake(ctx context.Context, r reached, handshake time.Duration) (*proto.Conn, error) {
-	// A signal ends the handshake at oneConnection rather than at its deadline.
-	stopHandshake := context.AfterFunc(ctx, func() { _ = r.raw.SetDeadline(time.Now()) })
-	defer stopHandshake()
 	key, err := readKey(r.key, r.owner)
 	if err == nil {
-		err = r.raw.SetDeadline(time.Now().Add(handshake))
+		err = r.raw.Within(handshake) // small messages: one deadline for all
 	}
 	var conn *proto.Conn
 	if err == nil {
+		// A signal ends the handshake at once rather than at its deadline. One
+		// that came before runs Stop at once, in its own goroutine; one that
+		// comes after the handshake succeeded is left to Edit's own check.
+		stopHandshake := context.AfterFunc(ctx, r.raw.Stop)
 		conn, err = proto.HandshakeRedit(r.raw, key, rand.Reader)
+		stopHandshake()
 	}
 	if err == nil {
-		err = r.raw.SetDeadline(time.Time{})
+		err = r.raw.Wait(0)
 	}
 	if err != nil {
 		_ = r.raw.Close()
-		return nil, err //nolint:wrapcheck // the key's and proto's errors are read as they are.
+		return nil, err
 	}
 	return conn, nil
 }

@@ -11,13 +11,16 @@ import (
 	"slices"
 	"time"
 
+	"github.com/orderofdan/redit/internal/idle"
+
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
 )
 
-// How long redit waits for the helper: to open the editor, to return the
-// edited content, and to take the last message.
+// How long redit waits for the helper without a byte moving (idle.Conn), so
+// a large session on a slow link takes as long as it needs: to open the
+// editor, to return the edited content, and to take the last message.
 const (
 	openTimeout   = time.Minute
 	fetchTimeout  = 30 * time.Second
@@ -284,7 +287,7 @@ type session struct {
 	ed         Editor
 	ctx        context.Context //nolint:containedctx // the session's lifetime, ended by a signal.
 	conn       *proto.Conn
-	raw        net.Conn
+	raw        *idle.Conn
 	targets    []target
 	computer   string      // the helper's computer, named when it is not proven
 	copies     []core.Copy // the callers' copies among the files, said when they open
@@ -357,7 +360,7 @@ func (s *session) listen() <-chan struct{} {
 	}
 	if s.read == nil {
 		// The question has no time limit; the next exchange sets one.
-		_ = s.raw.SetReadDeadline(time.Time{})
+		_ = s.raw.Wait(0)
 		read, wake := make(chan received, 1), make(chan struct{})
 		go func() {
 			m, err := s.conn.Receive()
@@ -577,22 +580,23 @@ func notWrittenEnd(targets []target, batch *BatchError) (proto.Outcome, []string
 	}
 }
 
-// exchange sends a message and waits, up to the timeout or until a signal
-// cancels the session, for a reply of the wanted type.
+// exchange sends a message and waits for a reply of the wanted type, until
+// the connection moves nothing for the timeout or a signal cancels the
+// session.
 func (s *session) exchange(
 	m proto.Message,
 	timeout time.Duration,
 	want proto.Type,
 ) (proto.Message, error) {
-	if err := s.raw.SetDeadline(time.Now().Add(timeout)); err != nil {
-		return proto.Message{}, err //nolint:wrapcheck // read by the session's problem lines.
+	if err := s.raw.Wait(timeout); err != nil {
+		return proto.Message{}, err
 	}
 	// A signal ends the wait at once. Before returning, the exchange waits for
 	// that to have happened, so it cannot cut short the next deadline.
 	ended := make(chan struct{})
 	stopWaiting := context.AfterFunc(s.ctx, func() {
 		defer close(ended)
-		_ = s.raw.SetDeadline(time.Now())
+		s.raw.Stop()
 	})
 	defer func() {
 		if !stopWaiting() {
@@ -614,7 +618,7 @@ func (s *session) exchange(
 // edited copy. The outcome is already decided, so a helper that is gone, or
 // stopped reading, changes nothing: the message gets a few seconds at most.
 func (s *session) finish(outcome proto.Outcome) {
-	if s.raw.SetDeadline(time.Now().Add(finishTimeout)) == nil {
+	if s.raw.Wait(finishTimeout) == nil {
 		_ = s.conn.Send(proto.Message{Type: proto.TypeDone, Outcome: outcome})
 	}
 }

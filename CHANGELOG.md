@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- A large edit of many files over a slow connection takes as long as it needs: redit and redit-local give up only when the connection stalls for 30 seconds or more.
 - An `editor_command` of `open -a APP` on macOS is named after the app, such as TextEdit, in redit's and redit-local's lines.
 - redit opens at most 20 files at once, and redit-local run runs at most 20 sessions at once, each saying so plainly when asked for more.
 - `redit-local doctor` says whether redit-local run starts when you log in, and when what starts it is out of date or switched off in Task Manager, with the command that fixes it.
