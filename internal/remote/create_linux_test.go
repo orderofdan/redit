@@ -48,9 +48,9 @@ func TestEditCreates(t *testing.T) {
 		status      int
 		last        string
 	}{
-		{"applied", "new\n", []string{"\r"}, 0, output.Saved("new.conf", core.Repairs{})},
+		{"applied", "new\n", []string{"\r"}, 0, output.Created("new.conf", core.Repairs{})},
 		{"cancelled", "new\n", []string{"c"}, 1, output.Cancelled([]string{"new.conf"})},
-		{"left empty", "", []string{"\r", "\r"}, 0, output.Unchanged([]string{"new.conf"})},
+		{"left empty", "", []string{"\r", "\r"}, 0, output.NotCreated([]string{"new.conf"})},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -108,6 +108,9 @@ func TestEditCreateConflict(t *testing.T) {
 			e.answer(t, "\r")
 			e.waitForScreen(t, output.Conflict([]string{"new.conf"}, 1))
 			e.answer(t, key)
+			if key == "o" { // written over theirs, not made
+				e.waitForScreen(t, output.Saved("new.conf", core.Repairs{}))
+			}
 			want := map[string]string{"o": "new\n", "c": "theirs\n"}[key]
 			wantStatus := map[string]int{"o": 0, "c": 1}[key]
 			if status := e.finish(t); status != wantStatus || readTestFile(t, file) != want {
@@ -148,6 +151,67 @@ func TestEditCreateAsks(t *testing.T) {
 			e.waitForScreen(t, output.Opened([]string{"hosts", "new.conf"}, "Fake", "", nil, false))
 			e.answer(t, "c")
 			e.finish(t)
+		})
+	}
+}
+
+// Among other files, a new file's end is said apart from the others', in
+// the order of the files: saved and left empty, both unchanged, both written.
+func TestEditCreateAmongOthers(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		replies []string
+		keys    []string
+		lines   []string
+	}{
+		{
+			"saved and left empty",
+			[]string{"edited\n", ""},
+			[]string{"\r"},
+			[]string{
+				output.Saved("hosts", core.Repairs{}),
+				output.NotCreated([]string{"new.conf"}),
+			},
+		},
+		{
+			"both unchanged",
+			[]string{"old\n", ""},
+			[]string{"\r", "\r"},
+			[]string{output.Unchanged([]string{"hosts"}), output.NotCreated([]string{"new.conf"})},
+		},
+		{
+			"both written",
+			[]string{"edited\n", "new\n"},
+			[]string{"\r"},
+			[]string{
+				output.Saved("hosts", core.Repairs{}),
+				output.Created("new.conf", core.Repairs{}),
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newFakeHelper(make([]byte, proto.KeySize))
+			h.replies = [][]string{tt.replies}
+			e := newEditTest(t, h)
+			file := filepath.Join(t.TempDir(), "new.conf")
+			e.start(e.file, file)
+			e.waitForScreen(t, output.Opened([]string{"hosts", "new.conf"}, "Fake", "", nil, false))
+			for i, key := range tt.keys {
+				if i > 0 {
+					e.waitForScreen(t, output.NothingChanged([]string{"hosts", "new.conf"}))
+				}
+				e.answer(t, key)
+			}
+			if status := e.finish(t); status != 0 {
+				t.Fatalf("status %d, problems %q", status, e.errs.String())
+			}
+			e.waitForScreen(t, strings.Join(tt.lines, "\r\n"))
+			if _, err := os.Stat(file); (tt.replies[1] == "") != errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("the new file: %v", err)
+			}
 		})
 	}
 }

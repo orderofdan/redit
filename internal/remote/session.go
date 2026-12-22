@@ -421,15 +421,16 @@ func (s *session) names() []string {
 	return names
 }
 
-// newNames names the files that do not exist yet.
-func (s *session) newNames() []string {
-	var names []string
-	for _, t := range s.targets {
+// splitNew names the targets that existed and, apart, the new ones.
+func splitNew(targets []target) (existing, fresh []string) {
+	for _, t := range targets {
 		if t.isNew {
-			names = append(names, t.name)
+			fresh = append(fresh, t.name)
+		} else {
+			existing = append(existing, t.name)
 		}
 	}
-	return names
+	return existing, fresh
 }
 
 // run sends the files, then asks until the user decides.
@@ -450,8 +451,8 @@ func (s *session) run(line int) int {
 		return s.ed.problem(OpenProblem(s.names(), err))
 	}
 	s.waits = opened.Waits
-	if created := s.newNames(); len(created) > 0 {
-		s.ed.say(output.NewFiles(created))
+	if _, fresh := splitNew(s.targets); len(fresh) > 0 {
+		s.ed.say(output.NewFiles(fresh))
 	}
 	s.ed.say(output.Opened(s.names(), opened.Editor, s.computer, s.copies, s.waits))
 	for {
@@ -549,7 +550,13 @@ func (s *session) apply() (int, bool) {
 		return 0, false
 	default:
 		s.finish(proto.OutcomeUnchanged)
-		s.ed.say(output.Unchanged(s.names()))
+		existing, fresh := splitNew(s.targets)
+		if len(existing) > 0 {
+			s.ed.say(output.Unchanged(existing))
+		}
+		if len(fresh) > 0 {
+			s.ed.say(output.NotCreated(fresh))
+		}
 		return exitOK, true
 	}
 }
@@ -574,7 +581,7 @@ func (s *session) decide(files []proto.File) ([]core.Decision, bool) {
 // failure or a cancel, so the helper keeps the copies, and the status 1.
 func (s *session) write(decisions []core.Decision) int {
 	var changes []Change
-	var unchanged []string
+	var unchanged []target
 	for i, decision := range decisions {
 		t := s.targets[i]
 		if decision.Changed {
@@ -583,22 +590,41 @@ func (s *session) write(decisions []core.Decision) int {
 				Change{File: t.file, Content: decision.Content, Original: t.original, New: t.isNew},
 			)
 		} else {
-			unchanged = append(unchanged, t.name)
+			unchanged = append(unchanged, t)
 		}
 	}
 	if status, written := s.writeAll(changes); !written {
 		return status
 	}
 	s.finish(proto.OutcomeSaved)
+	s.sayWritten(decisions, changes, unchanged)
+	return exitOK
+}
+
+// sayWritten says how each file ended after a write: Created for a new file
+// redit made, and Saved for the others, a new one too when the user agreed
+// to write over a file that appeared meanwhile; then the files left alone,
+// those that existed apart from new ones left empty.
+func (s *session) sayWritten(decisions []core.Decision, changes []Change, unchanged []target) {
+	agreed := map[string]bool{}
+	for _, c := range changes {
+		agreed[c.File] = c.Agreed
+	}
 	for i, decision := range decisions {
-		if decision.Changed {
-			s.ed.say(output.Saved(s.targets[i].name, decision.Repairs))
+		switch t := s.targets[i]; {
+		case decision.Changed && t.isNew && !agreed[t.file]:
+			s.ed.say(output.Created(t.name, decision.Repairs))
+		case decision.Changed:
+			s.ed.say(output.Saved(t.name, decision.Repairs))
 		}
 	}
-	if len(unchanged) > 0 {
-		s.ed.say(output.AlsoUnchanged(unchanged))
+	existing, fresh := splitNew(unchanged)
+	if len(existing) > 0 {
+		s.ed.say(output.AlsoUnchanged(existing))
 	}
-	return exitOK
+	if len(fresh) > 0 {
+		s.ed.say(output.NotCreated(fresh))
+	}
 }
 
 // writeAll writes the changes, asking before it writes over a file that
