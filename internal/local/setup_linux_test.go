@@ -44,12 +44,13 @@ func runSetup(t *testing.T, s Setup, answers string, program []byte) setupRun {
 }
 
 // wantAllDone fails the test unless setup made all the changes it listed,
-// as many as given, and said it was done. A new server takes five: this
+// as many as given, and said it was done, naming redit-local ssh when it
+// wrote the Match form (tagged). A new server takes five: this
 // computer's key, redit, the key on the server, the startup file's lines and
 // the config's lines.
-func wantAllDone(t *testing.T, host string, changes int, r setupRun) {
+func wantAllDone(t *testing.T, host string, changes int, r setupRun, tagged bool) {
 	t.Helper()
-	if r.status != exitOK || !strings.HasSuffix(r.out, output.SetupDone(host)+"\n") ||
+	if r.status != exitOK || !strings.HasSuffix(r.out, output.SetupDone(host, tagged)+"\n") ||
 		strings.Count(r.out, "Change: ") != changes {
 		t.Fatalf("setup: status %d, said %q, errors %q", r.status, r.out, r.errors)
 	}
@@ -78,7 +79,7 @@ func TestSetupThroughSSH(t *testing.T) {
 		Server:     srv,
 		Resolve:    resolve,
 	}
-	wantAllDone(t, base.Host, 4, runSetup(t, base, strings.Repeat("y\n", 4), testProgram))
+	wantAllDone(t, base.Host, 4, runSetup(t, base, strings.Repeat("y\n", 4), testProgram), false)
 	if info, statErr := os.Stat(
 		filepath.Join(local, "key"),
 	); statErr != nil ||
@@ -114,7 +115,7 @@ func TestSetupOddHome(t *testing.T) {
 	if status := s.Run(
 		t.Context(),
 	); status != exitOK ||
-		!strings.HasSuffix(s.out.String(), output.SetupDone("web1")+"\n") {
+		!strings.HasSuffix(s.out.String(), output.SetupDone("web1", false)+"\n") {
 		t.Errorf("status %d, said %q, errors %q", status, s.out, s.err)
 	}
 	written, _ := readTestFile(s.ConfigFile)

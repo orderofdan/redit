@@ -327,6 +327,7 @@ type configChange struct {
 	existed      bool
 	changed      bool
 	agreed       bool
+	tagged       bool // the lines are in the Match form, which redit-local ssh needs
 	question     string
 	socket       string
 }
@@ -389,6 +390,7 @@ func (s *Setup) planConfig(p core.Probe, tagged bool) (configChange, bool) {
 		updated: updated,
 		existed: existed,
 		changed: changed,
+		tagged:  tagged,
 		question: output.ChangeConfig(
 			s.ConfigFile,
 			s.Host,
@@ -428,7 +430,7 @@ func (s *Setup) apply(ctx context.Context, in core.Install, config configChange)
 	if s.agreed < s.needed {
 		s.say(output.SetupPartly(s.Host))
 	} else {
-		s.say(output.SetupDone(s.Host))
+		s.say(output.SetupDone(s.Host, config.tagged))
 	}
 	return exitOK
 }

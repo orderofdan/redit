@@ -1,9 +1,9 @@
 ---
-id: DRAFT-17
-title: Limit the number of files one redit session opens
-status: Draft
+id: RD-19
+title: doctor reports whether redit-local starts at login
+status: To Do
 assignee: []
-created_date: '2026-12-20T19:07:54Z'
+created_date: '2026-12-21T19:09:45Z'
 labels: []
 dependencies: []
 ---
@@ -11,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From the RD-3.1 review: redit /etc/*.conf on a server of small files sends them all, and with classic Notepad or several_files = windows each opens a window, dozens at once for a screen reader user; thousands of long paths can also pass the frame limit. Add a maximum in proto, checked by redit before sending and by the helper, with a problem line. The owner chooses the number.
+redit-local doctor says whether login is on, whether the Run value names the redit-local.exe that runs doctor, and whether Task Manager switched the start off, with the command that fixes each (from the review of RD-4.3.1.2).
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done

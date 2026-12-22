@@ -1,11 +1,13 @@
 ---
-id: DRAFT-13
+id: RD-16
 title: >-
   Refuse a local key others can read, and share key reading between redit and
   redit-local
-status: Draft
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-19T18:15:52Z'
+updated_date: '2026-12-22T01:05:00Z'
 labels: []
 dependencies: []
 ---
@@ -31,3 +33,12 @@ From the RD-2.4.4 review: redit refuses a key on the server that other users can
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. A check per system of whether others can read a file: group or other bits on macOS and Linux; on Windows an allow entry that grants reading to anyone but the user, SYSTEM or Administrators, the accounts OpenSSH for Windows also allows on a private key, skipping inherit-only entries, and a missing access list counts as shared.
+2. ReadKey refuses such a key with errKeyNotPrivate, said through LocalKeyNotValid (other users can read it; run setup again, which makes a new key); setup offers to replace it as it does a broken key; doctor reports it.
+3. Tests on each system: a private key is read; a shared one is refused (Unix mode 0644; Windows an access list granting Everyone read); setup offers to replace it.
+4. The sharing of key reading with redit's side is weighed in the notes.
+<!-- SECTION:PLAN:END -->

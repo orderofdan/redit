@@ -358,10 +358,17 @@ func SetupNothingAgreed(host string) string {
 }
 
 // SetupDone says setup made the changes, and how to use redit now.
-func SetupDone(host string) string {
-	return "Done: " + host + " is set up for redit. Start redit-local run on this computer, connect with ssh " + host +
+func SetupDone(host string, tagged bool) string {
+	done := "Done: " + host + " is set up for redit. Start redit-local run on this computer, connect with ssh " + host +
 		", and edit a file there with ~/.local/bin/redit FILE."
+	if tagged {
+		done += " Connecting with redit-local ssh " + host + " instead " + ownSocket + "."
+	}
+	return done
 }
+
+// ownSocket says what redit-local ssh does, the same way everywhere.
+const ownSocket = "gives each connection a socket of its own"
 
 // SetupPartly says setup made only some of the changes, so redit may not work.
 func SetupPartly(host string) string {

@@ -50,11 +50,12 @@ func TestEditThroughSSHD(t *testing.T) {
 		Host: testHost, Name: name, Port: freePort(t), KeyFile: keyFile, ConfigFile: srv.config,
 		Server: SSH{Host: testHost}, Resolve: ResolveWithSSH, SSHVersions: SSHVersionsWithSSH,
 	}
-	wantAllDone(t, testHost, 5, runSetup(t, setup, strings.Repeat("y\n", 5), redit))
+	tagged := tagsWork(t.Context(), SSHVersionsWithSSH)
+	wantAllDone(t, testHost, 5, runSetup(t, setup, strings.Repeat("y\n", 5), redit), tagged)
 	// With an ssh that knows tags, as Ubuntu's does, the edits below go
 	// through setup's Match form.
-	if config, _ := os.ReadFile(srv.config); tagsWork(t.Context(), SSHVersionsWithSSH) &&
-		!core.HasTaggedBlock(string(config), testHost) {
+	config, _ := os.ReadFile(srv.config)
+	if tagged && !core.HasTaggedBlock(string(config), testHost) {
 		t.Errorf("setup wrote no Match form with an ssh that knows tags: %q", config)
 	}
 	loginEditor(t, srv)
@@ -128,7 +129,7 @@ func TestEditThroughSSHD(t *testing.T) {
 		})
 	}
 	callers(t, editorRan, editor)
-	if tagsWork(t.Context(), SSHVersionsWithSSH) {
+	if tagged {
 		throughOwnSocket(t, name, editorRan, editor)
 	} else {
 		t.Log("redit-local ssh is not tried: an ssh here is older than 9.4")
