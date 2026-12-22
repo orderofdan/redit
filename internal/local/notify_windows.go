@@ -2,7 +2,6 @@ package local
 
 import (
 	"fmt"
-	"runtime"
 	"syscall"
 	"unsafe"
 
@@ -75,7 +74,7 @@ func systemNotify(text string, _ bool) error {
 	if err := registerToastApp(); err != nil {
 		return err
 	}
-	return withWinRT(func() error {
+	return withMTA(func() error {
 		t, err := newToast(toastAppID, text)
 		if err != nil {
 			return err
@@ -104,21 +103,6 @@ func registerToastApp() error {
 		return fmt.Errorf("register redit-local for notifications: %w", err)
 	}
 	return nil
-}
-
-// withWinRT runs f on one thread with the Windows Runtime started there.
-func withWinRT(f func() error) error {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	const multithreaded, changedMode = 1, 0x80010106 // RO_INIT_MULTITHREADED, RPC_E_CHANGED_MODE
-	hr, _, _ := roInitialize.Call(multithreaded)
-	switch {
-	case int32(hr) >= 0:
-		defer roUninitialize.Call() //nolint:errcheck // returns nothing.
-	case uint32(hr) != changedMode: // the thread has it already, which serves
-		return fmt.Errorf("start the Windows Runtime: %w", hresult(hr))
-	}
-	return f()
 }
 
 // A toast is a toast notification and the notifier that shows it.
