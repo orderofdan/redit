@@ -135,12 +135,9 @@ func (h *Helper) session(s *serving, conn *proto.Conn, raw *idle.Conn, open prot
 	if record != nil {
 		defer s.finished(record)
 	}
-	if record == nil || s.ctx.Err() != nil { // stopping or full: no new sessions
-		switch {
-		case full:
-			h.problemLine(output.HelperNotOpenedTooMany(names, open.Host, maxSessions))
-		case record == nil:
-			h.problemLine(output.HelperNotOpenedStopping(names, open.Host))
+	if line, refused := h.refusal(s, record != nil, full, names, open.Host); refused {
+		if line != "" {
+			h.problemLine(line)
 		}
 		// redit reports it either way
 		_ = out.send(proto.Message{Type: proto.TypeError, Code: proto.CodeNotOpened})
@@ -195,6 +192,24 @@ type openSession struct {
 	session *Session
 	editor  EditorRule
 	closed  <-chan struct{}
+}
+
+// refusal says whether the helper opens no new session, and the line that
+// says why, if any: it already runs as many as it may, it is stopping, or
+// as many sessions whose connection dropped have left their copies as it
+// keeps waiting.
+func (h *Helper) refusal(s *serving, begun, full bool, names []string, host string) (string, bool) {
+	switch {
+	case full:
+		return output.HelperNotOpenedTooMany(names, host, maxSessions), true
+	case !begun:
+		return output.HelperNotOpenedStopping(names, host), true
+	case s.ctx.Err() != nil:
+		return "", true
+	case CountDropped(h.Sessions, time.Now()) >= maxDropped:
+		return output.HelperNotOpenedDropped(names, host, maxDropped, h.Sessions), true
+	}
+	return "", false
 }
 
 // open makes the session's folder, writes the files and starts the editor. A
@@ -340,8 +355,12 @@ func (h *Helper) finish(
 	outcome proto.Outcome,
 ) {
 	if outcome != proto.OutcomeSaved && outcome != proto.OutcomeUnchanged {
+		why := keptBecause(ctx, outcome)
+		if why == output.KeptConnectionEnded {
+			_ = s.MarkDropped() // unmarked, it is not counted, as the copies stay either way
+		}
 		_ = s.Close() // the folder stays; only the handle goes
-		h.say(output.HelperKept(names, s.Files, keptBecause(ctx, outcome)))
+		h.say(output.HelperKept(names, s.Files, why))
 		return
 	}
 	removeErr := s.Remove()

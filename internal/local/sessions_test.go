@@ -157,3 +157,50 @@ func TestFillFails(t *testing.T) {
 		t.Error("a session was filled over a file named 1")
 	}
 }
+
+// leaveDropped makes count session folders under root as sessions whose
+// connection dropped leave them.
+func leaveDropped(t *testing.T, root string, count int) {
+	t.Helper()
+	for i := range count {
+		s, err := NewSession(
+			root,
+			[]string{"/etc/hosts"},
+			time.Now().Add(-time.Duration(i)*time.Second),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.MarkDropped(); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Only the folders of sessions whose connection dropped are counted, and
+// only those not yet as old as RemoveOld removes.
+func TestCountDropped(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	now := time.Now()
+	if got := CountDropped(filepath.Join(root, "none"), now); got != 0 {
+		t.Errorf("no folder: %d", got)
+	}
+	leaveDropped(t, root, 3)
+	kept, err := NewSession(root, []string{"/etc/hosts"}, now.Add(time.Hour)) // a cancel's
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = kept.Close()
+	old, err := NewSession(root, []string{"/etc/hosts"}, now.Add(-sessionAge-time.Hour))
+	if err != nil || old.MarkDropped() != nil {
+		t.Fatal("could not leave an old marked folder")
+	}
+	_ = old.Close()
+	if got := CountDropped(root, now); got != 3 {
+		t.Errorf("counted %d, want 3", got)
+	}
+}

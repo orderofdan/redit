@@ -73,6 +73,19 @@ func TestStopLines(t *testing.T) {
 				"Start redit-local run again once it has stopped, then run redit again.",
 		},
 		{
+			"not opened, dropped",
+			HelperNotOpenedDropped(
+				[]string{"hosts"},
+				"web1",
+				100,
+				"/home/u/.local/state/redit/sessions",
+			),
+			"Problem: redit-local run did not open hosts from web1, because 100 sessions whose connection dropped " +
+				"have left their copies, the most it allows before it opens more. Look at the session folders in " +
+				"/home/u/.local/state/redit/sessions that hold a file named dropped, delete those you do not need, " +
+				"then run redit again; each goes by itself 14 days after it was made.",
+		},
+		{
 			"not opened with too many sessions",
 			HelperNotOpenedTooMany(one, "web1", 20),
 			"Problem: redit-local run did not open hosts from web1, because it already runs 20 sessions, the most " +

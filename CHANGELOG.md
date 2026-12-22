@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- redit-local run refuses new sessions, saying why, once 100 sessions whose connection dropped in the last 14 days have left their copies.
 - When a write did not finish, because of a crash or a power cut, the next redit run on that server says which file and offers to put its original back.
 - redit-local setup and doctor say when the server's /usr/local/bin/redit differs from the redit they install, or is a link or could be changed by someone other than root, with the command that replaces it.
 - When a copy of redit such as /usr/local/bin/redit is too old for redit-local, redit names it and gives the command that updates it from the one setup installs.

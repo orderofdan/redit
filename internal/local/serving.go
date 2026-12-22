@@ -67,9 +67,17 @@ func (s *serving) greeted(raw net.Conn) {
 
 // maxSessions is the most sessions the helper runs at once, and so the most
 // sets of editor windows open from redit at once (owner's 20 for files,
-// 2026-12-21, taken for sessions too). It does not bound the folders kept
-// from sessions whose connection ended, which RemoveOld clears.
+// 2026-12-21, taken for sessions too). The folders kept from sessions whose
+// connection dropped are bounded by maxDropped.
 const maxSessions = 20
+
+// maxDropped is how many session folders left by connections that dropped,
+// in the last 14 days, may wait before redit-local refuses new sessions; it
+// deletes no edited copy to make room (owner, 2026-12-22, RD-40). Sessions
+// that redit cancels, or that fail, keep unmarked folders, so this bounds
+// dropped connections only. Up to maxSessions running together may each see
+// one fewer and open.
+const maxDropped = 100
 
 // begin records a session as open, in the same step that checks for a stop,
 // so a stop either sees the session or the session sees the stop; nil when

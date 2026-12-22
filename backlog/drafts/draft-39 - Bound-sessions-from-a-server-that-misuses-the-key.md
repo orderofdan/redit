@@ -1,9 +1,9 @@
 ---
-id: DRAFT-27
-title: Bound the folders kept from sessions whose connection ended
+id: DRAFT-39
+title: Bound sessions from a server that misuses the key
 status: Draft
 assignee: []
-created_date: '2026-12-22T03:00:04Z'
+created_date: '2026-12-22T16:59:49Z'
 labels: []
 dependencies: []
 ---
@@ -11,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From the review of RD-20: the helper runs at most 20 sessions at once, but a session whose connection ends keeps its folder (KeptConnectionEnded) until RemoveOld clears it after 14 days, so a server holding the key could open 20 sessions, drop them, and repeat, making kept folders and starting editors without end. Decide whether to bound the kept folders or the sessions per minute.
+From the review of RD-40: the 100-folder limit counts dropped connections only. A broken-into server holding the key controls redit's messages, so it can cancel or fail its sessions, which keep unmarked folders, or report them saved, which deletes the folder and leaves the editor windows open; it is bounded only by 20 sessions at once. Ask the owner whether to count every kept folder or limit sessions per minute, and whether to notify once per crossing rather than per refusal.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done

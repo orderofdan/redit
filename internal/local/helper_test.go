@@ -219,6 +219,13 @@ func TestHelperSession(t *testing.T) {
 			if _, err := os.Stat(copyFile); (err == nil) != tt.kept {
 				t.Errorf("the copy is there: %v, want %v", err == nil, tt.kept)
 			}
+			// Only a dropped connection marks the folder it leaves (RD-40).
+			mark := filepath.Join(filepath.Dir(filepath.Dir(copyFile)), droppedMark)
+			if _, err := os.Stat(
+				mark,
+			); (err == nil) != (tt.kept && tt.why == output.KeptConnectionEnded) {
+				t.Errorf("marked as dropped: %v", err == nil)
+			}
 		})
 	}
 }

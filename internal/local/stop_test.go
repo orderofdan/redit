@@ -552,3 +552,50 @@ func TestDisplayPathsFit(t *testing.T) {
 		t.Errorf("a name of %d bytes, ending %q", len(name), name[len(name)-12:])
 	}
 }
+
+// Once as many folders of sessions whose connection dropped are waiting as
+// the helper allows, it refuses a new session with not-opened and says why
+// and where, deleting none of them; one fewer, and it opens.
+func TestHelperRefusesPastDropped(t *testing.T) {
+	h := startHelper(t)
+	leaveDropped(t, h.Sessions, maxDropped-1)
+	open := proto.Message{
+		Type:  proto.TypeOpen,
+		Host:  "web1",
+		Files: []proto.File{{Path: "/etc/hosts", Content: []byte("a\n")}},
+	}
+	conn, _, err := h.connect(t, h.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened := exchange(t, conn, open); opened.Type != proto.TypeOpened {
+		t.Fatalf("one fewer than the most: %+v, want opened", opened)
+	}
+	h.out.next(t) // Opened
+	h.waitForEditor(t)
+	if err = conn.Send(
+		proto.Message{Type: proto.TypeDone, Outcome: proto.OutcomeCancelled},
+	); err != nil {
+		t.Fatal(err)
+	}
+	h.out.next(t) // Cancelled, kept unmarked
+	leaveDropped(t, h.Sessions, 1)
+	again, _, err := h.connect(t, h.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = again.Send(open); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := again.Receive(); !proto.Reported(err, proto.CodeNotOpened) {
+		t.Errorf("got %v, want not-opened", err)
+	}
+	says(
+		t,
+		h.errs,
+		output.HelperNotOpenedDropped([]string{"hosts"}, "web1", maxDropped, h.Sessions),
+	)
+	if got := CountDropped(h.Sessions, time.Now()); got != maxDropped {
+		t.Errorf("%d marked folders, want all %d kept", got, maxDropped)
+	}
+}
