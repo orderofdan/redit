@@ -58,18 +58,18 @@ func TestWriteUndone(t *testing.T) {
 }
 
 // limitedWrite is the child's part, in the parent's temporary folder: limit
-// file sizes to 64 bytes, then write the file "a" within that, and more than
-// that over the file "hosts".
+// file sizes to 1 KiB, room for the kept originals' records, then write the
+// file "a" within that, and more than that over the file "hosts".
 func limitedWrite() {
 	signal.Ignore(syscall.SIGXFSZ) // return EFBIG instead of stopping the process
-	limit := &syscall.Rlimit{Cur: 64, Max: 64}
+	limit := &syscall.Rlimit{Cur: 1024, Max: 1024}
 	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, limit); err != nil {
 		_, _ = os.Stdout.WriteString("setrlimit: " + err.Error() + "\n")
 		os.Exit(1)
 	}
 	err := WriteAll([]Change{
 		{File: "a", Content: []byte("new\n"), Original: []byte("old\n")},
-		{File: "hosts", Content: []byte(strings.Repeat("new\n", 100)), Original: []byte("old\n")},
+		{File: "hosts", Content: []byte(strings.Repeat("new\n", 400)), Original: []byte("old\n")},
 	}, "copies", nil)
 	batch, ok := errors.AsType[*BatchError](err)
 	if undone, isUndone := errors.AsType[*UndoneError](

@@ -209,6 +209,73 @@ func TestRedit(t *testing.T) {
 			"Not created: a.conf and b.conf were left empty.",
 		},
 		{
+			"interrupted",
+			Interrupted("/etc/hosts", "/root/.redit/copies/hosts.123"),
+			"Kept: a write of /etc/hosts did not finish, so it may be incomplete; its original is kept at " +
+				"/root/.redit/copies/hosts.123. Press R to put the original back, D to delete the kept copy, " +
+				"or Enter to leave it for now.",
+		},
+		{"restored", Restored("/etc/hosts"), "Restored: /etc/hosts holds its original again."},
+		{
+			"interrupted, damaged",
+			InterruptedDamaged("/etc/hosts", "/root/.redit/copies/hosts.123"),
+			"Kept: a write of /etc/hosts did not finish, and the copy of its original kept at " +
+				"/root/.redit/copies/hosts.123 is damaged, so redit does not put it back. " +
+				"Press D to delete the kept copy, or Enter to leave it for now.",
+		},
+		{
+			"interrupted, part of a session",
+			InterruptedPartial("/etc/a.conf", "/root/.redit/copies/a.conf.123"),
+			"Kept: /etc/a.conf holds your edit, but a write of the other files edited with it did not finish; its " +
+				"original is kept at /root/.redit/copies/a.conf.123. Press R to put the original back, undoing your " +
+				"edit there, D to delete the kept copy, or Enter to leave it for now.",
+		},
+		{
+			"interrupted, finished",
+			InterruptedFinished("/etc/hosts", "/root/.redit/copies/hosts.123"),
+			"Kept: a write of /etc/hosts finished, but redit stopped before it removed the original it kept at " +
+				"/root/.redit/copies/hosts.123. Press R to put the original back, undoing your edit there, " +
+				"D to delete the kept copy, or Enter to leave it for now.",
+		},
+		{
+			"restore changed",
+			RestoreChanged("/etc/hosts", "/root/.redit/copies/hosts.123"),
+			"Problem: redit could not put the original of /etc/hosts back, because /etc/hosts was changed or replaced " +
+				"while redit asked. It stays kept at /root/.redit/copies/hosts.123; redit asks again next time.",
+		},
+		{
+			"interrupted, gone",
+			InterruptedGone("/etc/hosts", "/root/.redit/copies/hosts.123"),
+			"Kept: a write of /etc/hosts did not finish, and /etc/hosts is gone now; its original is kept at " +
+				"/root/.redit/copies/hosts.123. Press D to delete the kept copy, or Enter to leave it for now.",
+		},
+		{
+			"interrupted, changed",
+			InterruptedChanged("/etc/hosts", "/root/.redit/copies/hosts.123"),
+			"Kept: a write of /etc/hosts did not finish, and /etc/hosts was changed or replaced since; its original is " +
+				"kept at " +
+				"/root/.redit/copies/hosts.123. Press D to delete the kept copy, or Enter to leave it for now.",
+		},
+		{
+			"interrupted, a caller's copy",
+			InterruptedCopy("/etc/hosts", "/var/tmp/hostsXYZ", "/root/.redit/copies/hostsXYZ.123"),
+			"Kept: a write of /etc/hosts, through the copy /var/tmp/hostsXYZ that its program made, did not finish; " +
+				"/etc/hosts may be incomplete if that program installed the copy. Its original is kept at " +
+				"/root/.redit/copies/hostsXYZ.123. Press D to delete the kept copy, or Enter to leave it for now.",
+		},
+		{"kept deleted", KeptDeleted("/etc/hosts"), "Deleted: the kept original of /etc/hosts."},
+		{
+			"kept left",
+			KeptLeft("/etc/hosts"),
+			"Left: the kept original of /etc/hosts; redit asks again next time.",
+		},
+		{
+			"restore failed",
+			RestoreFailed("/etc/hosts", "/root/.redit/copies/hosts.123", diskFull),
+			"Problem: redit could not put the original of /etc/hosts back (no space left on device). " +
+				"It stays kept at /root/.redit/copies/hosts.123; redit asks again next time.",
+		},
+		{
 			"one new file",
 			NewFiles([]string{"x.conf"}),
 			"New: x.conf does not exist yet; redit creates it when you apply.",
@@ -327,8 +394,8 @@ func TestRedit(t *testing.T) {
 			"not put back",
 			NotPutBack("/etc/a.conf", "/home/u/.redit/copies/a.conf.123", diskFull),
 			"Problem: redit could not put the original of /etc/a.conf back (no space left on device), so it may be " +
-				"incomplete, while the other files are unchanged. Your edited copy stays on your computer. The original is kept; " +
-				"put it back with: cp /home/u/.redit/copies/a.conf.123 /etc/a.conf",
+				"incomplete, while the other files are unchanged. Your edited copy stays on your computer. The original is " +
+				"kept; put it back with: cp /home/u/.redit/copies/a.conf.123 /etc/a.conf",
 		},
 		{
 			"choose one computer",
@@ -683,6 +750,9 @@ func checkSpoken(t *testing.T, line string) {
 		"Kept: ",
 		"Choose: ",
 		"Create: ",
+		"Restored: ",
+		"Deleted: ",
+		"Left: ",
 		"Created ",
 		"Not created: ",
 		"New: ",

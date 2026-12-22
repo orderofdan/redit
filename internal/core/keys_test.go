@@ -82,6 +82,26 @@ func TestCreateAnswerOf(t *testing.T) {
 	})
 }
 
+func TestRestoreAnswerOf(t *testing.T) {
+	t.Parallel()
+	testAnswers(t, func(chunk []byte) Answer { return RestoreAnswerOf(chunk, true) }, []answerTest{
+		{"r", "r", Apply},
+		{"R", "R", Apply},
+		{"d", "d", Delete},
+		{"D", "D", Delete},
+		{"Enter leaves it", "\r", Cancel},
+		{"c leaves it", "c", Cancel},
+		{"Ctrl+C leaves it", "\x03", Cancel},
+		{"Escape leaves it", "\x1b", Cancel},
+		{"a pasted r and Enter", "r\r", NoAnswer},
+		{"another key", "y", NoAnswer},
+	})
+	// Where putting it back is not offered, R does nothing.
+	if got := RestoreAnswerOf([]byte("r"), false); got != NoAnswer {
+		t.Errorf("r where R is not offered: %v", got)
+	}
+}
+
 func TestChoiceOf(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

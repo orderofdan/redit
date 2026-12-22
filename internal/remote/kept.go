@@ -1,0 +1,362 @@
+package remote
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/orderofdan/redit/internal/core"
+	"github.com/orderofdan/redit/internal/output"
+)
+
+// A keptWrite is an original kept for a write that did not finish, cut off
+// by a crash, a kill or a power cut, or failed and not put back: the kept
+// copy, its record, and the record's file, held open with its lock so no
+// other run acts on it meanwhile (RD-39).
+type keptWrite struct {
+	kept   string
+	record core.KeptRecord
+	lock   *os.File
+}
+
+// keptWrites finds the kept originals whose records are not locked by a
+// write in progress, are this server's, and still have their copy; a record
+// whose copy is gone is removed. Only a copies folder of the user running
+// redit that no one else may use is read, since a record names a file that
+// root may write under sudo; and only records that are files of that user.
+func keptWrites(copies string) []keptWrite {
+	info, err := os.Lstat(copies)
+	if err != nil || !info.IsDir() || !ownedByMe(info) || info.Mode().Perm()&0o077 != 0 {
+		return nil
+	}
+	entries, err := os.ReadDir(copies)
+	if err != nil {
+		return nil
+	}
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		return nil
+	}
+	var found []keptWrite
+	for _, entry := range entries {
+		kept, ok := strings.CutSuffix(filepath.Join(copies, entry.Name()), keptRecord)
+		if !ok {
+			continue
+		}
+		if kw, ok := openKept(kept, host); ok {
+			found = append(found, kw)
+		}
+	}
+	return found
+}
+
+// openKept opens and locks a record, and reads it.
+func openKept(kept, host string) (keptWrite, bool) {
+	name := kept + keptRecord
+	info, err := os.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || !ownedByMe(info) {
+		return keptWrite{}, false
+	}
+	//nolint:gosec // G304: a record in redit's own folder, checked above.
+	f, err := os.OpenFile(name, os.O_RDWR|noFollow, 0)
+	if err != nil {
+		return keptWrite{}, false
+	}
+	text, readErr := io.ReadAll(io.LimitReader(f, 64<<10))
+	r, parsed := core.ParseKeptRecord(string(text))
+	switch {
+	case lockFile(f, false) != nil,
+		readErr != nil,
+		!parsed,
+		r.Host != host: // in progress, or not this one's
+		_ = f.Close()
+		return keptWrite{}, false
+	case !isRegular(kept): // its copy is gone, so there is nothing to offer
+		_ = os.Remove(name)
+		_ = f.Close()
+		return keptWrite{}, false
+	}
+	return keptWrite{kept: kept, record: r, lock: f}, true
+}
+
+// isRegular says whether a name is a regular file, not following a link.
+func isRegular(file string) bool {
+	info, err := os.Lstat(file) //nolint:gosec // G703: a copy in redit's own folder.
+	return err == nil && info.Mode().IsRegular()
+}
+
+// forget removes a kept original and its record, then lets the lock go.
+func (kw keptWrite) forget() {
+	_ = os.Remove(kw.kept + keptRecord)
+	_ = os.Remove(kw.kept)
+	syncFolder(filepath.Dir(kw.kept))
+	_ = kw.lock.Close()
+}
+
+// The states of a kept original's file, which decide what a run offers.
+type keptState int
+
+const (
+	keptHeld     keptState = iota // it holds its original, but another of its session's files holds the edit
+	keptSettled                   // it holds its original: nothing to put back, and nothing lost
+	keptCut                       // it holds something else: the write was cut off
+	keptFinished                  // it holds the new content, as every file of its session's write does
+	keptPartial                   // it holds the new content, but another file of the session's write does not
+	keptGone                      // it is not there
+	keptChanged                   // another file now, a link or something else, larger than redit reads, or changed since
+	keptCopyOnly                  // a caller's copy, which putting back would not repair
+	keptDamaged                   // the kept copy is not the original any more
+)
+
+// changedAfter is how long after the write began a file may have been
+// written by the write itself; a file changed later was changed since, by
+// someone, and putting the original back would undo that.
+const changedAfter = time.Minute
+
+// look is what a kept original's file is now: its state, and what it holds
+// with its information while it is still the file. For a caller's copy,
+// anything but its original is the copy's state, whose question names the
+// real file.
+func (kw keptWrite) look() (keptState, []byte, os.FileInfo) {
+	state, now, info := kw.lookAtFile()
+	if kw.record.Shown != kw.record.File && state != keptSettled {
+		return keptCopyOnly, nil, nil
+	}
+	return state, now, info
+}
+
+// lookAtFile reads the file a record names, without following a link and
+// without waiting on a pipe, while it is still that file, changed only by the
+// write, within changedAfter of its beginning.
+func (kw keptWrite) lookAtFile() (keptState, []byte, os.FileInfo) {
+	r := kw.record
+	switch info, err := os.Lstat(r.File); {
+	case errors.Is(err, fs.ErrNotExist):
+		return keptGone, nil, nil
+	case err != nil || !info.Mode().IsRegular():
+		return keptChanged, nil, nil
+	}
+	f, err := os.OpenFile(r.File, os.O_RDONLY|noFollow|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return keptChanged, nil, nil
+	}
+	defer f.Close() //nolint:errcheck // read only.
+	now, info, err := readRegular(f)
+	if err != nil {
+		return keptChanged, nil, nil
+	}
+	dev, inode := fileID(info)
+	if dev != r.Dev || inode != r.Inode ||
+		info.ModTime().After(time.Unix(r.Written, 0).Add(changedAfter)) {
+		return keptChanged, nil, nil
+	}
+	switch core.Sum(now) {
+	case r.Original:
+		return keptSettled, nil, nil
+	case r.Content:
+		return keptFinished, now, info // partial when another of its session's files is not
+	default:
+		return keptCut, now, info
+	}
+}
+
+// keptLook is a kept original with what its file is now.
+type keptLook struct {
+	keptWrite
+	state keptState
+	now   []byte
+	info  os.FileInfo
+}
+
+// lookAll looks at each kept original, and at each session's files together:
+// a file that holds the new content of a session's write whose other files
+// do not was written partway, and its original is offered, so all or none
+// may hold the edit again; one whose file holds its original is settled only
+// while no file of its session holds the edit, so that a later run still
+// sees the session partway; a kept copy that is not the original is never
+// written back.
+func lookAll(found []keptWrite) []*keptLook {
+	looks := make([]*keptLook, len(found))
+	edited, unedited := map[string]bool{}, map[string]bool{}
+	for i := range found {
+		state, now, info := found[i].look()
+		looks[i] = &keptLook{keptWrite: found[i], state: state, now: now, info: info}
+		if state == keptFinished {
+			edited[found[i].record.Batch] = true
+		} else {
+			unedited[found[i].record.Batch] = true
+		}
+	}
+	for _, l := range looks {
+		switch {
+		case l.state == keptFinished && unedited[l.record.Batch]:
+			l.state = keptPartial
+		case l.state == keptSettled && edited[l.record.Batch]:
+			l.state = keptHeld
+		}
+		if offersRestore(l.state) && !keptIntact(l.kept, l.record.Original) {
+			l.state = keptDamaged
+		}
+	}
+	return looks
+}
+
+// offersRestore says whether R is offered in a state: where the file is
+// still the one written, holding the cut write or the edit.
+func offersRestore(state keptState) bool {
+	return state == keptCut || state == keptPartial || state == keptFinished
+}
+
+// keptIntact says whether a kept copy still holds the original it was.
+func keptIntact(kept, original string) bool {
+	content, err := os.ReadFile(kept) //nolint:gosec // G304: a copy in redit's own folder.
+	return err == nil && core.Sum(content) == original
+}
+
+// offerKept asks, before anything else, about each original kept for a write
+// that did not finish (owner, 2026-12-22): R puts it back, D deletes it, and
+// Enter leaves it for the next run. Only one whose file holds its original,
+// so that nothing is lost, is removed without a word. One whose file is gone,
+// was replaced or changed since, is a caller's copy, or whose kept copy is
+// damaged, offers only D and Enter, since writing it back would make a file,
+// write another one, undo a later change, or repair nothing. A signal leaves
+// the rest.
+func (ed Editor) offerKept(ctx context.Context) {
+	var held []*keptLook
+	defer func() {
+		for _, l := range held { // until the end, so no run meanwhile sees the session's edit alone
+			_ = l.lock.Close()
+		}
+	}()
+	for _, l := range lookAll(keptWrites(ed.Places.Copies)) {
+		switch {
+		case l.state == keptSettled:
+			l.forget()
+			continue
+		case l.state == keptHeld:
+			held = append(held, l)
+			continue
+		case ctx.Err() != nil:
+			_ = l.lock.Close()
+			continue
+		}
+		ed.askKept(ctx, l)
+	}
+}
+
+// askKept asks about one kept original and does what the user answers.
+func (ed Editor) askKept(ctx context.Context, l *keptLook) {
+	ed.say(keptQuestion(l))
+	answer, err := AskRestore(ed.TTY, ctx.Done(), offersRestore(l.state))
+	file := l.record.File
+	switch {
+	case err != nil:
+		ed.problem(output.Problem("", err))
+		_ = l.lock.Close()
+	case answer == core.Apply:
+		ed.restore(ctx, l)
+	case answer == core.Delete:
+		l.forget()
+		ed.say(output.KeptDeleted(file))
+	default:
+		_ = l.lock.Close()
+		ed.say(output.KeptLeft(file))
+	}
+}
+
+// keptQuestion is the question about a kept original in its state.
+func keptQuestion(l *keptLook) string {
+	r := l.record
+	switch l.state {
+	case keptGone:
+		return output.InterruptedGone(r.File, l.kept)
+	case keptChanged:
+		return output.InterruptedChanged(r.File, l.kept)
+	case keptCopyOnly:
+		return output.InterruptedCopy(r.Shown, r.File, l.kept)
+	case keptDamaged:
+		return output.InterruptedDamaged(r.File, l.kept)
+	case keptPartial:
+		return output.InterruptedPartial(r.File, l.kept)
+	case keptFinished:
+		return output.InterruptedFinished(r.File, l.kept)
+	default:
+		return output.Interrupted(r.File, l.kept)
+	}
+}
+
+// restore writes a kept original back over its file, as an edit is written,
+// over what the file holds now, which the user chose to replace, and only
+// while it is the file the record names; then the kept copy goes. The record
+// first takes the time of this write, so a restore that is itself cut off is
+// still offered next time. The copy of what the file held, which WriteAll
+// keeps while it writes, gets no record.
+func (ed Editor) restore(ctx context.Context, l *keptLook) {
+	file := l.record.File
+	original, err := os.ReadFile(l.kept)
+	switch {
+	case err != nil:
+	case core.Sum(original) != l.record.Original:
+		err = errDamaged
+	default:
+		err = l.rewriteRecord(time.Now())
+	}
+	if err == nil {
+		change := Change{File: file, Content: original, Original: l.now, Expect: l.info}
+		err = WriteAll([]Change{change}, ed.Places.Copies, ctx.Done())
+		if _, unfinished := errors.AsType[*WriteError](err); err != nil && !unfinished {
+			// Nothing was written, or it was undone with the file's old time:
+			// the record keeps its own, so a change made meanwhile still counts.
+			_ = l.rewriteRecord(time.Unix(l.record.Written, 0))
+		}
+	}
+	switch {
+	case err == nil:
+		l.forget()
+		ed.say(output.Restored(file))
+	case errors.Is(err, ErrStopped):
+		_ = l.lock.Close()
+		ed.say(output.KeptLeft(file))
+	default:
+		_ = l.lock.Close()
+		ed.problem(restoreProblem(file, l.kept, err))
+	}
+}
+
+// errDamaged is a kept copy that is not the original its record names.
+var errDamaged = errors.New("the kept copy is not the original any more")
+
+// rewriteRecord gives a record a new time for its write, through the file it
+// holds locked.
+func (kw keptWrite) rewriteRecord(written time.Time) error {
+	r := kw.record
+	r.Written = written.Unix()
+	err := kw.lock.Truncate(0)
+	if err == nil {
+		_, err = kw.lock.WriteAt([]byte(r.Format()), 0)
+	}
+	if err == nil {
+		err = kw.lock.Sync()
+	}
+	if err != nil {
+		return fmt.Errorf("update the record: %w", err)
+	}
+	return nil
+}
+
+// restoreProblem says why a kept original was not put back: the file was
+// replaced or changed while redit asked, or another failure.
+func restoreProblem(file, kept string, err error) string {
+	_, changed := errors.AsType[*ConflictError](err)
+	if changed || errors.Is(err, ErrReplaced) {
+		return output.RestoreChanged(file, kept)
+	}
+	return output.RestoreFailed(file, kept, err)
+}
