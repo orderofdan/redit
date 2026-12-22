@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 	"path"
+	"runtime"
 
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
@@ -120,7 +121,15 @@ func (r SSHRun) connect(forward string) int {
 	//nolint:gosec,noctx // G204: the user's own ssh arguments; ssh ends as the user ends it, not with ctx.
 	cmd := exec.Command(r.Program, append(args, r.Args.Command...)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = r.In, r.Out, r.Errors
-	err := cmd.Run()
+	// Linux ties ssh to the thread that starts it (tieToUs).
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	started := tieToUs(cmd)
+	err := cmd.Start()
+	if err == nil {
+		started(cmd.Process)
+		err = cmd.Wait()
+	}
 	if status, ok := exitStatus(err); ok {
 		return status
 	}
