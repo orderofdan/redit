@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T02:20:47Z'
-updated_date: '2026-12-22T20:34:40Z'
+updated_date: '2026-12-22T22:44:15Z'
 labels: []
 dependencies: []
 ---
@@ -44,6 +44,8 @@ core: LoginItemSwitchedOff(out) reads SMAppService's status (2 requiresApproval 
 Built 2026-12-22. Research first, recorded as an Update in docs/research/login-and-notifications.md: Apple documents SMAppService.statusForLegacyPlist(at:) for reading whether a property list's login item is switched off, without administrator rights, on macOS 13 and later; launchctl print-disabled does not show the switch, and sfltool dumpbtm needs administrator rights. Go on macOS has no cgo here, so doctor runs /usr/bin/osascript -l JavaScript with a fixed script (core.LoginItemScript) and the agent's path as its argument; only requiresApproval (2) is read as off (core.LoginItemOff), and anything else, or a failure, leaves doctor as before. The switched-off line on macOS says where to switch it on, since login on cannot. Review: no blockers or bugs. Should-fixes done: the loginState comment; one runOsascript for the notification and this, with the WaitDelay the new copy had dropped; tests.md and safety.md name the osascript call; each OS gives its own switched-off line (loginSwitchedOffLine), so the advice no longer hangs on comparing a display string. Nice-to-haves done: the line names the place once, in the order a user follows; DESIGN says except on macOS; the changelog names Linux's switch too; the owner's check notes the entry's and the pane's names. Not tested: the fallback when osascript fails, since its path is fixed and forcing a failure on CI would need a seam used by nothing else; the code is one expression. Docs: research, decision 0012 Update, DESIGN, CHANGELOG, tests.md, safety.md. Manual check for the owner on a Mac: redit-local login on, log out and in, switch redit-local off under System Settings, General, Login Items, run redit-local doctor and hear the switched-off line, switch it on and hear the OK line; note the entry's name there.
 
 CI run 51162192515 passed on Linux, Windows and macOS: TestLoginItemScript ran there, so the osascript call through JavaScript for Automation works on GitHub's macOS runner and prints one of SMAppService's statuses. That it prints requiresApproval for an agent switched off is the owner's check on a Mac, listed above. The criterion is ticked on that basis.
+
+Owner's check done 2026-12-22 on the owner's Mac (macOS 26.7.3, Apple Silicon) through a Claude Code session there, with the owner switching the item: the status was 3 before loading, 1 when loaded, 2 when switched off, 1 when switched on again, and doctor said the switched-off line and the OK line accordingly. The entry is listed as redit-local. Recorded in the research and in decision 0012's Update.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

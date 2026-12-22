@@ -31,3 +31,7 @@ Chosen: no `KeepAlive`, no `launchctl`, and the agent running Terminal on a scri
 ## Update 2026-12-22, doctor reads the Login Items switch (RD-45)
 
 The switch is still out of reach of `login on`, but doctor now reads it: `/usr/bin/osascript -l JavaScript` with a fixed script calls `SMAppService.statusForLegacyURL` on the agent's path, which Apple documents for property lists outside an app on macOS 13 and later and which needs no administrator rights. `requiresApproval` is read as switched off, and doctor then says to switch it on in System Settings, General, Login Items. Anything else, or a failure, leaves doctor saying what the agent file shows, as before. `launchctl print-disabled` does not show the switch, and `sfltool dumpbtm` needs administrator rights, so neither was used (docs/research/login-and-notifications.md).
+
+## Update 2026-12-22, the name under Login Items
+
+On the owner's Mac, macOS 26.7.3, the agent of `login = "hidden"` is listed under System Settings, General, Login Items, Allow in the Background as redit-local, and doctor read its switch there correctly both ways (docs/research/login-and-notifications.md). The name for `login = "window"`, where the agent runs `open`, is still not checked.
