@@ -283,20 +283,31 @@ func LinkAppeared(file string, extra ...string) string {
 		extra...)
 }
 
-// LinkInPathBroken says a part of a new file's path is a link that leads
-// nowhere, so the folder cannot be made with mkdir -p either.
-func LinkInPathBroken(file, link string) string {
+// LinkInPathBroken says a part of a new file's path is a link to a folder
+// that does not exist, target, or "" when it could not be read, and how to
+// make that folder.
+func LinkInPathBroken(file, link, target string) string {
+	if target == "" {
+		return problem(
+			link+" is a link to a folder that does not exist, so redit cannot create "+file+" through it",
+			"Create the folder it leads to first, or remove the link.",
+		)
+	}
 	return problem(
-		link+" is a link to a folder that does not exist, so redit cannot create "+file+" through it",
-		"Create the folder it leads to first, or remove the link.",
+		link+" is a link to "+target+", a folder that does not exist, so redit cannot create "+file+" through it",
+		"Remove the link, or create the folder with: mkdir -p "+core.ShellQuote(target),
 	)
 }
 
-// BrokenLink says a file is a link that leads to no file, which redit does
-// not create through.
-func BrokenLink(file string) string {
-	return problem(file+" is a link to a file that does not exist",
-		"Create the file it leads to first, or remove the link.")
+// BrokenLink says a file is a link to a file that does not exist, target, or
+// "" when it could not be read, which redit does not create through.
+func BrokenLink(file, target string) string {
+	if target == "" {
+		return problem(file+" is a link to a file that does not exist",
+			"Create the file it leads to first, or remove the link.")
+	}
+	return problem(file+" is a link to "+target+", which does not exist",
+		"Create that file first, or remove the link.")
 }
 
 // NewFiles says which files do not exist yet: redit creates them when the

@@ -356,7 +356,7 @@ func readTarget(file string) (target, string) {
 // through; its folder does not exist; or the user may not write the folder.
 func newFileProblem(file string) string {
 	if isLink(file) {
-		return output.BrokenLink(file)
+		return output.BrokenLink(file, linkTarget(file))
 	}
 	if os.IsPathSeparator(file[len(file)-1]) { // a name for a folder, not a file
 		return output.Folder(file)
@@ -366,7 +366,7 @@ func newFileProblem(file string) string {
 	switch info, err := os.Stat(dir); {
 	case errors.Is(err, fs.ErrNotExist):
 		if link := brokenLinkIn(file); link != "" {
-			return output.LinkInPathBroken(file, link)
+			return output.LinkInPathBroken(file, link, linkTarget(link))
 		}
 		return output.MissingFolder(file, dir)
 	case err != nil || !info.IsDir(): // a file as a folder gives ENOTDIR before this

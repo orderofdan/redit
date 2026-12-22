@@ -429,7 +429,23 @@ func TestEditRefusesFiles(t *testing.T) {
 	}
 	chained := filepath.Join(folder, "chained") // a link to the link to nothing
 	relative := filepath.Join(folder, "relative")
-	for link, target := range map[string]string{chained: broken, relative: "nowhere"} {
+	if err := os.Mkdir(filepath.Join(folder, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	links := map[string]string{
+		chained:  broken,
+		relative: "nowhere",
+		// A relative link in a chain is taken from its own folder.
+		filepath.Join(folder, "outer"):        "sub/inner",
+		filepath.Join(folder, "sub", "inner"): "nowhere",
+		// Reached through linked, .. is from the real folder's parent.
+		filepath.Join(folder, "up"): "../elsewhere-" + filepath.Base(folder),
+		// File links, relative and chained, and one whose target a terminal would act on.
+		filepath.Join(folder, "relfile"):   "nofile",
+		filepath.Join(folder, "chainfile"): "relfile",
+		filepath.Join(folder, "odd"):       "bad\x1b[2Jname",
+	}
+	for link, target := range links {
 		if err := os.Symlink(target, link); err != nil {
 			t.Fatal(err)
 		}
@@ -462,32 +478,65 @@ func TestEditRefusesFiles(t *testing.T) {
 			[]string{good, noFolder},
 			output.MissingFolder(noFolder, filepath.Dir(noFolder)),
 		},
-		{"a link to nothing", []string{broken}, output.BrokenLink(broken)},
+		{"a link to nothing", []string{broken}, output.BrokenLink(broken, missing)},
 		{
 			"a new file through a link to nothing",
 			[]string{broken + "/new.conf"},
-			output.LinkInPathBroken(broken+"/new.conf", broken),
+			output.LinkInPathBroken(broken+"/new.conf", broken, missing),
 		},
 		{
 			"through it, then ..",
 			[]string{broken + "/../new.conf"},
-			output.LinkInPathBroken(broken+"/../new.conf", broken),
+			output.LinkInPathBroken(broken+"/../new.conf", broken, missing),
 		},
 		{
 			"deeper through it",
 			[]string{broken + "/sub/new.conf"},
-			output.LinkInPathBroken(broken+"/sub/new.conf", broken),
+			output.LinkInPathBroken(broken+"/sub/new.conf", broken, missing),
 		},
 		{
 			"through a chain of links",
 			[]string{chained + "/new.conf"},
-			output.LinkInPathBroken(chained+"/new.conf", chained),
+			output.LinkInPathBroken(chained+"/new.conf", chained, missing),
 		},
 		{
 			"through a relative link",
 			[]string{relative + "/new.conf"},
-			output.LinkInPathBroken(relative+"/new.conf", relative),
+			output.LinkInPathBroken(
+				relative+"/new.conf",
+				relative,
+				filepath.Join(folder, "nowhere"),
+			),
 		},
+		{
+			"through a relative link in a chain",
+			[]string{folder + "/outer/new.conf"},
+			output.LinkInPathBroken(
+				folder+"/outer/new.conf",
+				folder+"/outer",
+				filepath.Join(folder, "sub", "nowhere"),
+			),
+		},
+		{
+			"through a link in a linked folder",
+			[]string{linkedFolder + "/up/new.conf"},
+			output.LinkInPathBroken(
+				linkedFolder+"/up/new.conf",
+				linkedFolder+"/up",
+				filepath.Join(filepath.Dir(folder), "elsewhere-"+filepath.Base(folder)),
+			),
+		},
+		{
+			"a relative link to nothing",
+			[]string{folder + "/relfile"},
+			output.BrokenLink(folder+"/relfile", folder+"/nofile"),
+		},
+		{
+			"a chain to nothing",
+			[]string{folder + "/chainfile"},
+			output.BrokenLink(folder+"/chainfile", folder+"/nofile"),
+		},
+		{"a link to an odd name", []string{folder + "/odd"}, output.BrokenLink(folder+"/odd", "")},
 		{
 			"a missing folder, then ..",
 			[]string{folder + "/gone/../new.conf"},

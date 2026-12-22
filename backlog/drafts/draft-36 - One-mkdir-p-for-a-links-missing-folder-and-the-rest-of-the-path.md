@@ -1,9 +1,9 @@
 ---
-id: DRAFT-34
-title: Name the target of a link that leads nowhere
+id: DRAFT-36
+title: One mkdir -p for a link's missing folder and the rest of the path
 status: Draft
 assignee: []
-created_date: '2026-12-22T10:03:42Z'
+created_date: '2026-12-22T10:39:52Z'
 labels: []
 dependencies: []
 ---
@@ -11,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From the review of RD-35: BrokenLink and LinkInPathBroken say to create what the link leads to, without saying what that is; over SSH the user must run readlink. Name the target from os.Readlink in the line.
+From the review of RD-37: for broken/sub/new.conf, the line suggests mkdir -p for the link's target only, and the next run refuses broken/sub; suggest the target together with the rest of the new file's folder.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done

@@ -76,6 +76,48 @@ func folderOf(file string) string {
 	return "."
 }
 
+// linkTarget is where a link that leads nowhere leads in the end, as the
+// system finds it: through any links after it, each relative target taken
+// from its own link's real folder. It is "" when a link changed meanwhile and
+// cannot be read, the links go round, or the target holds a character a
+// terminal would act on, since whoever made the link chose it.
+func linkTarget(link string) string {
+	for range 40 {
+		target, err := os.Readlink(link)
+		if err != nil {
+			return ""
+		}
+		if !filepath.IsAbs(target) {
+			target = folderOf(link) + string(filepath.Separator) + target
+		}
+		target = resolved(target)
+		if !isLink(target) {
+			if proto.Printable(target) != target {
+				return ""
+			}
+			return target
+		}
+		link = target
+	}
+	return ""
+}
+
+// resolved is a path with the longest part of it that exists taken through
+// its links to its real place, and the rest, which does not exist and so
+// holds no link, cleaned after it; a path of which no part exists is as it
+// was.
+func resolved(path string) string {
+	for end := len(path); end > 0; end-- {
+		if end < len(path) && !os.IsPathSeparator(path[end]) {
+			continue
+		}
+		if actual, err := filepath.EvalSymlinks(path[:end]); err == nil {
+			return filepath.Join(actual, path[end:])
+		}
+	}
+	return path
+}
+
 // firstPart gives the first part of a path, as typed, for which is says
 // true, walking from the top as the system does: each part a separator
 // follows, so the last name only when the path ends in one.
