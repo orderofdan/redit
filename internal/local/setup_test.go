@@ -172,7 +172,7 @@ func TestSetupStartup(t *testing.T) {
 	}{
 		{
 			name: "a new block", shell: "/bin/bash", answers: "y\n", wantInstall: true,
-			want: append(newBlock, output.SetupDone("web1")),
+			want: append(newBlock, output.SetupDone("web1", false)),
 		},
 		{
 			name: "declined", shell: "/bin/bash", text: "umask 022\n", answers: "n\n",
@@ -186,7 +186,7 @@ func TestSetupStartup(t *testing.T) {
 			wantInstall: true,
 			want: append(
 				ask(output.ChangeStartup("web1", ".profile", profile.Lines, true)),
-				output.SetupDone("web1"),
+				output.SetupDone("web1", false),
 			),
 		},
 		{name: "redit declined", shell: "/bin/bash", noRedit: true, answers: "n\n", want: append(
@@ -319,7 +319,7 @@ func TestSetupAgreesInPart(t *testing.T) {
 			if tt.dir == core.DirOpen {
 				questions = 4
 			}
-			last, wantStatus := output.SetupDone("web1"), exitOK
+			last, wantStatus := output.SetupDone("web1", false), exitOK
 			switch {
 			case !tt.makeDir && !tt.redit && !tt.key && !tt.config:
 				last, wantStatus = output.SetupNothingAgreed("web1"), exitFailed
@@ -535,6 +535,13 @@ func TestSetupTaggedConfig(t *testing.T) {
 			if asked := strings.Contains(s.out.String(), question); asked != tt.changed {
 				t.Errorf("asked %v, want %v: %q", asked, tt.changed, s.out)
 			}
+			if done := output.SetupDone(
+				"web1",
+				tt.tagged,
+			) + "\n"; tt.changed &&
+				!strings.HasSuffix(s.out.String(), done) {
+				t.Errorf("said %q, want it to end with %q", s.out, done)
+			}
 		})
 	}
 }
@@ -564,6 +571,26 @@ func TestDoctorHostTaggedConfig(t *testing.T) {
 			!strings.Contains(s.err.String(), output.DoctorNeedsSetup("web1"))) {
 			t.Errorf("Host form: status %d, said %q, errors %q", status, s.out, s.err)
 		}
+	}
+}
+
+// A config already in the Match form, with another change agreed, here
+// replacing redit, ends with the Done line that names redit-local ssh.
+func TestSetupDoneWithMatchForm(t *testing.T) {
+	t.Parallel()
+	config, _, _ := core.SetHostBlock("", "web1", []string{forward}, true)
+	s := configCase(t, config)
+	key, err := readTestFile(s.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := probeAnswer(core.Sum(key), core.Sum([]byte("an older redit")), core.DirPrivate)
+	installed := probeAnswer(core.Sum(key), core.Sum(testProgram), core.DirPrivate)
+	s.server.answers = []string{older, installed}
+	s.SSHVersions = func(context.Context) ([]string, error) { return []string{"OpenSSH_10.3p1"}, nil }
+	if status := s.Run(t.Context()); status != exitOK ||
+		!strings.HasSuffix(s.out.String(), output.SetupDone("web1", true)+"\n") {
+		t.Errorf("status %d, said %q, errors %q", status, s.out, s.err)
 	}
 }
 

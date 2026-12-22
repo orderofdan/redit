@@ -1,9 +1,11 @@
 ---
-id: DRAFT-20
-title: doctor reports whether redit-local starts at login
-status: Draft
+id: RD-18
+title: >-
+  Plain messages for an editor that is a folder, a macOS app bundle, or a
+  program without an extension
+status: To Do
 assignee: []
-created_date: '2026-12-21T19:09:45Z'
+created_date: '2026-12-19T17:40:23Z'
 labels: []
 dependencies: []
 ---
@@ -11,8 +13,13 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-redit-local doctor says whether login is on, whether the Run value names the redit-local.exe that runs doctor, and whether Task Manager switched the start off, with the command that fixes each (from the review of RD-4.3.1.2).
+From the RD-2.4.3 review: a folder given as editor_command gives permission denied on Unix, a macOS /Applications/X.app gives permission denied, and a Windows program without an extension gives not found. Each should say what is wrong in plain words. Also, for the owner by hand: whether an App Execution Alias in WindowsApps, such as the Store's notepad.exe, starts as editor_command.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Each of the three cases has its own pinned line that says what to give instead.
+<!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->

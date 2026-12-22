@@ -1,7 +1,7 @@
 ---
-id: DRAFT-21
+id: RD-17
 title: redit-local ssh ends its ssh when it is killed itself
-status: Draft
+status: To Do
 assignee: []
 created_date: '2026-12-22T00:20:17Z'
 labels: []

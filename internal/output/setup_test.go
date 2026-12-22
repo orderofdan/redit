@@ -310,9 +310,16 @@ func TestSetup(t *testing.T) {
 		},
 		{
 			"done",
-			SetupDone("web1"),
+			SetupDone("web1", false),
 			"Done: web1 is set up for redit. Start redit-local run on this computer, connect " +
 				"with ssh web1, and edit a file there with ~/.local/bin/redit FILE.",
+		},
+		{
+			"done with the Match form",
+			SetupDone("web1", true),
+			"Done: web1 is set up for redit. Start redit-local run on this computer, connect with ssh web1, " +
+				"and edit a file there with ~/.local/bin/redit FILE. Connecting with redit-local ssh web1 instead " +
+				"gives each connection a socket of its own.",
 		},
 		{
 			"partly",

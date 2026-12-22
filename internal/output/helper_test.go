@@ -203,7 +203,7 @@ func TestHelper(t *testing.T) {
 				"in your editor, redit-local doctor, which checks that everything is in place, redit-local log, " +
 				"which says the latest lines of redit-local run, redit-local stop, which stops redit-local run, " +
 				"redit-local login on, which starts redit-local run when you log in, or redit-local ssh HOST, which " +
-				"connects as ssh does with a socket of its own for the connection.",
+				"connects as ssh does and gives each connection a socket of its own.",
 		},
 		{
 			"unknown command",
@@ -213,7 +213,7 @@ func TestHelper(t *testing.T) {
 				"redit and opens files in your editor, redit-local doctor, which checks that everything is in place, " +
 				"redit-local log, which says the latest lines of redit-local run, redit-local stop, which stops " +
 				"redit-local run, redit-local login on, which starts redit-local run when you log in, or redit-local " +
-				"ssh HOST, which connects as ssh does with a socket of its own for the connection.",
+				"ssh HOST, which connects as ssh does and gives each connection a socket of its own.",
 		},
 	}
 	checkLines(t, tests)
