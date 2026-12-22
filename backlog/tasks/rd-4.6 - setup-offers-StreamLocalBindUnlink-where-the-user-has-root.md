@@ -1,10 +1,11 @@
 ---
 id: RD-4.6
 title: setup offers StreamLocalBindUnlink where the user has root
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-21T01:43:13Z'
-updated_date: '2026-12-22T23:18:04Z'
+updated_date: '2026-12-22T23:19:16Z'
 labels:
   - remote
 dependencies: []
@@ -20,7 +21,9 @@ Released sshd versions leave the socket behind; StreamLocalBindUnlink yes for th
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Where the user can use sudo, setup offers the sshd change, makes it only after asking, checks it before reloading, and leaves the config as it was when the check fails.
+- [ ] #1 Where the server's sshd does not set StreamLocalBindUnlink for the user, setup offers to, showing the lines, and makes the change only after a yes: as root through sudo, whose own password prompt, if it asks, is answered in the terminal, so redit-local never handles the password.
+- [ ] #2 The change is a drop-in its Match block closes with Match all, checked with sshd -t and sshd -T before a reload, removed again when a check fails, and undone by itself after a reload unless a new login works; where it cannot be made, setup says the commands instead.
+- [ ] #3 doctor HOST says whether StreamLocalBindUnlink is on for the user, and a decision record covers setup running sudo.
 <!-- AC:END -->
 
 ## Definition of Done
@@ -33,6 +36,12 @@ Released sshd versions leave the socket behind; StreamLocalBindUnlink yes for th
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Research first: where sshd_config includes its drop-ins on supported distributions, the service name and reload, socket activation on Ubuntu, systemd-run for the undo timer, sudo's prompt through ssh -t. Then core: the drop-in's text and the probe's check (sshd -T needs root; read the files instead, or ask the server's sshd as the user?). local: the offer, the ssh -t step, the check of a new login, the undo; output lines; doctor. Decision record; DESIGN, safety rule, README; e2e where possible with the test sshd.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
