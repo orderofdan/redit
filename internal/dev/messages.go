@@ -14,7 +14,9 @@ import (
 // so they start in lower case, as Go errors do.
 
 const msgUsage = "Problem: unknown command or option. " +
-	"Use go run ./internal/dev verify, verify --fast, setup, dist, or wsl."
+	"Use go run ./internal/dev verify, verify --fast, setup, dist, dist all, dist GOOS/GOARCH, or wsl."
+
+const msgSumsDone = "OK: the dist folder holds SHA256SUMS for the six programs."
 
 const msgDistDone = "OK: the dist folder holds redit-local, with redit for Linux on x86_64 and aarch64 inside it."
 

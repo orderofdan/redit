@@ -29,7 +29,7 @@ Do not point them at `~/.local/bin/redit` itself, through `env_keep` in sudoers,
 
 ## Working on redit
 
-You need Go 1.27 or later (the module fetches go1.27.5 by itself), Git, and Node.js for the task tracker. Run `go run ./internal/dev setup` once after cloning: it enables the git hooks in `.githooks` and builds the pinned tools. Work is tracked with Backlog.md, which `scripts/backlog` installs inside this repo on first use: `scripts/backlog task list --plain`. To build `redit-local` with the Linux `redit` it installs on servers inside it, run `go run ./internal/dev dist`, or `go run ./internal/dev dist darwin/arm64` for another system; the result is in `dist/`.
+You need Go 1.27 or later (the module fetches go1.27.5 by itself), Git, and Node.js for the task tracker. Run `go run ./internal/dev setup` once after cloning: it enables the git hooks in `.githooks` and builds the pinned tools. Work is tracked with Backlog.md, which `scripts/backlog` installs inside this repo on first use: `scripts/backlog task list --plain`. To build `redit-local` with the Linux `redit` it installs on servers inside it, run `go run ./internal/dev dist`, or `go run ./internal/dev dist darwin/arm64` for another system, or `go run ./internal/dev dist all` for the six systems a release holds, with a `SHA256SUMS` file to check them; the result is in `dist/`.
 
 ## License
 

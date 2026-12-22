@@ -16,7 +16,12 @@ func TestMessages(t *testing.T) {
 			"usage",
 			msgUsage,
 			"Problem: unknown command or option. " +
-				"Use go run ./internal/dev verify, verify --fast, setup, dist, or wsl.",
+				"Use go run ./internal/dev verify, verify --fast, setup, dist, dist all, dist GOOS/GOARCH, or wsl.",
+		},
+		{
+			"sums done",
+			msgSumsDone,
+			"OK: the dist folder holds SHA256SUMS for the six programs.",
 		},
 		{
 			"dist done",
