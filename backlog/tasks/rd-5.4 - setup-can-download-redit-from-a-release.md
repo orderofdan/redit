@@ -4,6 +4,7 @@ title: setup can download redit from a release
 status: To Do
 assignee: []
 created_date: '2026-12-22T20:45:38Z'
+updated_date: '2026-12-22T20:55:32Z'
 labels: []
 dependencies: []
 parent_task_id: RD-5
@@ -31,3 +32,9 @@ From DRAFT-15 and decision 0009: once releases exist, setup may download the red
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From RD-5.1's review: for setup to download redit, a release must also publish redit-linux-amd64 and redit-linux-arm64 with lines in SHA256SUMS; dist all removes both after embedding them today.
+<!-- SECTION:NOTES:END -->

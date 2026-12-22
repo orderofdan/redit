@@ -4,6 +4,7 @@ title: 'Release workflow: a tag builds and publishes a GitHub release'
 status: To Do
 assignee: []
 created_date: '2026-12-22T20:45:36Z'
+updated_date: '2026-12-22T20:55:31Z'
 labels: []
 dependencies: []
 parent_task_id: RD-5
@@ -32,3 +33,9 @@ Owner, 2026-12-22: releases are made by GitHub Actions when a tag such as v0.1.0
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From RD-5.1's review: upload the files releaseTargets names and SHA256SUMS, not dist/*, since a local dist/ can hold other builds; a test keeps the workflow's list equal to releaseTargets.
+<!-- SECTION:NOTES:END -->

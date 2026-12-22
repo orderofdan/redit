@@ -114,7 +114,7 @@ One Go module, `github.com/orderofdan/redit`, pinned to Go 1.27 with toolchain g
 - `internal/idle`: a connection whose deadlines measure the time without a byte moving rather than the whole exchange, used by both programs, so a large session on a slow link takes as long as it needs while a stalled connection still ends the wait (RD-27).
 - `internal/testutil`: test helpers that more than one package needs, such as a buffer another goroutine writes and polling for another process. Only tests import it.
 - `internal/output`: the only package that prints. Every message is built there, with tests that pin the exact wording.
-- `internal/dev`: the project's own checks and hooks: `go run ./internal/dev verify`, `setup`, `dist` (`redit-local` with `redit` for Linux inside it, decision 0009), `wsl` (the tests in WSL on Windows), and the guard that Claude Code's hooks (`.claude/hooks/guard`) and git's hooks (`.githooks`) run.
+- `internal/dev`: the project's own checks and hooks: `go run ./internal/dev verify`, `setup`, `dist` (`redit-local` with `redit` for Linux inside it, decision 0009, and with `all` for the six release targets with `SHA256SUMS`, RD-5.1), `wsl` (the tests in WSL on Windows), and the guard that Claude Code's hooks (`.claude/hooks/guard`) and git's hooks (`.githooks`) run.
 
 Dependencies stay few, each with a reason in the task notes: `golang.org/x/term` for raw terminal mode, `golang.org/x/sys` for `SO_PEERCRED` and Windows calls, a strict TOML parser for settings, and `github.com/godbus/dbus/v5` for notifications on Linux. Command-line parsing uses the standard library.
 
