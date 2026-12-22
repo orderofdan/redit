@@ -10,17 +10,33 @@ import (
 	"strings"
 )
 
-// The places redit uses on a server, relative to the user's home folder
-// (decision 0008, DESIGN).
+// The places redit uses on a server, relative to a home folder (decision
+// 0008, DESIGN): setup makes ~/.redit and its keys folder, and redit reads
+// them; redit alone makes the copies folder, in the running user's own home;
+// and setup installs the program there. Each user's runtime folder is in
+// runUserBase.
 const (
-	serverReditDir = ".redit"
-	serverKeysDir  = ".redit/keys"
-	serverProgram  = ".local/bin/redit"
+	ServerReditDir  = ".redit"
+	ServerKeysDir   = ServerReditDir + "/keys"
+	ServerCopiesDir = ServerReditDir + "/copies"
+	serverProgram   = ".local/bin/redit"
+	runUserBase     = "/run/user"
 )
+
+// KeyFileName is the file name of a computer's key in the keys folder.
+func KeyFileName(name string) string {
+	return name + ".key"
+}
 
 // ServerKey is the path of a computer's key on the server, relative to home.
 func ServerKey(name string) string {
-	return path.Join(serverKeysDir, name+".key")
+	return path.Join(ServerKeysDir, KeyFileName(name))
+}
+
+// RunUserDir is the user's runtime folder, where the socket goes when it
+// exists, which systemd empties when the last session ends.
+func RunUserDir(uid int) string {
+	return runUserBase + "/" + strconv.Itoa(uid)
 }
 
 // ErrBadName is a computer's name that ComputerName could not have given; it
@@ -52,7 +68,7 @@ func ProbeScript(name string) (string, error) {
 	if !computerNames.MatchString(name) {
 		return "", ErrBadName
 	}
-	reditDir, keysDir := `"$HOME/`+serverReditDir+`"`, `"$HOME/`+serverKeysDir+`"`
+	reditDir, keysDir := `"$HOME/`+ServerReditDir+`"`, `"$HOME/`+ServerKeysDir+`"`
 	return `{
 set -u
 echo
@@ -64,7 +80,7 @@ printf 'system=%s\n' "$(uname -s)"
 printf 'machine=%s\n' "$(uname -m)"
 printf 'uid=%s\n' "$(id -u)"
 printf 'home=%s\n' "$HOME"
-if [ -d "/run/user/$(id -u)" ]; then echo runuser=yes; else echo runuser=no; fi
+if [ -d "` + runUserBase + `/$(id -u)" ]; then echo runuser=yes; else echo runuser=no; fi
 if [ -L ` + reditDir + ` ] || [ -L ` + keysDir + ` ]; then echo reditdir=` + DirLink + `
 elif [ ! -d ` + reditDir + ` ]; then echo reditdir=` + DirMissing + `
 elif [ "$(stat -c %a ` + reditDir + `)" != 700 ]; then echo reditdir=` + DirOpen + `
@@ -247,9 +263,9 @@ func InstalledRedit(home string) string {
 // session ends, and ~/.redit otherwise (decision 0008).
 func SocketDir(p Probe) string {
 	if p.RunUser {
-		return "/run/user/" + strconv.Itoa(p.UID)
+		return RunUserDir(p.UID)
 	}
-	return path.Join(p.Home, serverReditDir)
+	return path.Join(p.Home, ServerReditDir)
 }
 
 // Install is what setup changes on the server, each part only when the user
@@ -313,10 +329,10 @@ func InstallScript(in Install) (string, error) {
 		b.WriteString("unchanged " + home(in.Startup.File) + " " + orNone(in.Startup.Was) + "\n")
 	}
 	if in.MakeDir || in.Key != nil {
-		b.WriteString("(umask 077; mkdir -p " + home(serverKeysDir) + ")\n")
+		b.WriteString("(umask 077; mkdir -p " + home(ServerKeysDir) + ")\n")
 	}
 	if in.MakeDir {
-		b.WriteString("chmod 700 " + home(serverReditDir) + " " + home(serverKeysDir) + "\n")
+		b.WriteString("chmod 700 " + home(ServerReditDir) + " " + home(ServerKeysDir) + "\n")
 	}
 	if in.Key != nil {
 		writeFile(&b, key, in.Key, "600")
@@ -378,9 +394,9 @@ trap cleanup EXIT
 	)
 	b.WriteString(
 		"if [ -L " + home(
-			serverReditDir,
+			ServerReditDir,
 		) + " ] || [ -L " + home(
-			serverKeysDir,
+			ServerKeysDir,
 		) + ` ]; then echo "redit-local ` +
 			`setup: ~/.redit or its keys folder is a link" >&2; exit ` + strconv.Itoa(
 			NotFolder,
@@ -432,8 +448,8 @@ func writeBase64(b *strings.Builder, content []byte) {
 // should that fail too, it keeps the copy and names it.
 func writeStartup(b *strings.Builder, c StartupChange) {
 	target := home(c.File)
-	b.WriteString("(umask 077; mkdir -p " + home(serverReditDir) + ")\n")
-	b.WriteString("stage=$(mktemp -d " + home(serverReditDir+"/startup.XXXXXX") + ")\n")
+	b.WriteString("(umask 077; mkdir -p " + home(ServerReditDir) + ")\n")
+	b.WriteString("stage=$(mktemp -d " + home(ServerReditDir+"/startup.XXXXXX") + ")\n")
 	if dir := path.Dir(c.File); dir != "." {
 		b.WriteString("mkdir -p " + home(dir) + "\n")
 	}

@@ -1284,7 +1284,7 @@ func isSocket(path string) func(net.Conn) bool {
 func keyFor(t *testing.T, places Places, name string) {
 	t.Helper()
 	if err := os.WriteFile(
-		filepath.Join(places.Keys, name+".key"),
+		filepath.Join(places.Keys, core.KeyFileName(name)),
 		[]byte(strings.Repeat("00", proto.KeySize)),
 		0o600,
 	); err != nil {

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/orderofdan/redit/internal/core"
+
 	"github.com/orderofdan/redit/internal/proto"
 )
 
@@ -57,12 +59,14 @@ func placesFor(
 			owner, ownerHome = id, sudoer.HomeDir
 		}
 	}
-	base := filepath.Join(ownerHome, ".redit")
 	return Places{
-		SocketDirs: []string{"/run/user/" + strconv.Itoa(owner), base},
-		Keys:       filepath.Join(base, "keys"),
-		Copies:     filepath.Join(own, ".redit", "copies"),
-		Owner:      owner,
+		SocketDirs: []string{
+			core.RunUserDir(owner),
+			filepath.Join(ownerHome, core.ServerReditDir),
+		},
+		Keys:   filepath.Join(ownerHome, core.ServerKeysDir),
+		Copies: filepath.Join(own, core.ServerCopiesDir),
+		Owner:  owner,
 	}, nil
 }
 
