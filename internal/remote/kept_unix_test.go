@@ -1,0 +1,430 @@
+//go:build unix
+
+package remote
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/orderofdan/redit/internal/output"
+
+	"github.com/orderofdan/redit/internal/core"
+)
+
+// keptFor leaves what a write of "new\n" over file, holding "old\n", leaves
+// when it is cut off: the kept original and its record, unlocked, and the
+// file, the same file, holding holds. The file the user knows is shown, or
+// file for "".
+func keptFor(t *testing.T, copies, file, shown, holds string) string {
+	t.Helper()
+	writeOver(t, file, "old\n")
+	p, err := prepare(file, copies, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := Change{File: file, Shown: shown, Content: []byte("new\n")}
+	if err = writeRecords([]*pending{p}, []Change{change}); err != nil {
+		t.Fatal(err)
+	}
+	closeAll([]*pending{p})
+	writeOver(t, file, holds) // in place, as the write was
+	return p.kept
+}
+
+// A record names the file, the file the user knows, this server, which file
+// it is, and the checksums of the original and the new content; it is locked
+// while WriteAll runs, and a closed one is not.
+func TestWriteRecords(t *testing.T) {
+	t.Parallel()
+	copies := filepath.Join(t.TempDir(), "copies")
+	file := writeTestFile(t, "old\n")
+	p, err := prepare(file, copies, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = writeRecords(
+		[]*pending{p},
+		[]Change{{File: file, Content: []byte("new\n")}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	r, ok := core.ParseKeptRecord(readTestFile(t, p.kept+keptRecord))
+	host, _ := os.Hostname()
+	dev, inode := fileID(p.info)
+	want := core.KeptRecord{
+		File: file, Shown: file, Host: host, Dev: dev, Inode: inode,
+		Original: core.Sum([]byte("old\n")), Content: core.Sum([]byte("new\n")),
+	}
+	want.Batch, want.Written = r.Batch, r.Written // random, and the time the write began
+	if since := time.Since(time.Unix(r.Written, 0)); since < 0 || since > time.Minute {
+		t.Errorf("the write began %v ago", since)
+	}
+	if !ok || r != want || len(r.Batch) != 16 {
+		t.Errorf("record %+v, want %+v with a batch", r, want)
+	}
+	other, err := os.Open(p.kept + keptRecord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close() //nolint:errcheck // read only.
+	if lockFile(other, false) == nil {
+		t.Error("another run could lock the record of a write in progress")
+	}
+	p.dropKept()
+	closeAll([]*pending{p})
+	if left, _ := os.ReadDir(copies); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+// keptWrites offers only this server's records of writes that are not in
+// progress and still have their copy, removes a record whose copy is gone,
+// and reads no copies folder that others may use.
+func TestKeptWrites(t *testing.T) {
+	t.Parallel()
+	copies := filepath.Join(t.TempDir(), "copies")
+	if got := keptWrites(copies); got != nil {
+		t.Errorf("no folder: %v", got)
+	}
+	cut := keptFor(t, copies, writeTestFile(t, ""), "", "cut")
+	elsewhere := keptFor(t, copies, writeTestFile(t, ""), "", "x")
+	writeOver(t, elsewhere+keptRecord, replaceHost(t, readTestFile(t, elsewhere+keptRecord)))
+	copyGone := keptFor(t, copies, writeTestFile(t, ""), "", "y")
+	if err := os.Remove(copyGone); err != nil {
+		t.Fatal(err)
+	}
+	busy := keptFor(t, copies, writeTestFile(t, ""), "", "z")
+	held, err := os.Open(busy + keptRecord) //nolint:gosec // G304: the test's own record.
+	if err != nil || lockFile(held, false) != nil {
+		t.Fatal("could not hold a record as a write in progress does")
+	}
+	defer held.Close() //nolint:errcheck // read only.
+	writeOver(t, filepath.Join(copies, "junk.1"), "a copy")
+	writeOver(t, filepath.Join(copies, "junk.1"+keptRecord), "not a record")
+	found := keptWrites(copies)
+	for _, kw := range found {
+		_ = kw.lock.Close()
+	}
+	if len(found) != 1 || found[0].kept != cut {
+		t.Errorf("found %+v, want only %s", found, cut)
+	}
+	if _, err := os.Stat(copyGone + keptRecord); err == nil {
+		t.Error("the record of a copy that is gone was left")
+	}
+	//nolint:gosec // G302: a folder others may read, on purpose.
+	if err := os.Chmod(copies, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := keptWrites(copies); got != nil {
+		t.Errorf("a copies folder others may read was read: %v", got)
+	}
+}
+
+// writeOver writes a file of the test's, private to the user.
+func writeOver(t *testing.T, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// replaceHost gives a record of another server's.
+func replaceHost(t *testing.T, text string) string {
+	t.Helper()
+	r, ok := core.ParseKeptRecord(text)
+	if !ok {
+		t.Fatal("not a record")
+	}
+	r.Host += "-elsewhere"
+	return r.Format()
+}
+
+// A kept original's file is settled when it holds the original, finished
+// when it holds the new content, cut when it holds something else, gone,
+// changed when it is another file or a link, and only a copy, whatever else
+// it is, when it is a caller's.
+func TestKeptState(t *testing.T) {
+	t.Parallel()
+	copies := filepath.Join(t.TempDir(), "copies")
+	tests := []struct {
+		name, holds, shown string
+		change             func(t *testing.T, file string)
+		want               keptState
+	}{
+		{"holds the original", "old\n", "", nil, keptSettled},
+		{"holds the new content", "new\n", "", nil, keptFinished},
+		{
+			"a caller's copy, gone",
+			"ne",
+			"/etc/hosts",
+			func(_ *testing.T, file string) { _ = os.Remove(file) },
+			keptCopyOnly,
+		},
+		{"cut off", "ne", "", nil, keptCut},
+		{"a caller's copy", "ne", "/etc/hosts", nil, keptCopyOnly},
+		{"gone", "ne", "", func(_ *testing.T, file string) { _ = os.Remove(file) }, keptGone},
+		{"replaced", "ne", "", func(t *testing.T, file string) {
+			t.Helper()
+			other := writeTestFile(t, "ne")
+			if err := os.Rename(other, file); err != nil {
+				t.Fatal(err)
+			}
+		}, keptChanged},
+		{"a link now", "ne", "", func(t *testing.T, file string) {
+			t.Helper()
+			target := writeTestFile(t, "ne")
+			if err := os.Remove(file); err != nil || os.Symlink(target, file) != nil {
+				t.Fatal("could not make the link")
+			}
+		}, keptChanged},
+	}
+	for _, tt := range tests {
+		file := writeTestFile(t, "")
+		kept := keptFor(t, copies, file, tt.shown, tt.holds)
+		if tt.change != nil {
+			tt.change(t, file)
+		}
+		kw, ok := openKept(kept, mustHost(t))
+		if !ok {
+			t.Fatalf("%s: the record was not read", tt.name)
+		}
+		if got, _, _ := kw.look(); got != tt.want {
+			t.Errorf("%s: state %v, want %v", tt.name, got, tt.want)
+		}
+		_ = kw.lock.Close()
+	}
+}
+
+func mustHost(t *testing.T) string {
+	t.Helper()
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return host
+}
+
+// A kept original is put back only into the file the record names: one
+// replaced since, between the question and the write, is refused.
+func TestRestoreOnlyTheSameFile(t *testing.T) {
+	t.Parallel()
+	file := writeTestFile(t, "cut")
+	info, err := os.Lstat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := writeTestFile(t, "cut")
+	if err := os.Rename(other, file); err != nil {
+		t.Fatal(err)
+	}
+	change := Change{
+		File:     file,
+		Content:  []byte("old\n"),
+		Original: []byte("cut"),
+		Expect:   info,
+	}
+	if err := WriteAll(
+		[]Change{change},
+		filepath.Join(t.TempDir(), "copies"),
+		nil,
+	); !errors.Is(
+		err,
+		ErrReplaced,
+	) {
+		t.Errorf("error %v, want ErrReplaced", err)
+	}
+	if got := readTestFile(t, file); got != "cut" {
+		t.Errorf("the other file holds %q", got)
+	}
+}
+
+// A file the user named itself, by a relative name too, has no real file
+// behind it; a caller's copy has.
+func TestCallerReal(t *testing.T) {
+	t.Parallel()
+	if got := (target{file: "hosts", shown: "hosts"}).callerReal(); got != "" {
+		t.Errorf("a file named by the user: %q", got)
+	}
+	if got := (target{file: "/var/tmp/hostsXYZ", shown: "/etc/hosts"}).callerReal(); got != "/etc/hosts" {
+		t.Errorf("a caller's copy: %q", got)
+	}
+}
+
+// A record that cannot be written stops the write before anything is
+// written, as a copy that cannot be kept does, so CopyFailed is said.
+func TestWriteRecordsFails(t *testing.T) {
+	t.Parallel()
+	file := writeTestFile(t, "old\n")
+	p, err := prepare(file, filepath.Join(t.TempDir(), "copies"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(p.kept+keptRecord, 0o700); err != nil { // its name taken
+		t.Fatal(err)
+	}
+	err = writeRecords([]*pending{p}, []Change{{File: file, Content: []byte("new\n")}})
+	_, batch := errors.AsType[*BatchError](err)
+	if _, copyErr := errors.AsType[*CopyError](err); !batch || !copyErr {
+		t.Errorf("error %v, want a BatchError of a CopyError", err)
+	}
+	closeAll([]*pending{p})
+}
+
+// keptBatch leaves what a session's write of "new\n" over each of files,
+// holding "old\n", leaves when it is cut off, each then holding what holds
+// gives, and gives the kept originals.
+func keptBatch(t *testing.T, copies string, files, holds []string) []string {
+	t.Helper()
+	opened := make([]*pending, len(files))
+	changes := make([]Change, len(files))
+	for i, file := range files {
+		writeOver(t, file, "old\n")
+		p, err := prepare(file, copies, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opened[i], changes[i] = p, Change{File: file, Content: []byte("new\n")}
+	}
+	if err := writeRecords(opened, changes); err != nil {
+		t.Fatal(err)
+	}
+	closeAll(opened)
+	kept := make([]string, len(files))
+	for i, file := range files {
+		writeOver(t, file, holds[i])
+		kept[i] = opened[i].kept
+	}
+	return kept
+}
+
+// In a session's write cut off partway, a file that holds its edit is
+// offered its original, as one cut off is; when every file holds its edit,
+// each is asked about as finished; a kept copy that is not its original any
+// more is never offered for putting back.
+func TestLookAll(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		holds  []string
+		damage bool
+		want   []keptState
+	}{
+		{"cut partway", []string{"new\n", "ne"}, false, []keptState{keptPartial, keptCut}},
+		{
+			"not begun on the second",
+			[]string{"new\n", "old\n"},
+			false,
+			[]keptState{keptPartial, keptHeld},
+		},
+		{"finished", []string{"new\n", "new\n"}, false, []keptState{keptFinished, keptFinished}},
+		{"not begun", []string{"old\n", "old\n"}, false, []keptState{keptSettled, keptSettled}},
+		{"a damaged copy", []string{"ne", "new\n"}, true, []keptState{keptDamaged, keptPartial}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			copies := filepath.Join(t.TempDir(), "copies")
+			files := []string{writeTestFile(t, ""), writeTestFile(t, "")}
+			kept := keptBatch(t, copies, files, tt.holds)
+			if tt.damage {
+				writeOver(t, kept[0], "not the original")
+			}
+			looks := lookAll(keptWrites(copies))
+			got := map[string]keptState{}
+			for _, l := range looks {
+				got[l.kept] = l.state
+				_ = l.lock.Close()
+			}
+			for i := range files {
+				if got[kept[i]] != tt.want[i] {
+					t.Errorf("file %d: %v, want %v", i, got[kept[i]], tt.want[i])
+				}
+			}
+		})
+	}
+}
+
+// A kept original is not put back through a link that is at its name now,
+// and no copy is left from trying.
+func TestRestoreNotThroughALink(t *testing.T) {
+	t.Parallel()
+	file := writeTestFile(t, "cut")
+	info, err := os.Lstat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := writeTestFile(t, "theirs")
+	if err := os.Remove(file); err != nil || os.Symlink(target, file) != nil {
+		t.Fatal("could not make the link")
+	}
+	copies := filepath.Join(t.TempDir(), "copies")
+	change := Change{File: file, Content: []byte("old\n"), Original: []byte("cut"), Expect: info}
+	if err := WriteAll([]Change{change}, copies, nil); !errors.Is(err, ErrReplaced) {
+		t.Errorf("error %v, want ErrReplaced", err)
+	}
+	if got := readTestFile(t, target); got != "theirs" {
+		t.Errorf("written through the link: %q", got)
+	}
+	if left, _ := os.ReadDir(copies); len(left) > 0 {
+		t.Errorf("left in the copies folder: %v", left)
+	}
+}
+
+// A session's write cut off between its files stays partway after the user
+// leaves the question with Enter: the next run asks again, and keeps the
+// record of the file not yet written.
+func TestPartialAskedAgain(t *testing.T) {
+	t.Parallel()
+	copies := filepath.Join(t.TempDir(), "copies")
+	files := []string{writeTestFile(t, ""), writeTestFile(t, "")}
+	kept := keptBatch(t, copies, files, []string{"new\n", "old\n"})
+	for run := range 2 {
+		got := map[string]keptState{}
+		for _, l := range lookAll(keptWrites(copies)) {
+			got[l.kept] = l.state
+			_ = l.lock.Close() // Enter, or held
+		}
+		if got[kept[0]] != keptPartial || got[kept[1]] != keptHeld {
+			t.Errorf("run %d: %v, want the first partial and the second held", run, got)
+		}
+	}
+}
+
+// A restore that was refused because the file changed or was replaced says
+// so; another failure says why.
+func TestRestoreProblem(t *testing.T) {
+	t.Parallel()
+	const file, kept = "/etc/hosts", "/root/.redit/copies/hosts.1"
+	other := errors.New("no space left on device")
+	for name, tt := range map[string]struct {
+		err  error
+		want string
+	}{
+		"replaced": {&BatchError{File: file, Err: ErrReplaced}, output.RestoreChanged(file, kept)},
+		"changed":  {&ConflictError{Files: []string{file}}, output.RestoreChanged(file, kept)},
+		"another":  {other, output.RestoreFailed(file, kept, other)},
+	} {
+		if got := restoreProblem(file, kept, tt.err); got != tt.want {
+			t.Errorf("%s: %q, want %q", name, got, tt.want)
+		}
+	}
+}
+
+// A caller's copy whose kept original is damaged keeps its own question,
+// which names the real file.
+func TestLookAllDamagedCallerCopy(t *testing.T) {
+	t.Parallel()
+	copies := filepath.Join(t.TempDir(), "copies")
+	kept := keptFor(t, copies, writeTestFile(t, ""), "/etc/hosts", "ne")
+	writeOver(t, kept, "not the original")
+	looks := lookAll(keptWrites(copies))
+	if len(looks) != 1 || looks[0].state != keptCopyOnly {
+		t.Errorf("looks %v, want a caller's copy", looks)
+	}
+	for _, l := range looks {
+		_ = l.lock.Close()
+	}
+}

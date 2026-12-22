@@ -92,6 +92,11 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 		case <-ctx.Done():
 		}
 	}()
+	ed.offerKept(ctx)
+	if ctx.Err() != nil { // a signal at its question
+		ed.say(cancelledLine{parsed.Files, names}.String())
+		return exitFailed
+	}
 	if ed.CreateAsks && !ed.mayCreate(ctx, parsed.Files, names) {
 		return exitFailed
 	}
@@ -285,6 +290,15 @@ type target struct {
 	original          []byte
 	info              os.FileInfo
 	isNew             bool
+}
+
+// callerReal is the real file behind a caller's copy, or "" for a file the
+// user named itself: nameFiles changes only a copy's shown path.
+func (t target) callerReal() string {
+	if t.shown != t.file {
+		return t.shown
+	}
+	return ""
 }
 
 // sameAs says whether two targets are one file: the same file for two that
@@ -612,7 +626,13 @@ func (s *session) write(decisions []core.Decision) int {
 		if decision.Changed {
 			changes = append(
 				changes,
-				Change{File: t.file, Content: decision.Content, Original: t.original, New: t.isNew},
+				Change{
+					File:     t.file,
+					Shown:    t.callerReal(),
+					Content:  decision.Content,
+					Original: t.original,
+					New:      t.isNew,
+				},
 			)
 		} else {
 			unchanged = append(unchanged, t)

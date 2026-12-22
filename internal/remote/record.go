@@ -1,0 +1,107 @@
+package remote
+
+import (
+	"cmp"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/orderofdan/redit/internal/core"
+)
+
+// keptRecord ends the name of the record beside a kept original. A copy's
+// own name ends in digits, never in this.
+const keptRecord = ".target"
+
+// writeRecords writes the record of each original WriteAll keeps, once no
+// file is a conflict and before any is written: the file, the real file
+// behind a caller's copy, this server, which file it is, the checksums of the
+// original and of the new content, and the session's write, so a later run
+// can tell a write that was cut off from one that finished, also partway
+// through several files. Each stays locked while WriteAll runs, so a run at
+// the same time sees a write in progress, and the kernel ends the lock with a
+// redit that dies (RD-39). Without a server name, records cannot be told
+// apart from another server's, and none is written.
+func writeRecords(opened []*pending, changes []Change) error {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		return nil //nolint:nilerr // no name: no records, and the write goes on
+	}
+	batch := make([]byte, 8)
+	_, _ = rand.Read(batch) // crypto/rand does not fail on Linux
+	for i, p := range opened {
+		c := changes[i]
+		if p.kept == "" || p.done ||
+			c.Expect != nil { // nothing to write, or a copy that is not an original
+			continue
+		}
+		file, err := filepath.Abs(c.File)
+		if err == nil {
+			dev, inode := fileID(p.info)
+			r := core.KeptRecord{
+				File:  file,
+				Shown: cmp.Or(c.Shown, file),
+				Host:  host,
+				Dev:   dev,
+				Inode: inode,
+				Original: core.Sum(
+					p.original,
+				),
+				Content: core.Sum(c.Content),
+				Batch:   hex.EncodeToString(batch),
+				Written: time.Now().Unix(),
+			}
+			p.record, err = createRecord(p.kept+keptRecord, r)
+		}
+		if err != nil {
+			return &BatchError{
+				File: c.File,
+				Err:  &CopyError{Folder: filepath.Dir(p.kept), Err: err},
+			}
+		}
+	}
+	return nil
+}
+
+// createRecord makes a record, locked, synced, with its name synced in the
+// folder, and gives it open to hold the lock.
+func createRecord(name string, r core.KeptRecord) (*os.File, error) {
+	//nolint:gosec // G304: a new file in redit's own copies folder.
+	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("make the record: %w", err)
+	}
+	err = lockFile(f, true)
+	if err == nil {
+		_, err = f.WriteString(r.Format())
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if err != nil {
+		_ = os.Remove(name)
+		_ = f.Close()
+		return nil, fmt.Errorf("write the record: %w", err)
+	}
+	syncFolder(filepath.Dir(name))
+	return f, nil
+}
+
+// dropKept deletes a kept original and its record, the record first, with
+// its lock held until it is gone. One that cannot be deleted is private to
+// the user; a record left is asked about on the next run.
+func (p *pending) dropKept() {
+	if p.record != nil {
+		if os.Remove(p.kept+keptRecord) != nil { // a system that removes no open file
+			_ = p.record.Close()
+			_ = os.Remove(p.kept + keptRecord)
+		}
+		syncFolder(filepath.Dir(p.kept))
+		_ = p.record.Close()
+		p.record = nil
+	}
+	_ = os.Remove(p.kept)
+}

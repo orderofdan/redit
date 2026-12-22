@@ -12,6 +12,7 @@ const (
 	Apply
 	Cancel
 	Closed // the editor's window closed, which applies as Apply does
+	Delete // D at the question about a cut-off write: delete the kept original
 )
 
 // The keys the prompt knows, as a terminal in raw mode sends them. The last
@@ -73,6 +74,24 @@ func ConflictAnswerOf(chunk []byte) Answer {
 // Enter decides nothing, so a name mistyped is not opened by habit.
 func CreateAnswerOf(chunk []byte) Answer {
 	return letterAnswerOf(chunk, "y")
+}
+
+// RestoreAnswerOf reads one chunk of terminal input at the question about a
+// write that was cut off (owner, 2026-12-22): R puts the original back, and
+// is Apply, only when restore says it may be; D deletes the kept copy, and is
+// Delete; Enter, C, Ctrl+C and Escape leave it for the next run, and are
+// Cancel. A chunk of several keys decides nothing, as in AnswerOf.
+func RestoreAnswerOf(chunk []byte, restore bool) Answer {
+	switch keys := splitKeys(string(chunk)); {
+	case restore && len(keys) == 1 && strings.EqualFold(keys[0], "r"):
+		return Apply
+	case len(keys) == 1 && strings.EqualFold(keys[0], "d"):
+		return Delete
+	case AnswerOf(chunk) != NoAnswer: // Enter, or a cancel
+		return Cancel
+	default:
+		return NoAnswer
+	}
 }
 
 // letterAnswerOf is Apply for the one key letter, in either case, Cancel as

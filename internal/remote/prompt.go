@@ -46,6 +46,18 @@ func AskCreate(tty *os.File, stop <-chan struct{}) (core.Answer, error) {
 	return askWith(tty, stop, nil, core.CreateAnswerOf)
 }
 
+// AskRestore is Ask for the question about a write that did not finish
+// (core.RestoreAnswerOf): Apply puts the original back, where restore says
+// it may be offered, Delete deletes it, and Cancel leaves it.
+func AskRestore(tty *os.File, stop <-chan struct{}, restore bool) (core.Answer, error) {
+	return askWith(
+		tty,
+		stop,
+		nil,
+		func(chunk []byte) core.Answer { return core.RestoreAnswerOf(chunk, restore) },
+	)
+}
+
 // AskChoice is Ask for a question with choices numbered from 1 to n
 // (core.ChoiceOf): it gives the number pressed, or 0 when the user cancelled
 // or a signal came.

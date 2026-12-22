@@ -310,6 +310,112 @@ func BrokenLink(file, target string) string {
 		"Create that file first, or remove the link.")
 }
 
+// Interrupted says a write of a file was cut off, or failed and was not put
+// back, so the file may be incomplete, and asks what to do with the original
+// redit kept (owner, 2026-12-22). Enter leaves it, so it is offered.
+func Interrupted(file, kept string) string {
+	return didNotFinish(file) + ", so it may be incomplete; its original is kept at " +
+		kept + ". Press R to put the original back, D to delete the kept copy, or Enter to leave it for now."
+}
+
+// keepOrLeave is the end of a question about a kept original that redit
+// will not put back.
+const keepOrLeave = "Press D to delete the kept copy, or Enter to leave it for now."
+
+// didNotFinish starts each question about a kept original.
+func didNotFinish(file string) string {
+	return "Kept: a write of " + file + " did not finish"
+}
+
+// InterruptedGone says a write of a file did not finish and the file is gone
+// now; redit does not make it again, so it offers only D and Enter.
+func InterruptedGone(file, kept string) string {
+	return didNotFinish(
+		file,
+	) + ", and " + file + " is gone now; its original is kept at " + kept + ". " + keepOrLeave
+}
+
+// InterruptedChanged says a write of a file did not finish and the file was
+// replaced or changed since, so putting the original back would undo that or
+// write another file, and redit offers only D and Enter.
+func InterruptedChanged(file, kept string) string {
+	return didNotFinish(
+		file,
+	) + ", and " + file + " was changed or replaced since; its original is kept at " +
+		kept + ". " + keepOrLeave
+}
+
+// InterruptedCopy says a write of a caller's copy did not finish: putting
+// the copy's original back would not repair the real file, which its program
+// may have installed, so redit offers only D and Enter.
+func InterruptedCopy(shown, file, kept string) string {
+	return "Kept: a write of " + shown + ", through the copy " + file + " that its program made, did not finish; " +
+		shown + " may be incomplete if that program installed the copy. Its original is kept at " + kept + ". " +
+		keepOrLeave
+}
+
+// InterruptedDamaged says the kept copy of a file's original is not the
+// original any more, so redit does not write it back.
+func InterruptedDamaged(file, kept string) string {
+	return didNotFinish(file) + ", and the copy of its original kept at " + kept +
+		" is damaged, so redit does not put it back. " + keepOrLeave
+}
+
+// InterruptedPartial says a file holds the edit of a session whose other
+// files did not get theirs, and offers its original, so all or none hold it
+// again (decision 0004, Update 2026-12-20).
+func InterruptedPartial(file, kept string) string {
+	return "Kept: " + file + " holds your edit, but a write of the other files edited with it did not finish; " +
+		"its original is kept at " + kept + ". " + undoOrKeep
+}
+
+// InterruptedFinished says a write finished but redit stopped before it
+// removed the original it kept, and offers it, as a run cannot tell this
+// from a session's other files that were lost.
+func InterruptedFinished(file, kept string) string {
+	return "Kept: a write of " + file + " finished, but redit stopped before it removed the original it kept at " +
+		kept + ". " + undoOrKeep
+}
+
+// undoOrKeep ends the questions about a file that holds the user's edit.
+const undoOrKeep = "Press R to put the original back, undoing your edit there, D to delete the kept copy, " +
+	"or Enter to leave it for now."
+
+// Restored says a file holds its kept original again.
+func Restored(file string) string {
+	return "Restored: " + file + " holds its original again."
+}
+
+// KeptDeleted says the kept original of a file was deleted.
+func KeptDeleted(file string) string {
+	return "Deleted: the kept original of " + file + "."
+}
+
+// KeptLeft says the kept original of a file stays, to be offered again.
+func KeptLeft(file string) string {
+	return "Left: the kept original of " + file + "; redit asks again next time."
+}
+
+// RestoreFailed says redit could not put a kept original back.
+func RestoreFailed(file, kept string, err error) string {
+	return problem(
+		notPutBack(file)+" ("+reason(err)+")",
+		"It stays kept at "+kept+"; redit asks again next time.",
+	)
+}
+
+// RestoreChanged says a file was changed or replaced while redit asked
+// whether to put its original back, so redit wrote nothing.
+func RestoreChanged(file, kept string) string {
+	return problem(notPutBack(file)+", because "+file+" was changed or replaced while redit asked",
+		"It stays kept at "+kept+"; redit asks again next time.")
+}
+
+// notPutBack starts the lines that say an original was not put back.
+func notPutBack(file string) string {
+	return "redit could not put the original of " + file + " back"
+}
+
 // NewFiles says which files do not exist yet: redit creates them when the
 // user applies with content in them (owner, 2026-12-22).
 func NewFiles(names []string) string {
@@ -449,7 +555,7 @@ func NotPutBack(file, kept string, err error) string {
 		)
 	}
 	return problem(
-		"redit could not put the original of "+file+" back ("+why+"), so it may be incomplete, "+
+		notPutBack(file)+" ("+why+"), so it may be incomplete, "+
 			"while the other files are unchanged",
 		putBackStep(file, kept),
 		CopyStays,

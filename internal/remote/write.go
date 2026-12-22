@@ -79,7 +79,18 @@ type Change struct {
 	// asked (owner, 2026-12-22). It is never opened through a link.
 	New    bool
 	Agreed bool
+	// Shown is the real file behind a caller's copy, for the kept original's
+	// record; "" for a file the user named itself.
+	Shown string
+	// Expect is set for a kept original written back (RD-39): the file must
+	// still be this one, opened without following a link, and the copy of
+	// what it holds now gets no record, since that is not an original.
+	Expect os.FileInfo
 }
+
+// ErrReplaced is a file put back from its kept original that is no longer
+// the file the record names.
+var ErrReplaced = errors.New("the file was replaced since")
 
 // ErrLinkAppeared is a link that appeared at a New file's name after redit
 // opened it, which redit does not write through.
@@ -228,6 +239,11 @@ func prepareAll(changes []Change, copies string) ([]*pending, error) {
 		closeAll(opened)
 		return nil, conflict
 	}
+	if err := writeRecords(opened, changes); err != nil {
+		abandon(opened)
+		closeAll(opened)
+		return nil, err
+	}
 	return opened, nil
 }
 
@@ -236,6 +252,9 @@ func prepareAll(changes []Change, copies string) ([]*pending, error) {
 // there by now appeared meanwhile: a link is refused, and anything else is
 // opened without following a link and marked, so it is a conflict.
 func prepareChange(c Change, copies string) (*pending, error) {
+	if c.Expect != nil {
+		return prepareExpected(c, copies)
+	}
 	if !c.New {
 		return prepare(c.File, copies, 0)
 	}
@@ -254,6 +273,24 @@ func prepareChange(c Change, copies string) (*pending, error) {
 		return nil, err
 	}
 	p.appeared = true
+	return p, nil
+}
+
+// prepareExpected opens a file a kept original is put back into: not through
+// a link, and only while it is the file the record names.
+func prepareExpected(c Change, copies string) (*pending, error) {
+	if isLink(c.File) {
+		return nil, fmt.Errorf("%s: %w", c.File, ErrReplaced)
+	}
+	p, err := prepare(c.File, copies, noFollow)
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(p.info, c.Expect) {
+		p.dropKept()
+		_ = p.f.Close()
+		return nil, fmt.Errorf("%s: %w", c.File, ErrReplaced)
+	}
 	return p, nil
 }
 
@@ -288,6 +325,10 @@ func create(file string) (*pending, error) {
 func closeAll(opened []*pending) {
 	for _, p := range opened {
 		_ = p.f.Close()
+		if p.record != nil {
+			// Unlocked, a record left behind is a write that did not finish.
+			_ = p.record.Close()
+		}
 	}
 }
 
@@ -306,6 +347,8 @@ type pending struct {
 	created  bool
 	made     os.FileInfo
 	appeared bool
+	info     os.FileInfo // the file opened, for its record
+	record   *os.File    // the kept original's record, locked while WriteAll runs
 }
 
 // openFile is an open file that WriteAll writes and closes; tests replace it
@@ -327,17 +370,24 @@ func prepare(file, copies string, flags int) (*pending, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open %s for writing: %w", file, err)
 	}
-	original, modified, err := readRegular(f)
+	original, info, err := readRegular(f)
 	if err != nil {
 		_ = f.Close() // nothing was written; the reading error is the one to report
 		return nil, err
 	}
-	kept, err := keepCopy(copies, filepath.Base(file), original)
+	kept, err := keepCopy(copies, file, original)
 	if err != nil {
 		_ = f.Close()
 		return nil, err
 	}
-	return &pending{file: file, f: f, original: original, modified: modified, kept: kept}, nil
+	return &pending{
+		file:     file,
+		f:        f,
+		original: original,
+		modified: info.ModTime(),
+		info:     info,
+		kept:     kept,
+	}, nil
 }
 
 // restoreTime gives the file its modification time back.
@@ -366,7 +416,7 @@ func putBack(written []*pending) []*WriteError {
 			failed = append(failed, &WriteError{File: p.file, Kept: p.kept, Err: err})
 			continue
 		}
-		_ = os.Remove(p.kept)
+		p.dropKept()
 		_ = p.restoreTime() // as in settle
 	}
 	return failed
@@ -403,8 +453,7 @@ var ErrNotMade = errors.New("another file is at the name now")
 func discard(untouched []*pending) {
 	for _, p := range untouched {
 		if p.kept != "" {
-			// A copy that cannot be deleted is private to the user and harmless.
-			_ = os.Remove(p.kept)
+			p.dropKept()
 		}
 	}
 }
@@ -440,7 +489,7 @@ func settle(err error, p *pending) error {
 		}
 		return &UndoneError{Err: cause, Created: true}
 	case errors.As(err, &undone):
-		_ = os.Remove(p.kept)
+		p.dropKept()
 		// Setting a time needs the file's owner. Without it the time stays
 		// new, and a caller that compares times installs the original
 		// content, which is harmless, so the error changes nothing.
@@ -453,22 +502,22 @@ func settle(err error, p *pending) error {
 
 // readRegular reads a regular file's content, up to the size redit edits, and
 // its modification time.
-func readRegular(f *os.File) ([]byte, time.Time, error) {
+func readRegular(f *os.File) ([]byte, os.FileInfo, error) {
 	info, err := f.Stat()
 	if err != nil {
-		return nil, time.Time{}, fmt.Errorf("read %s: %w", f.Name(), err)
+		return nil, nil, fmt.Errorf("read %s: %w", f.Name(), err)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, time.Time{}, fmt.Errorf("%s %w", f.Name(), ErrNotRegular)
+		return nil, nil, fmt.Errorf("%s %w", f.Name(), ErrNotRegular)
 	}
 	original, err := io.ReadAll(io.LimitReader(f, proto.MaxFileSize+1))
 	if err != nil {
-		return nil, time.Time{}, fmt.Errorf("read %s: %w", f.Name(), err)
+		return nil, nil, fmt.Errorf("read %s: %w", f.Name(), err)
 	}
 	if len(original) > proto.MaxFileSize {
-		return nil, time.Time{}, core.ErrTooLarge
+		return nil, nil, core.ErrTooLarge
 	}
-	return original, info.ModTime(), nil
+	return original, info, nil
 }
 
 // rewritable is the part of an open file that replace uses; tests replace it
@@ -552,25 +601,30 @@ func (e *CopyError) Unwrap() error {
 
 // keepCopy writes the original into a new file in the copies folder, both
 // readable only by the user, and syncs it before the original is touched.
-func keepCopy(copies, name string, original []byte) (string, error) {
+func keepCopy(copies, file string, original []byte) (string, error) {
 	if err := privateFolder(copies); err != nil {
 		return "", &CopyError{Folder: copies, Err: err}
 	}
-	f, err := os.CreateTemp(copies, name+".*")
+	f, err := os.CreateTemp(copies, filepath.Base(file)+".*")
 	if err != nil {
 		return "", &CopyError{Folder: copies, Err: err}
 	}
-	_, err = f.Write(original)
+	if err := writeSynced(f, original); err != nil {
+		// The original is untouched, so the half-made copy is useless.
+		_ = os.Remove(f.Name())
+		return "", &CopyError{Folder: copies, Err: err}
+	}
+	return f.Name(), nil
+}
+
+// writeSynced writes content to a new file, syncs and closes it.
+func writeSynced(f *os.File, content []byte) error {
+	_, err := f.Write(content)
 	if err == nil {
 		err = f.Sync()
 	}
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
-	if err != nil {
-		// The original is untouched, so the half-made copy is useless.
-		_ = os.Remove(f.Name())
-		return "", &CopyError{Folder: copies, Err: err}
-	}
-	return f.Name(), nil
+	return err
 }

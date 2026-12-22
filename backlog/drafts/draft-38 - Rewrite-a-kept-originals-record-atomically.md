@@ -1,10 +1,9 @@
 ---
-id: DRAFT-9
-title: Offer to restore an interrupted write on the next run
+id: DRAFT-38
+title: Rewrite a kept original's record atomically
 status: Draft
 assignee: []
-created_date: '2026-12-19T15:33:18Z'
-updated_date: '2026-12-19T15:41:49Z'
+created_date: '2026-12-22T16:11:15Z'
 labels: []
 dependencies: []
 ---
@@ -12,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-When a write fails partway, redit keeps the original in its copies folder and prints the cp command that puts it back (RD-2.3.2). DESIGN's first version said the next redit run reports such a copy and offers to restore it. Decide whether to add that, how redit finds copies that belong to an interrupted write rather than a finished one, and when old copies are removed.
+From the review of RD-39: rewriteRecord truncates and writes the record in place through its locked file, so a crash between the two leaves an empty record, which no run reads again, and its kept copy is never asked about or removed. Writing a new record and renaming it over the old one would close that, if the lock can be kept across the rename.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done
@@ -25,9 +24,3 @@ When a write fails partway, redit keeps the original in its copies folder and pr
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
-
-## Implementation Notes
-
-<!-- SECTION:NOTES:BEGIN -->
-From the RD-2.3.2 review: a copy that could not be deleted after a finished write looks like one from a failed write; offering to restore it would undo a finished edit. Mark copies from failed writes (for example by renaming them) before offering any restore.
-<!-- SECTION:NOTES:END -->
