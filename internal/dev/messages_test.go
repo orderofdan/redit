@@ -16,7 +16,13 @@ func TestMessages(t *testing.T) {
 			"usage",
 			msgUsage,
 			"Problem: unknown command or option. " +
-				"Use go run ./internal/dev verify, verify --fast, setup, dist, dist all, dist GOOS/GOARCH, or wsl.",
+				"Use go run ./internal/dev verify, verify --fast, setup, dist, dist all, dist GOOS/GOARCH, notes TAG, or wsl.",
+		},
+		{
+			"no notes",
+			msgNoNotes("v0.1.0"),
+			"Problem: CHANGELOG.md has no notes under the heading [0.1.0] for v0.1.0. Add them, with the date, " +
+				"then delete the tag with git push --delete origin v0.1.0 and git tag -d v0.1.0, and tag again.",
 		},
 		{
 			"sums done",

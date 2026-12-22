@@ -14,7 +14,19 @@ import (
 // so they start in lower case, as Go errors do.
 
 const msgUsage = "Problem: unknown command or option. " +
-	"Use go run ./internal/dev verify, verify --fast, setup, dist, dist all, dist GOOS/GOARCH, or wsl."
+	"Use go run ./internal/dev verify, verify --fast, setup, dist, dist all, dist GOOS/GOARCH, notes TAG, or wsl."
+
+// msgNoNotes says the changelog has no notes for the release tag names,
+// which the release workflow finds once the tag is pushed, so it says how to
+// tag again.
+func msgNoNotes(tag string) string {
+	return "Problem: CHANGELOG.md has no notes under the heading " + strings.TrimPrefix(
+		versionHeading(tag),
+		"## ",
+	) +
+		" for " + tag + ". Add them, with the date, then delete the tag with git push --delete origin " + tag +
+		" and git tag -d " + tag + ", and tag again."
+}
 
 const msgSumsDone = "OK: the dist folder holds SHA256SUMS for the six programs."
 
