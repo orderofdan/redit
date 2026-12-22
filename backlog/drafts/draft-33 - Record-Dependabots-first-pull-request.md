@@ -1,9 +1,9 @@
 ---
-id: DRAFT-28
-title: Decide on a Dependabot cooldown, and record its first pull request
+id: DRAFT-33
+title: Record Dependabot's first pull request
 status: Draft
 assignee: []
-created_date: '2026-12-22T03:38:11Z'
+created_date: '2026-12-22T09:24:02Z'
 labels: []
 dependencies: []
 ---
@@ -11,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From the review of RD-25: check whether Dependabot's cooldown applies to the github-actions ecosystem and add one (for example seven days) so a new action release is some days old before it is proposed; and after Dependabot's first pull request, record in docs/research/github-actions.md whether it read the configuration without errors, whether ** matched the .github paths and CI ran on all three systems, and whether the version comment was updated.
+From the review of RD-32: when Dependabot opens its first pull request, record in docs/research/github-actions.md whether it accepted the cooldown, whether ** matched the .github paths so CI ran verify on all three systems, and whether the version comment after each pin was updated with the commit.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done

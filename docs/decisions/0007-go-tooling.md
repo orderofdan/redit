@@ -72,3 +72,7 @@ CI now runs verify when a push or pull request changes Markdown under `internal/
 ## Update 2026-12-21, keeping the pins current
 
 The actions stay pinned to commits, and Dependabot now proposes new pins: once a week it opens one pull request for every action with a newer release, which CI checks and the owner or Claude merges (RD-25, `.github/dependabot.yml`). Before, nothing updated them. The details are in `docs/research/github-actions.md`.
+
+## Update 2026-12-22, a cooldown
+
+Dependabot now proposes an action's release only once it is seven days old (`cooldown`, `default-days: 7`), so a release that turns out bad has time to be found and pulled before it reaches main (RD-32). A cooldown never delays a security update.
