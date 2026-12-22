@@ -50,7 +50,8 @@ type loginState int
 // The states loginNow finds: nothing starts it; what starts it is what
 // login on would write now for this program and the login setting; it is
 // something else, written by another copy or before the setting changed;
-// or, on Windows, Task Manager switched it off.
+// or the system's own switch has it off: Task Manager, the desktop's startup
+// applications, or Login Items.
 const (
 	loginOff loginState = iota
 	loginCurrent

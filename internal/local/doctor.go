@@ -133,7 +133,7 @@ func (d *Doctor) login(s Settings) {
 	case state == loginStale:
 		d.problem(output.DoctorLoginStale())
 	case state == loginSwitchedOff:
-		d.problem(output.DoctorLoginSwitchedOff(loginSwitch))
+		d.problem(loginSwitchedOffLine())
 	default:
 		d.say(output.DoctorLogin(state == loginCurrent))
 	}

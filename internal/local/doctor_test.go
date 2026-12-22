@@ -352,7 +352,7 @@ func TestDoctorLogin(t *testing.T) {
 		{loginOff, nil, output.DoctorLogin(false), ""},
 		{loginCurrent, nil, output.DoctorLogin(true), ""},
 		{loginStale, nil, "", output.DoctorLoginStale()},
-		{loginSwitchedOff, nil, "", output.DoctorLoginSwitchedOff(loginSwitch)},
+		{loginSwitchedOff, nil, "", loginSwitchedOffLine()},
 		{loginOff, failed, "", output.DoctorLoginUnreadable(failed)},
 	}
 	for _, tt := range tests {

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -98,7 +99,38 @@ func TestLoginNowMac(t *testing.T) {
 	if problem := startAtLogin("/Apps/redit-local", true); problem != "" {
 		t.Fatal(problem)
 	}
+	loginItemOff = func(string) bool { return false }
+	t.Cleanup(func() { loginItemOff = realLoginItemOff })
 	loginNowIs(t, "/Apps/redit-local", true, loginCurrent)
 	loginNowIs(t, "/Apps/redit-local", false, loginStale)
 	loginNowIs(t, "/Other/redit-local", true, loginStale)
+	loginItemOff = func(string) bool { return true }
+	loginNowIs(t, "/Apps/redit-local", true, loginSwitchedOff)
+}
+
+// realLoginItemOff is the loginItemOff that runs osascript.
+var realLoginItemOff = loginItemOff
+
+// The script that reads the Login Items switch runs and gives a status, here
+// for a LaunchAgent macOS has never loaded, which it reads as not off; it
+// changes nothing and shows nothing. Whether it says off for one switched
+// off is the owner's check on a Mac (RD-45).
+func TestLoginItemScript(t *testing.T) {
+	t.Parallel()
+	agent := filepath.Join(t.TempDir(), core.LaunchAgentLabel+".plist")
+	if err := os.WriteFile(
+		agent,
+		[]byte(core.LaunchAgent([]string{"/usr/bin/true"})),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runOsascript("-l", "JavaScript", "-e", core.LoginItemScript, agent)
+	status := strings.TrimSpace(out)
+	if err != nil || !slices.Contains([]string{"0", "1", "2", "3"}, status) {
+		t.Fatalf("%v: %q, want a status", err, out)
+	}
+	if realLoginItemOff(agent) != (status == "2") {
+		t.Errorf("status %s read the other way", status)
+	}
 }

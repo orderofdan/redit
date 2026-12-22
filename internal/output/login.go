@@ -130,11 +130,22 @@ const (
 )
 
 // DoctorLoginSwitchedOff says the start at login is switched off where the
-// system keeps that switch.
+// system keeps that switch, which login on switches on again.
 func DoctorLoginSwitchedOff(where string) string {
 	return problem(
 		"redit-local run is set to start when you log in, but "+where+" has it switched off",
 		"Run redit-local login on to switch it on again, or redit-local login off to remove it.",
+	)
+}
+
+// DoctorLoginSwitchedOffMac says the start at login is switched off in
+// macOS's Login Items, which login on cannot change, and where it is
+// (RD-45).
+func DoctorLoginSwitchedOffMac() string {
+	return problem(
+		"redit-local run is set to start when you log in, but it is switched off in System Settings, General, "+
+			"Login Items, under Allow in the Background",
+		"Switch it on there, or run redit-local login off to remove it.",
 	)
 }
 

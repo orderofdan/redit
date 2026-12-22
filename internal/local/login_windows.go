@@ -55,9 +55,11 @@ func loginCommand(program string) string {
 	return `"` + program + `" run`
 }
 
-// loginSwitch is where Windows keeps the switch that turns a start at login
-// off.
-const loginSwitch = output.LoginSwitchWindows
+// loginSwitchedOffLine says the start at login is switched off in Task Manager's Startup apps,
+// which login on switches on again.
+func loginSwitchedOffLine() string {
+	return output.DoctorLoginSwitchedOff(output.LoginSwitchWindows)
+}
 
 // loginWindowWay is how redit-local run shows itself with login = "window":
 // it opens its own window when it starts (openWindow), so the Run value is

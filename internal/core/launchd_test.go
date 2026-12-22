@@ -49,3 +49,13 @@ func TestRunCommand(t *testing.T) {
 		}
 	}
 }
+
+// Only requiresApproval is the Login Items switch off.
+func TestLoginItemOff(t *testing.T) {
+	t.Parallel()
+	for printed, want := range map[string]bool{"2\n": true, "2": true, "1\n": false, "0\n": false, "3\n": false, "": false} {
+		if got := LoginItemOff(printed); got != want {
+			t.Errorf("%q: %v, want %v", printed, got, want)
+		}
+	}
+}

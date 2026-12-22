@@ -16,9 +16,19 @@ import (
 // the LaunchAgent has Terminal run it, in the background.
 const loginWindowWay = output.LoginWindowMac
 
-// loginSwitch is never said here: loginNow cannot see macOS's Login Items
-// switch, kept in a database of its own.
-const loginSwitch = ""
+// loginSwitchedOffLine says the start at login is switched off in Login
+// Items, which login on cannot change (RD-45).
+func loginSwitchedOffLine() string {
+	return output.DoctorLoginSwitchedOffMac()
+}
+
+// loginItemOff says whether Login Items has the LaunchAgent switched off,
+// without administrator rights or a window; false when it cannot be read, as
+// before macOS 13. Tests replace it (RD-45).
+var loginItemOff = func(agent string) bool {
+	status, err := runOsascript("-l", "JavaScript", "-e", core.LoginItemScript, agent)
+	return err == nil && core.LoginItemOff(status)
+}
 
 // commandName is the script Terminal runs for login = "window", beside the
 // settings file.
@@ -129,6 +139,9 @@ func loginNow(program string, window bool) (loginState, error) {
 		if err != nil || string(script) != core.RunCommand(program) {
 			return loginStale, nil //nolint:nilerr // a script missing or changed is stale
 		}
+	}
+	if loginItemOff(agent) {
+		return loginSwitchedOff, nil
 	}
 	return loginCurrent, nil
 }
