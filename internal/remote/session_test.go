@@ -104,31 +104,20 @@ func TestNotWrittenEnd(t *testing.T) {
 	}
 }
 
-// REDIT_CHOOSE_COMPUTER asks for one computer when it is ask, in any case;
-// another value is said and ignored.
-func TestAskForOne(t *testing.T) {
+// REDIT_CHOOSE_COMPUTER and REDIT_CREATE ask when they are ask, in any case;
+// another value is said, with the variable's own line, and ignored.
+func TestAsks(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		value   string
-		want    bool
-		problem string
-	}{
-		{"ask", true, ""},
-		{"ASK", true, ""},
-		{"", false, ""},
-		{"yes", false, output.UnknownChooseSetting("yes") + "\n"},
-	}
-	for _, tt := range tests {
-		var errs bytes.Buffer
-		if got := askForOne(tt.value, &errs); got != tt.want || errs.String() != tt.problem {
-			t.Errorf(
-				"%q: %v, said %q; want %v, %q",
-				tt.value,
-				got,
-				errs.String(),
-				tt.want,
-				tt.problem,
-			)
+	for _, unknown := range []func(string) string{output.UnknownChooseSetting, output.UnknownCreateSetting} {
+		for value, want := range map[string]bool{"ask": true, "ASK": true, "": false, "yes": false} {
+			problem := ""
+			if value == "yes" {
+				problem = unknown(value) + "\n"
+			}
+			var errs bytes.Buffer
+			if got := asks(value, &errs, unknown); got != want || errs.String() != problem {
+				t.Errorf("%q: %v, said %q; want %v, %q", value, got, errs.String(), want, problem)
+			}
 		}
 	}
 }

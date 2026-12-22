@@ -93,16 +93,56 @@ func TestRedit(t *testing.T) {
 				"Run it from an SSH session.",
 		},
 		{
-			"missing",
-			Missing("/etc/x.conf"),
-			"Problem: /etc/x.conf does not exist, and redit edits existing files only. " +
-				"Create it first, for example with: touch /etc/x.conf",
+			"missing at the write",
+			Missing("/etc/x.conf", CopyStays),
+			"Problem: /etc/x.conf does not exist any more; it was removed after redit opened it. " +
+				"Your edited copy stays on your computer. Run redit again to create it.",
 		},
 		{
-			"missing with a space",
-			Missing("/tmp/my notes"),
-			"Problem: /tmp/my notes does not exist, " +
-				"and redit edits existing files only. Create it first, for example with: touch '/tmp/my notes'",
+			"missing folder",
+			MissingFolder("/tmp/my notes/a.txt", "/tmp/my notes"),
+			"Problem: /tmp/my notes does not exist, so redit cannot create /tmp/my notes/a.txt in it. " +
+				"Create the folder first, for example with: mkdir -p '/tmp/my notes'",
+		},
+		{
+			"link appeared",
+			LinkAppeared("/tmp/new.conf", CopyStays),
+			"Problem: a link appeared at /tmp/new.conf after redit opened it, and redit does not write through it, " +
+				"so nothing was written. Your edited copy stays on your computer. " +
+				"Find out who made it and remove it, then run redit again.",
+		},
+		{
+			"broken link",
+			BrokenLink("/etc/x.conf"),
+			"Problem: /etc/x.conf is a link to a file that does not exist. " +
+				"Create the file it leads to first, or remove the link.",
+		},
+		{
+			"one new file",
+			NewFiles([]string{"x.conf"}),
+			"New: x.conf does not exist yet; redit creates it when you apply.",
+		},
+		{
+			"new files",
+			NewFiles([]string{"a.conf", "b.conf"}),
+			"New: a.conf and b.conf do not exist yet; redit creates them when you apply.",
+		},
+		{
+			"ask to create one",
+			CreateAsk([]string{"x.conf"}),
+			"Create: x.conf does not exist. Press Y to open it empty, to be created when you apply, or C to cancel.",
+		},
+		{
+			"ask to create several",
+			CreateAsk([]string{"a.conf", "b.conf"}),
+			"Create: a.conf and b.conf do not exist. Press Y to open them empty, to be created when you apply, " +
+				"or C to cancel.",
+		},
+		{
+			"unknown create setting",
+			UnknownCreateSetting("yes"),
+			"Problem: REDIT_CREATE is set to \"yes\", which redit does not know, so redit does not ask before " +
+				"opening a file that does not exist. Set it to ask, or unset it.",
 		},
 		{
 			"folder",
@@ -123,6 +163,32 @@ func TestRedit(t *testing.T) {
 			WriteFailed("/etc/hosts", "/home/u/.redit/copies/hosts.1", diskFull),
 			"Problem: writing /etc/hosts failed partway (no space left on device), so it may be incomplete. Your edited copy " +
 				"stays on your computer. The original is kept; put it back with: cp /home/u/.redit/copies/hosts.1 /etc/hosts",
+		},
+		{
+			"write failed, created",
+			WriteFailed("/etc/new.conf", "", diskFull),
+			"Problem: writing /etc/new.conf, which redit created, failed (no space left on device), and redit could " +
+				"not remove it. Your edited copy stays on your computer. Remove it with: rm /etc/new.conf",
+		},
+		{
+			"not made",
+			NotMade("/tmp/new.conf"),
+			"Problem: another file is at /tmp/new.conf now, put there after redit created it, and redit left it " +
+				"alone, so your edit is not in it. Your edited copy stays on your computer. " +
+				"Look at what is there, then run redit again.",
+		},
+		{
+			"create undone",
+			CreateUndone("/etc/new.conf", diskFull),
+			"Problem: creating /etc/new.conf failed (no space left on device), so redit removed it again. " +
+				"Your edited copy stays on your computer. Try again once the cause is fixed.",
+		},
+		{
+			"not put back, created",
+			NotPutBack("/etc/new.conf", "", diskFull),
+			"Problem: redit created /etc/new.conf and could not remove it again (no space left on device), so it holds " +
+				"your edit, while the other files are unchanged. Your edited copy stays on your computer. " +
+				"Remove it with: rm /etc/new.conf",
 		},
 		{
 			"write undone",
@@ -498,6 +564,8 @@ func checkSpoken(t *testing.T, line string) {
 		"Cancelled: ",
 		"Kept: ",
 		"Choose: ",
+		"Create: ",
+		"New: ",
 		"Skipped: ",
 		"Change: ",
 		"Make this change? ",

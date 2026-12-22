@@ -188,10 +188,63 @@ func NoHome() string {
 		"Make sure HOME names your own home folder, then run redit again.")
 }
 
-// Missing says a file does not exist; redit does not create files yet.
+// Missing says a file that existed when redit opened it is gone.
 func Missing(file string, extra ...string) string {
-	return problem(file+" does not exist, and redit edits existing files only",
-		"Create it first, for example with: touch "+core.ShellQuote(file), extra...)
+	return problem(file+" does not exist any more; it was removed after redit opened it",
+		"Run redit again to create it.", extra...)
+}
+
+// MissingFolder says the folder for a new file does not exist, so redit
+// cannot create the file (owner, 2026-12-22).
+func MissingFolder(file, folder string, extra ...string) string {
+	return problem(folder+" does not exist, so redit cannot create "+file+" in it",
+		"Create the folder first, for example with: mkdir -p "+core.ShellQuote(folder), extra...)
+}
+
+// LinkAppeared says a link appeared at a new file's name after redit opened
+// it, so redit wrote nothing, since it does not write through a link there.
+func LinkAppeared(file string, extra ...string) string {
+	return problem(
+		"a link appeared at "+file+" after redit opened it, and redit does not write through it, "+
+			"so nothing was written",
+		"Find out who made it and remove it, then run redit again.",
+		extra...)
+}
+
+// BrokenLink says a file is a link that leads to no file, which redit does
+// not create through.
+func BrokenLink(file string) string {
+	return problem(file+" is a link to a file that does not exist",
+		"Create the file it leads to first, or remove the link.")
+}
+
+// NewFiles says which files do not exist yet: redit creates them when the
+// user applies with content in them (owner, 2026-12-22).
+func NewFiles(names []string) string {
+	if len(names) == 1 {
+		return "New: " + names[0] + " does not exist yet; redit creates it when you apply."
+	}
+	return "New: " + List(names) + " do not exist yet; redit creates them when you apply."
+}
+
+// CreateAsk asks, with REDIT_CREATE=ask, before redit opens files that do not
+// exist. Enter does nothing at this question, so it is not offered.
+func CreateAsk(names []string) string {
+	if len(names) == 1 {
+		return "Create: " + names[0] + " does not exist. Press Y to open it empty, " +
+			"to be created when you apply, or C to cancel."
+	}
+	return "Create: " + List(names) + " do not exist. Press Y to open them empty, " +
+		"to be created when you apply, or C to cancel."
+}
+
+// UnknownCreateSetting says REDIT_CREATE has a value redit does not know.
+func UnknownCreateSetting(value string) string {
+	return problem(
+		"REDIT_CREATE is set to "+strconv.Quote(value)+", which redit does not know, "+
+			"so redit does not ask before opening a file that does not exist",
+		"Set it to ask, or unset it.",
+	)
 }
 
 // Folder says a name given to redit is a folder.
@@ -228,13 +281,46 @@ func NotRegular(file string, extra ...string) string {
 // incomplete, and how to put the kept original back. The edited copy stays in
 // the helper's sessions folder.
 func WriteFailed(file, kept string, err error) string {
+	what := "writing " + file + " failed partway (" + reason(err) + "), so it may be incomplete"
+	if kept == "" {
+		what = "writing " + file + ", which redit created, failed (" + reason(
+			err,
+		) + "), and redit could not remove it"
+	}
+	return problem(what, putBackStep(file, kept), CopyStays)
+}
+
+// putBackStep says how to put a file back as it was: copy the kept original
+// over it, or, when kept is "", remove the file redit created (RD-29).
+func putBackStep(file, kept string) string {
+	if kept == "" {
+		return "Remove it with: rm " + core.ShellQuote(file)
+	}
+	return "The original is kept; put it back with: cp " + core.ShellQuote(
+		kept,
+	) + " " + core.ShellQuote(
+		file,
+	)
+}
+
+// NotMade says the name of a file redit created leads to another file by now,
+// put there by another program, which redit left alone; it gives no command,
+// since that file is not the user's edit.
+func NotMade(file string) string {
 	return problem(
-		"writing "+file+" failed partway ("+reason(err)+"), so it may be incomplete",
-		"The original is kept; put it back with: cp "+core.ShellQuote(
-			kept,
-		)+" "+core.ShellQuote(
-			file,
-		),
+		"another file is at "+file+" now, put there after redit created it, and redit left it alone, "+
+			"so your edit is not in it",
+		"Look at what is there, then run redit again.",
+		CopyStays,
+	)
+}
+
+// CreateUndone says creating a new file failed and redit removed it again, so
+// nothing was created.
+func CreateUndone(file string, err error) string {
+	return problem(
+		"creating "+file+" failed ("+reason(err)+"), so redit removed it again",
+		"Try again once the cause is fixed.",
 		CopyStays,
 	)
 }
@@ -252,17 +338,22 @@ func WriteUndone(file string, err error) string {
 
 // NotPutBack says a file written before another failed could not be given its
 // original back, so it may be incomplete, since putting it back truncates it
-// first, and how to put the original back.
+// first, and how to put the original back; or, when kept is "", that a file
+// redit created could not be removed again, and holds the edit.
 func NotPutBack(file, kept string, err error) string {
 	why := reason(err)
+	if kept == "" {
+		return problem(
+			"redit created "+file+" and could not remove it again ("+why+"), so it holds your edit, "+
+				"while the other files are unchanged",
+			putBackStep(file, kept),
+			CopyStays,
+		)
+	}
 	return problem(
 		"redit could not put the original of "+file+" back ("+why+"), so it may be incomplete, "+
 			"while the other files are unchanged",
-		"The original is kept; put it back with: cp "+core.ShellQuote(
-			kept,
-		)+" "+core.ShellQuote(
-			file,
-		),
+		putBackStep(file, kept),
 		CopyStays,
 	)
 }

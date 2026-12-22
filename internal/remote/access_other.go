@@ -7,3 +7,8 @@ package remote
 func writable(string) error {
 	return nil
 }
+
+// mayCreateIn checks nothing outside Linux, as writable.
+func mayCreateIn(string) error {
+	return nil
+}

@@ -32,6 +32,10 @@ func openKey(file string) (*os.File, error) {
 	return f, err //nolint:wrapcheck // readKey wraps it in a KeyError.
 }
 
+// noFollow makes an open refuse a link: a New file that appeared meanwhile is
+// never written through one.
+const noFollow = syscall.O_NOFOLLOW
+
 // private says whether only its owner can read a file.
 func private(info fs.FileInfo) bool {
 	return info.Mode().Perm()&0o077 == 0

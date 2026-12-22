@@ -68,6 +68,20 @@ func TestConflictAnswerOf(t *testing.T) {
 	})
 }
 
+func TestCreateAnswerOf(t *testing.T) {
+	t.Parallel()
+	testAnswers(t, CreateAnswerOf, []answerTest{
+		{"y", "y", Apply},
+		{"Y", "Y", Apply},
+		{"Enter", "\r", NoAnswer},
+		{"c", "c", Cancel},
+		{"Ctrl+C", "\x03", Cancel},
+		{"Escape", "\x1b", Cancel},
+		{"a pasted y and Enter", "y\r", NoAnswer},
+		{"o, the other question's key", "o", NoAnswer},
+	})
+}
+
 func TestChoiceOf(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
