@@ -104,6 +104,46 @@ func (s *Session) Read(i int) ([]byte, error) {
 	return content, nil
 }
 
+// droppedMark is the file in a session's folder that says its connection
+// dropped, so a server that drops sessions without end can be refused
+// (RD-40). Each file of a session is in a numbered folder, so no name meets it.
+const droppedMark = "dropped"
+
+// MarkDropped marks the folder of a session whose connection dropped.
+// A file of that name there already, which an editor's Save as could put
+// there, is left as it is and counts as the mark.
+func (s *Session) MarkDropped() error {
+	f, err := s.root.OpenFile(droppedMark, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("mark the session folder: %w", err)
+	}
+	return f.Close() //nolint:wrapcheck // an empty file; its close adds nothing to say.
+}
+
+// CountDropped counts the session folders under root that are marked as
+// left by a connection that dropped and are not yet as old as RemoveOld
+// removes, which runs only when the helper starts.
+func CountDropped(root string, now time.Time) int {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, entry := range entries {
+		made, ok := sessionMade(entry)
+		if !ok || now.Sub(made) > sessionAge {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(root, entry.Name(), droppedMark)); err == nil {
+			n++
+		}
+	}
+	return n
+}
+
 // Close lets go of the folder, which stays: a cancelled or failed session
 // keeps the edited copy.
 func (s *Session) Close() error {
@@ -123,6 +163,17 @@ func (s *Session) Remove() error {
 	return nil
 }
 
+// sessionMade is when a session folder was made, from the time its name
+// starts with; it gives false for anything that is not a session folder.
+func sessionMade(entry fs.DirEntry) (time.Time, bool) {
+	name := entry.Name()
+	if !entry.IsDir() || len(name) < len(sessionStamp) {
+		return time.Time{}, false
+	}
+	made, err := time.Parse(sessionStamp, name[:len(sessionStamp)])
+	return made, err == nil
+}
+
 // RemoveOld deletes session folders under root that were made more than two
 // weeks before now: kept after a cancel or a failure, and forgotten. The age
 // comes from the time in the folder's name, which editing a file inside does
@@ -138,15 +189,11 @@ func RemoveOld(root string, now time.Time) error {
 	}
 	var problems []error
 	for _, entry := range entries {
-		name := entry.Name()
-		if len(name) < len(sessionStamp) || !entry.IsDir() {
-			continue
-		}
-		made, err := time.Parse(sessionStamp, name[:len(sessionStamp)])
-		if err != nil || now.Sub(made) <= sessionAge {
+		made, ok := sessionMade(entry)
+		if !ok || now.Sub(made) <= sessionAge {
 			continue // not a session folder, or not old yet
 		}
-		if err := os.RemoveAll(filepath.Join(root, name)); err != nil {
+		if err := os.RemoveAll(filepath.Join(root, entry.Name())); err != nil {
 			problems = append(problems, fmt.Errorf("remove an old session folder: %w", err))
 		}
 	}

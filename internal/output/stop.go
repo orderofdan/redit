@@ -137,6 +137,18 @@ func HelperNotOpenedTooMany(names []string, host string, sessions int) string {
 	)
 }
 
+// HelperNotOpenedDropped says the helper refused a session because many
+// sessions whose connection dropped left their copies, as a server that
+// misuses the key would, and where they are.
+func HelperNotOpenedDropped(names []string, host string, dropped int, folder string) string {
+	return problem(
+		"redit-local run did not open "+List(FromServer(names, host))+", because "+itoa(dropped)+
+			" sessions whose connection dropped have left their copies, the most it allows before it opens more",
+		"Look at the session folders in "+folder+" that hold a file named dropped, delete those you do not "+
+			"need, then run redit again; each goes by itself 14 days after it was made.",
+	)
+}
+
 // HelperStopRefused says a program that holds the key, but not this run's
 // stop secret, asked redit-local run to stop: redit-local stop of another
 // user or other folders, or a program on a server.
