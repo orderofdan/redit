@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
 )
 
@@ -19,8 +20,12 @@ import (
 // editor, which LoadSettings found, or reported missing.
 func (s Settings) ChosenEditor() EditorRule {
 	if len(s.EditorCommand) > 0 {
+		display := programName(s.EditorCommand[0])
+		if app, ok := core.OpenAppName(s.EditorCommand); ok { // open -a TextEdit is TextEdit
+			display = app
+		}
 		return EditorRule{
-			Display: programName(s.EditorCommand[0]),
+			Display: display,
 			Program: s.EditorCommand[0],
 			Args:    s.EditorCommand[1:],
 			waits:   s.EditorWaits,
@@ -60,6 +65,9 @@ var errNotProgram = errors.New("the editor is not a program Windows starts direc
 var (
 	errIsFolder = errors.New("the editor is a folder")
 	errIsApp    = errors.New("the editor is a macOS app")
+	// A plain file the user may not run, on macOS and Linux, which
+	// LookPath reports as permission denied.
+	errNotRunnable = errors.New("the editor is a file you may not run")
 )
 
 // Problem is the line redit-local prints for an editor it could not start,
@@ -72,6 +80,8 @@ func (e *LaunchError) Problem(settingsFile string) string {
 		return output.EditorIsApp(e.Program, settingsFile)
 	case errors.Is(e.Err, errIsFolder):
 		return output.EditorIsFolder(e.Program, settingsFile)
+	case errors.Is(e.Err, errNotRunnable):
+		return output.EditorNotRunnable(e.Program, settingsFile)
 	case e.NotFound && filepath.Base(e.Program) == e.Program:
 		return output.EditorNotOnPath(e.Program, settingsFile)
 	case e.NotFound:
@@ -91,7 +101,7 @@ func (r EditorRule) Locate() (string, error) {
 	if err != nil {
 		notFound := errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) ||
 			errors.Is(err, exec.ErrDot)
-		if what := notAProgram(r.Program, notFound); what != nil {
+		if what := notAProgram(r.Program, err); what != nil {
 			return "", &LaunchError{Editor: r, Program: r.Program, Err: what}
 		}
 		return "", &LaunchError{Editor: r, Program: r.Program, NotFound: notFound, Err: err}
@@ -103,11 +113,13 @@ func (r EditorRule) Locate() (string, error) {
 }
 
 // notAProgram says what a program given with its folder is, when it is there
-// but is no program to start: a macOS app, which is a folder ending in .app,
-// another folder, or, on Windows, which starts only a program with an
-// extension such as .exe, a file without one, which LookPath reports as not
-// found. Anything else, or a name to look up on PATH, gives nil.
-func notAProgram(program string, notFound bool) error {
+// but is no program to start, by LookPath's error: a macOS app, which is a
+// folder ending in .app, another folder, on Windows, which starts only a
+// program with an extension such as .exe, a file without one, which LookPath
+// reports as not found, and on macOS and Linux a file the user may not run,
+// which it reports as permission denied. Anything else, or a name to look up
+// on PATH, gives nil.
+func notAProgram(program string, lookErr error) error {
 	if filepath.Base(program) == program {
 		return nil
 	}
@@ -119,8 +131,14 @@ func notAProgram(program string, notFound bool) error {
 		return errIsApp
 	case info.IsDir():
 		return errIsFolder
-	case notFound && info.Mode().IsRegular():
+	case !info.Mode().IsRegular():
+		return nil
+	case errors.Is(lookErr, exec.ErrNotFound) || errors.Is(lookErr, fs.ErrNotExist):
 		return errNotProgram
+	case errors.Is(lookErr, fs.ErrPermission) && info.Mode().Perm()&0o111 == 0:
+		// No one may run it: chmod +x helps. A file someone may run, or one
+		// on a drive mounted without exec, is said as permission denied.
+		return errNotRunnable
 	}
 	return nil
 }

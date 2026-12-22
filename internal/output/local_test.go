@@ -270,6 +270,12 @@ func TestNotifyLines(t *testing.T) {
 				"program, such as the one inside that folder.",
 		},
 		{
+			"editor may not be run",
+			EditorNotRunnable("/home/u/bin/my editor", "s.toml"),
+			"Problem: /home/u/bin/my editor is a file you may not run as a program. Make it runnable with: chmod " +
+				"+x '/home/u/bin/my editor', or set editor_command in s.toml to the editor's program.",
+		},
+		{
 			"editor is an app",
 			EditorIsApp("/Applications/TextEdit.app", "s.toml"),
 			"Problem: /Applications/TextEdit.app is a macOS app, which redit-local cannot start directly. Set " +

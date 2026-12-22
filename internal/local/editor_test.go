@@ -109,6 +109,12 @@ func TestEditorNow(t *testing.T) {
 			output.EditorNow{Own: programName(`C:\Tools\MyEditor.exe`)},
 		},
 		{
+			"own command of open -a",
+			Settings{EditorCommand: []string{"open", "-a", "TextEdit"}},
+			testEditors,
+			output.EditorNow{Own: "TextEdit"},
+		},
+		{
 			"chosen",
 			Settings{Editor: "notepad++"},
 			testEditors,

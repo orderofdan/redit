@@ -277,3 +277,29 @@ func TestCopiesOf(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenAppName(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		command []string
+		name    string
+		ok      bool
+	}{
+		{[]string{"open", "-a", "TextEdit"}, "TextEdit", true},
+		{[]string{"/usr/bin/open", "-n", "-a", "/Applications/BBEdit.app/"}, "BBEdit", true},
+		{[]string{"open", "-a", "/Applications/Sublime Text.app"}, "Sublime Text", true},
+		{[]string{"open", "-a", "TextEdit.APP"}, "TextEdit", true},
+		{[]string{"open", "-b", "com.barebones.bbedit", "--args", "-a", "x"}, "", false},
+		{[]string{"open", "-a", "-n"}, "", false},
+		{[]string{"open", "-t"}, "", false},
+		{[]string{"open", "-a"}, "", false},
+		{[]string{"open", "-a", "/"}, "", false},
+		{[]string{"/usr/local/bin/code", "--wait"}, "", false},
+		{nil, "", false},
+	}
+	for _, tt := range tests {
+		if name, ok := OpenAppName(tt.command); name != tt.name || ok != tt.ok {
+			t.Errorf("OpenAppName(%q) = %q, %v; want %q, %v", tt.command, name, ok, tt.name, tt.ok)
+		}
+	}
+}

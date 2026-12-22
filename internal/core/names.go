@@ -272,3 +272,28 @@ func isSudoedit(args []string) bool {
 		return false
 	}
 }
+
+// OpenAppName is the name of the app a command of macOS's open starts with
+// -a, such as TextEdit for open -a TextEdit or open -a
+// /Applications/TextEdit.app, so lines name the editor rather than open; it
+// says false for any other command.
+func OpenAppName(command []string) (string, bool) {
+	if len(command) == 0 || path.Base(command[0]) != "open" {
+		return "", false
+	}
+	if args := slices.Index(command, "--args"); args >= 0 {
+		command = command[:args] // what follows is the app's own
+	}
+	i := slices.Index(command, "-a")
+	if i < 0 || i+1 >= len(command) {
+		return "", false
+	}
+	name := path.Base(strings.TrimRight(command[i+1], "/"))
+	if ext := path.Ext(name); strings.EqualFold(ext, ".app") {
+		name = strings.TrimSuffix(name, ext)
+	}
+	if name == "" || name == "." || name == "/" || strings.HasPrefix(name, "-") {
+		return "", false
+	}
+	return name, true
+}

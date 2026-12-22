@@ -319,6 +319,10 @@ func TestChosenEditor(t *testing.T) {
 		!slices.Equal(got.Args, []string{"--new-window"}) {
 		t.Errorf("from a command: %+v", got)
 	}
+	app := Settings{EditorCommand: []string{"open", "-a", "/Applications/TextEdit.app"}}
+	if got := app.ChosenEditor(); got.Display != "TextEdit" || got.Program != "open" {
+		t.Errorf("open -a: %+v; want it named TextEdit", got)
+	}
 	// Outside Windows there are no rules until M3, so this checks nothing there.
 	for _, name := range RuleNames() {
 		if got := (Settings{Editor: name}).ChosenEditor(); got.Name != name {
