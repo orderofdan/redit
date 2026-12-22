@@ -1,10 +1,9 @@
 ---
-id: DRAFT-30
-title: doctor checks /usr/local/bin/redit against the redit it installs
+id: DRAFT-35
+title: doctor says when /usr/local/bin/redit is a link or not root's
 status: Draft
 assignee: []
-created_date: '2026-12-22T04:29:29Z'
-updated_date: '2026-12-22T09:00:12Z'
+created_date: '2026-12-22T10:23:18Z'
 labels: []
 dependencies: []
 ---
@@ -12,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From the review of RD-28: when /usr/local/bin/redit exists on the server, redit-local doctor HOST could compare it with the redit it carries and say it is out of date or different, which catches a stale copy and a tampered one.
+From the review of RD-36: a /usr/local/bin/redit that is a link to ~/.local/bin/redit, or owned by the user, lets any program running as the user change what runs as root under sudo visudo; the probe could report -L and the owner, and doctor say so.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done
@@ -25,9 +24,3 @@ From the review of RD-28: when /usr/local/bin/redit exists on the server, redit-
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
-
-## Implementation Notes
-
-<!-- SECTION:NOTES:BEGIN -->
-From the review of RD-31: redit-local setup could also notice, after it installs redit, a /usr/local/bin/redit that differs, and give the sudo install line then.
-<!-- SECTION:NOTES:END -->

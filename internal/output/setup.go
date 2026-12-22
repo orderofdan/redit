@@ -1,6 +1,10 @@
 package output
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/orderofdan/redit/internal/core"
+)
 
 // The lines redit-local setup prints while it prepares a server.
 
@@ -274,6 +278,18 @@ func StartupUnplainPath(host, redit string) string {
 		"the path to redit there, "+redit+", holds a space or another character that "+
 			"sudoedit and others split",
 		"Run redit there by its path instead.",
+	)
+}
+
+// RootCopyStale says the server's /usr/local/bin/redit is not the redit
+// this redit-local installs, which setup does not change, since only root
+// may; it gives the command that updates it on the server.
+func RootCopyStale(host, installed string) string {
+	return "Skipped: updating " + core.RootCopy + " on " + host + ", because only root may change it, and it is " +
+		"not the redit this redit-local installs. Update it there with: " + updateCopy(
+		installed,
+		core.RootCopy,
+		true,
 	)
 }
 

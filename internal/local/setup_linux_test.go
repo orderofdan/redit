@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/orderofdan/redit/internal/core"
+
 	"github.com/orderofdan/redit/internal/output"
 )
 
@@ -35,12 +37,20 @@ type setupRun struct {
 }
 
 // runSetup runs setup as s describes it, with answers to its questions and
-// program as the redit it installs.
+// program as the redit it installs. The probe reads the test machine's own
+// /usr/local/bin/redit, which setup only reads; the line about it, which
+// depends on that machine, is left out of what it said.
 func runSetup(t *testing.T, s Setup, answers string, program []byte) setupRun {
 	t.Helper()
 	out, errs := s.answering(answers, program)
 	status := s.Run(t.Context())
-	return setupRun{status: status, out: out.String(), errors: errs.String()}
+	var said strings.Builder
+	for line := range strings.Lines(out.String()) {
+		if !strings.HasPrefix(line, "Skipped: updating "+core.RootCopy+" ") {
+			said.WriteString(line)
+		}
+	}
+	return setupRun{status: status, out: said.String(), errors: errs.String()}
 }
 
 // wantAllDone fails the test unless setup made all the changes it listed,

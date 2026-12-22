@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T08:44:35Z'
-updated_date: '2026-12-22T10:05:42Z'
+updated_date: '2026-12-22T10:09:09Z'
 labels: []
 dependencies: []
 ---
@@ -42,6 +42,8 @@ One walker over a path as typed, shared by notFolderIn and a new brokenLinkIn; n
 
 <!-- SECTION:NOTES:BEGIN -->
 Built 2026-12-22. One walker over a path as typed, firstPart, serves notFolderIn and the new brokenLinkIn (a part that is a link, through isLink, and whose target is not there); newFileProblem names such a link with LinkInPathBroken, worded as BrokenLink is, before MissingFolder. Review: its bug fixed, older than this task but in its criterion: a new file's folder came from filepath.Dir, which cleans broken/../new.conf to the folder that holds broken, while the system resolves the link first, so such a file opened as new and failed at apply with a folder said to be missing that exists; folderOf now takes the folder as typed, in newFileProblem, sameFolder and create's FolderGoneError, and the two .. cases fail without it. Should-fixes done: the comment on firstPart, brokenLinkIn called once, isLink reused, wording parallel to BrokenLink, tests for a chain of links, a deeper folder, a relative link, a good link to a missing folder and the .. cases, the changelog. A new name ending in a slash is now refused as a folder rather than created. Naming the link's target is DRAFT-35. gosec's taint analysis began flagging os.Stat and os.Lstat in isSelf and isLink, code this task did not change, once the package's call graph changed; their nolints give the reason: each looks only at the file the user named or the fallback editor's path. Docs: DESIGN, CHANGELOG. Tests passed in WSL and verify.
+
+Correction: the draft for naming a link's target is DRAFT-34; Backlog.md reused the number.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

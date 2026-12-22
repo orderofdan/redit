@@ -745,16 +745,22 @@ func explainProto(err error) (what, next string, ok bool) {
 // README, which setup does not update; it says how, with sudo when root owns
 // the copy.
 func VersionOfCopy(e *proto.VersionError, running, installed string, sudo bool) string {
-	command := "install -m 755 " + core.ShellQuote(installed) + " " + core.ShellQuote(running)
-	if sudo {
-		command = "sudo " + command
-	}
 	return problem(
 		versionText(e),
 		"This redit, "+running+", is not the one redit-local setup installs, "+
 			"and setup does not update it. Run redit-local setup for this server if you have not, "+
-			"then update this copy with: "+command,
+			"then update this copy with: "+updateCopy(installed, running, sudo),
 	)
+}
+
+// updateCopy is the command that copies setup's redit over a copy of it,
+// with sudo when root owns the copy.
+func updateCopy(installed, copied string, sudo bool) string {
+	command := "install -m 755 " + core.ShellQuote(installed) + " " + core.ShellQuote(copied)
+	if sudo {
+		return "sudo " + command
+	}
+	return command
 }
 
 func versionText(e *proto.VersionError) string {

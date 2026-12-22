@@ -169,6 +169,51 @@ func TestSetupUnchanged(t *testing.T) {
 	}
 }
 
+// A /usr/local/bin/redit that differs is said after setup's last line, when
+// redit there is the one this redit-local installs, and setup still ends as
+// it would; it is not said when the user declined to install redit, nor
+// after the user stopped at a question.
+func TestSetupRootCopy(t *testing.T) {
+	t.Parallel()
+	stale := output.RootCopyStale("web1", "/home/dan/.local/bin/redit")
+	tests := []struct {
+		name, input, reditSum, dir string
+		stopAt                     int
+		wantStale                  bool
+	}{
+		{"redit there is this one", "", core.Sum(testProgram), core.DirPrivate, 0, true},
+		{"redit there declined", "n\n", "", core.DirPrivate, 0, false},
+		// redit is right, and setup stops at the question before.
+		{"stopped at a question", "", core.Sum(testProgram), core.DirOpen, 1, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := newSetup(t, tt.input, &scripted{})
+			key := s.keyText(t)
+			answer := probeAnswer(core.Sum(key), tt.reditSum, tt.dir)
+			s.server.answers = []string{
+				strings.Replace(answer, "rootcopy=none", "rootcopy="+core.Sum([]byte("old")), 1),
+			}
+			config, _, _ := core.SetHostBlock("", "web1", []string{forward}, false)
+			s.config(t, config)
+			ctx := t.Context()
+			if tt.stopAt > 0 {
+				ctx = stopAtQuestion(t, s, tt.stopAt)
+			}
+			status := s.Run(ctx)
+			said := s.out.String()
+			if strings.Contains(said, stale) != tt.wantStale {
+				t.Errorf("said %q; want the stale line %v", said, tt.wantStale)
+			}
+			if tt.wantStale &&
+				(status != exitOK || said != output.SetupUnchanged("web1")+"\n"+stale+"\n") {
+				t.Errorf("status %d, said %q; want the line after the last one", status, said)
+			}
+		})
+	}
+}
+
 // setup sets VISUAL and EDITOR in the login shell's startup file when it
 // needs it and the user agrees: a new block, or setup's old one replaced,
 // written by the install script, which the probe after must show. Where it
@@ -391,6 +436,29 @@ func TestSetupOtherKeyOpenDir(t *testing.T) {
 	}
 }
 
+// stopAtQuestion makes setup answer yes to each question until the stopAt
+// one, and stop there, as Ctrl+C does; it gives the context to run it with.
+func stopAtQuestion(t *testing.T, s aSetup, stopAt int) context.Context {
+	t.Helper()
+	answers, typed := io.Pipe()
+	t.Cleanup(func() { _ = typed.Close() })
+	s.Answers = bufio.NewReader(answers)
+	ctx, cancel := context.WithCancel(t.Context())
+	asked := 0
+	s.Out = writerFunc(func(p []byte) (int, error) {
+		if strings.Contains(string(p), output.Ask()) {
+			asked++
+			if asked == stopAt {
+				cancel()
+			} else {
+				go func() { _, _ = typed.Write([]byte("y\n")) }()
+			}
+		}
+		return s.out.Write(p)
+	})
+	return ctx
+}
+
 // Ctrl+C at a question stops setup with nothing changed: at the key's
 // question no key is made, and after a change was agreed nothing is sent.
 func TestSetupStoppedAtQuestion(t *testing.T) {
@@ -407,23 +475,7 @@ func TestSetupStoppedAtQuestion(t *testing.T) {
 				1,
 			)
 			s := newSetup(t, "", &scripted{answers: []string{probe}})
-			answers, typed := io.Pipe()
-			t.Cleanup(func() { _ = typed.Close() })
-			s.Answers = bufio.NewReader(answers)
-			ctx, cancel := context.WithCancel(t.Context())
-			asked := 0
-			s.Out = writerFunc(func(p []byte) (int, error) {
-				if strings.Contains(string(p), output.Ask()) {
-					asked++
-					if asked == stopAt {
-						cancel()
-					} else {
-						go func() { _, _ = typed.Write([]byte("y\n")) }()
-					}
-				}
-				return s.out.Write(p)
-			})
-			if s.Run(ctx) != exitFailed ||
+			if s.Run(stopAtQuestion(t, s, stopAt)) != exitFailed ||
 				!strings.HasSuffix(s.out.String(), output.SetupStoppedAtQuestion("web1")+"\n") ||
 				strings.Contains(s.out.String(), "Skipped: ") {
 				t.Errorf("said %q, errors %q", s.out, s.err)

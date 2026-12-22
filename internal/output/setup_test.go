@@ -149,6 +149,13 @@ func TestSetup(t *testing.T) {
 				"holds a space or another character that sudoedit and others split. Run redit there by its path instead.",
 		},
 		{
+			"root's copy stale",
+			RootCopyStale("web1", "/home/dan/.local/bin/redit"),
+			"Skipped: updating /usr/local/bin/redit on web1, because only root may change it, and it is not the " +
+				"redit this redit-local installs. Update it there with: " +
+				"sudo install -m 755 /home/dan/.local/bin/redit /usr/local/bin/redit",
+		},
+		{
 			"startup, no redit",
 			StartupNoRedit("web1"),
 			"Skipped: setting VISUAL and EDITOR on web1, because redit there is missing or not the one this " +
