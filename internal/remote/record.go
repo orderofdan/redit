@@ -13,8 +13,13 @@ import (
 )
 
 // keptRecord ends the name of the record beside a kept original. A copy's
-// own name ends in digits, never in this.
+// own name ends in digits, never in this, and neither does a record being
+// rewritten, which ends in newRecord, so no run reads either as a record.
 const keptRecord = ".target"
+
+// newRecord ends the name a record is rewritten under before it is renamed
+// over the old one (RD-44).
+const newRecord = ".new"
 
 // writeRecords writes the record of each original WriteAll keeps, once no
 // file is a conflict and before any is written: the file, the real file

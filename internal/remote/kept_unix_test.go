@@ -4,6 +4,7 @@ package remote
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -426,5 +427,124 @@ func TestLookAllDamagedCallerCopy(t *testing.T) {
 	}
 	for _, l := range looks {
 		_ = l.lock.Close()
+	}
+}
+
+// A record rewritten with a new time reads back with it, whole, and stays
+// locked against another run; nothing else is left in the folder.
+func TestRewriteRecord(t *testing.T) {
+	t.Parallel()
+	copies := filepath.Join(t.TempDir(), "copies")
+	kept := keptFor(t, copies, writeTestFile(t, ""), "", "ne")
+	kw, ok := openKept(kept, mustHost(t))
+	if !ok {
+		t.Fatal("the record was not read")
+	}
+	defer func() { _ = kw.lock.Close() }()
+	later := time.Unix(time.Now().Unix()+3600, 0)
+	if err := kw.rewriteRecord(later); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := core.ParseKeptRecord(
+		readTestFile(t, kept+keptRecord),
+	); !ok ||
+		r.Written != later.Unix() {
+		t.Errorf("record %+v, %v; want the new time", r, ok)
+	}
+	other, err := os.Open(kept + keptRecord) //nolint:gosec // G304: the test's own record.
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close() //nolint:errcheck // read only.
+	if lockFile(other, false) == nil {
+		t.Error("the rewritten record is not locked")
+	}
+	if left, _ := os.ReadDir(copies); len(left) != 2 {
+		t.Errorf("in the copies folder: %v, want the copy and its record", left)
+	}
+}
+
+// A crash while rewriting a record leaves a new one beside it, which the next
+// rewrite replaces and forget removes; a rewrite that cannot rename keeps the
+// old record and its lock, and leaves nothing.
+func TestRewriteRecordLeftovers(t *testing.T) {
+	t.Parallel()
+	copies := filepath.Join(t.TempDir(), "copies")
+	kept := keptFor(t, copies, writeTestFile(t, ""), "", "ne")
+	next := kept + keptRecord + newRecord
+	leave(t, next, "left by a crash")
+	kw, ok := openKept(kept, mustHost(t))
+	if !ok {
+		t.Fatal("the record was not read")
+	}
+	if err := kw.rewriteRecord(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	leave(t, next, "left by a crash")
+	kw.forget()
+	if left, _ := os.ReadDir(copies); len(left) != 0 {
+		t.Errorf("after forget: %v, want nothing", left)
+	}
+
+	kept = keptFor(t, copies, writeTestFile(t, ""), "", "ne")
+	kw, ok = openKept(kept, mustHost(t))
+	if !ok {
+		t.Fatal("the second record was not read")
+	}
+	defer func() { _ = kw.lock.Close() }()
+	held := kw.lock
+	// A folder that is not empty at the record's name makes the rename fail.
+	if err := os.Remove(kept + keptRecord); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(kept+keptRecord, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	leave(t, filepath.Join(kept+keptRecord, "x"), "")
+	if err := kw.rewriteRecord(time.Now()); err == nil {
+		t.Error("the rewrite did not fail")
+	}
+	if kw.lock != held {
+		t.Error("a failed rewrite let the old record's lock go")
+	}
+	if _, err := os.Lstat(next); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the new record is left: %v", err)
+	}
+}
+
+// A run that opened a record before another renamed a new one over it does
+// not act on it, even once it can lock it.
+func TestLockedRecordReplaced(t *testing.T) {
+	t.Parallel()
+	copies := filepath.Join(t.TempDir(), "copies")
+	kept := keptFor(t, copies, writeTestFile(t, ""), "", "ne")
+	name := kept + keptRecord
+	old, err := os.Open(name) //nolint:gosec // G304: the test's own record.
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close() //nolint:errcheck // read only.
+	leave(t, name+newRecord, readTestFile(t, name))
+	if err = os.Rename(name+newRecord, name); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := lockedRecord(old, name); ok {
+		t.Error("a record renamed over was read")
+	}
+	current, err := os.Open(name) //nolint:gosec // G304: the test's own record.
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer current.Close() //nolint:errcheck // read only.
+	if _, ok := lockedRecord(current, name); !ok {
+		t.Error("the record at its name was not read")
+	}
+}
+
+// leave writes a file the test needs, readable only by its user.
+func leave(t *testing.T, file, content string) {
+	t.Helper()
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

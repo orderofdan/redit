@@ -69,13 +69,9 @@ func openKept(kept, host string) (keptWrite, bool) {
 	if err != nil {
 		return keptWrite{}, false
 	}
-	text, readErr := io.ReadAll(io.LimitReader(f, 64<<10))
-	r, parsed := core.ParseKeptRecord(string(text))
+	r, ok := lockedRecord(f, name)
 	switch {
-	case lockFile(f, false) != nil,
-		readErr != nil,
-		!parsed,
-		r.Host != host: // in progress, or not this one's
+	case !ok, r.Host != host: // in progress, replaced, or not this one's
 		_ = f.Close()
 		return keptWrite{}, false
 	case !isRegular(kept): // its copy is gone, so there is nothing to offer
@@ -86,15 +82,40 @@ func openKept(kept, host string) (keptWrite, bool) {
 	return keptWrite{kept: kept, record: r, lock: f}, true
 }
 
+// lockedRecord locks an open record and reads it, only while its name still
+// leads to it: a run that opened a record just before another renamed a new
+// one over it, and locks it once the other lets the old one go, must not act
+// on it (RD-44).
+func lockedRecord(f *os.File, name string) (core.KeptRecord, bool) {
+	if lockFile(f, false) != nil {
+		return core.KeptRecord{}, false
+	}
+	held, err := f.Stat()
+	if err != nil {
+		return core.KeptRecord{}, false
+	}
+	now, err := os.Lstat(name)
+	if err != nil || !os.SameFile(held, now) {
+		return core.KeptRecord{}, false
+	}
+	text, err := io.ReadAll(io.LimitReader(f, 64<<10))
+	if err != nil {
+		return core.KeptRecord{}, false
+	}
+	return core.ParseKeptRecord(string(text))
+}
+
 // isRegular says whether a name is a regular file, not following a link.
 func isRegular(file string) bool {
 	info, err := os.Lstat(file) //nolint:gosec // G703: a copy in redit's own folder.
 	return err == nil && info.Mode().IsRegular()
 }
 
-// forget removes a kept original and its record, then lets the lock go.
+// forget removes a kept original and its record, and a new record a crash
+// left while rewriting it, then lets the lock go.
 func (kw keptWrite) forget() {
 	_ = os.Remove(kw.kept + keptRecord)
+	_ = os.Remove(kw.kept + keptRecord + newRecord)
 	_ = os.Remove(kw.kept)
 	syncFolder(filepath.Dir(kw.kept))
 	_ = kw.lock.Close()
@@ -299,7 +320,7 @@ func keptQuestion(l *keptLook) string {
 // still offered next time. The copy of what the file held, which WriteAll
 // keeps while it writes, gets no record.
 func (ed Editor) restore(ctx context.Context, l *keptLook) {
-	file := l.record.File
+	file, began := l.record.File, l.record.Written
 	original, err := os.ReadFile(l.kept)
 	switch {
 	case err != nil:
@@ -314,7 +335,7 @@ func (ed Editor) restore(ctx context.Context, l *keptLook) {
 		if _, unfinished := errors.AsType[*WriteError](err); err != nil && !unfinished {
 			// Nothing was written, or it was undone with the file's old time:
 			// the record keeps its own, so a change made meanwhile still counts.
-			_ = l.rewriteRecord(time.Unix(l.record.Written, 0))
+			_ = l.rewriteRecord(time.Unix(began, 0))
 		}
 	}
 	switch {
@@ -333,21 +354,29 @@ func (ed Editor) restore(ctx context.Context, l *keptLook) {
 // errDamaged is a kept copy that is not the original its record names.
 var errDamaged = errors.New("the kept copy is not the original any more")
 
-// rewriteRecord gives a record a new time for its write, through the file it
-// holds locked.
-func (kw keptWrite) rewriteRecord(written time.Time) error {
+// rewriteRecord gives a record a new time for its write, atomically: a new
+// record, locked and synced, under a name no run reads, is renamed over the
+// old one, so a crash leaves one or the other whole, and the lock held moves
+// to the new one, so no other run acts on it meanwhile (RD-44).
+func (kw *keptWrite) rewriteRecord(written time.Time) error {
 	r := kw.record
 	r.Written = written.Unix()
-	err := kw.lock.Truncate(0)
+	name := kw.kept + keptRecord
+	next := name + newRecord
+	_ = os.Remove(next) // left by a crash at this step, if any
+	f, err := createRecord(next, r)
 	if err == nil {
-		_, err = kw.lock.WriteAt([]byte(r.Format()), 0)
-	}
-	if err == nil {
-		err = kw.lock.Sync()
+		if err = os.Rename(next, name); err != nil {
+			_ = os.Remove(next)
+			_ = f.Close()
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("update the record: %w", err)
 	}
+	syncFolder(filepath.Dir(name))
+	_ = kw.lock.Close()
+	kw.lock, kw.record = f, r
 	return nil
 }
 
