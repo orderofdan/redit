@@ -47,7 +47,7 @@ func doctorFor(t *testing.T, port int, key []byte, resolved string) *aDoctor {
 		d.ConfigFile:   config,
 	})
 	if key != nil {
-		writeFiles(t, map[string]string{d.KeyFile: hex.EncodeToString(key) + "\n"})
+		writeKeyFile(t, d.KeyFile, hex.EncodeToString(key)+"\n")
 	}
 	return d
 }
@@ -108,6 +108,15 @@ func TestDoctorProblems(t *testing.T) {
 		if d.errs.String() != want ||
 			!strings.HasSuffix(d.out.String(), output.DoctorDone(2)+"\n") {
 			t.Errorf("problems %q, said %q", d.errs.String(), d.out.String())
+		}
+	})
+	t.Run("a key others can read", func(t *testing.T) {
+		port := freePort(t)
+		d := doctorFor(t, port, make([]byte, 32), forwardTo(port))
+		shareWithOthers(t, d.KeyFile)
+		d.Run(t.Context())
+		if !strings.HasPrefix(d.errs.String(), output.LocalKeyNotPrivate(d.KeyFile)+"\n") {
+			t.Errorf("problems %q", d.errs.String())
 		}
 	})
 	t.Run("not running", func(t *testing.T) {

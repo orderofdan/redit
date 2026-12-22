@@ -226,6 +226,11 @@ func TestSetup(t *testing.T) {
 				`in C:\Users\u\AppData\Local\redit\key, readable only by you.`,
 		},
 		{
+			"make the key private",
+			ChangeMakeKeyPrivate("/k"),
+			"Change: make this computer's key in /k private to you, keeping the same key; other users can read it now.",
+		},
+		{
 			"replace local key",
 			ChangeReplaceLocalKey("/k"),
 			"Change: the key in /k cannot be used, so make a new one " +

@@ -214,6 +214,15 @@ func LocalKeyMissing(file string) string {
 	)
 }
 
+// LocalKeyNotPrivate says other users can read this computer's key, worded
+// as redit says it of the server's copy, KeyNotPrivate.
+func LocalKeyNotPrivate(file string) string {
+	return problem(
+		"this computer's key "+file+" is not private to you: other users can read it",
+		"Run redit-local setup for one of your servers, which offers to make it private, keeping the key.",
+	)
+}
+
 // LocalKeyNotValid says this computer's key file cannot be used.
 func LocalKeyNotValid(file string, err error) string {
 	return problem(

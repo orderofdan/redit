@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -24,6 +25,10 @@ func KeyFile() (string, error) {
 	return filepath.Join(filepath.Dir(root), "key"), nil
 }
 
+// errKeyNotPrivate is this computer's key with an access list or mode that
+// lets other users read it.
+var errKeyNotPrivate = errors.New("other users can read it")
+
 // A KeyError is a key the helper cannot use.
 type KeyError struct {
 	File string
@@ -36,8 +41,11 @@ func (e *KeyError) Unwrap() error { return e.Err }
 
 // Problem is the line redit-local prints for a key it cannot use.
 func (e *KeyError) Problem() string {
-	if errors.Is(e.Err, fs.ErrNotExist) {
+	switch {
+	case errors.Is(e.Err, fs.ErrNotExist):
 		return output.LocalKeyMissing(e.File)
+	case errors.Is(e.Err, errKeyNotPrivate):
+		return output.LocalKeyNotPrivate(e.File)
 	}
 	return output.LocalKeyNotValid(e.File, e.Err)
 }
@@ -82,15 +90,51 @@ func writeSyncClose(f *os.File, content []byte) error {
 	return nil
 }
 
-// ReadKey reads this computer's key, as setup writes it.
+// ReadKey reads this computer's key, as setup writes it, and refuses one
+// other users can read: as redit refuses such a key on the server, and ssh a
+// private key, since another program could have copied it.
 func ReadKey(file string) ([]byte, error) {
-	text, err := os.ReadFile(file) //nolint:gosec // G304: the key in redit-local's own folder.
-	if err != nil {
+	key, shared, err := readKey(file)
+	switch {
+	case err != nil:
 		return nil, &KeyError{File: file, Err: err}
-	}
-	key, err := proto.ParseKey(text)
-	if err != nil {
-		return nil, &KeyError{File: file, Err: err}
+	case shared:
+		return nil, &KeyError{File: file, Err: errKeyNotPrivate}
 	}
 	return key, nil
+}
+
+// maxKeyFile is more than a key file holds: 64 digits and a line end.
+const maxKeyFile = 1024
+
+// errKeyNotFile is a key path that is not a plain file, such as a folder or
+// a pipe, which reading could hang on.
+var errKeyNotFile = errors.New("it is not a file")
+
+// readKey reads the key through one open file, which must be a plain file,
+// at most maxKeyFile bytes of it, and says whether others may use that
+// file. The stop command takes the key without that last check, since its
+// stop file is what proves it is this computer's (decision 0010).
+func readKey(file string) (key []byte, shared bool, err error) {
+	info, err := os.Lstat(file)
+	switch {
+	case err != nil:
+		return nil, false, err //nolint:wrapcheck // KeyError names the file.
+	case !info.Mode().IsRegular():
+		return nil, false, errKeyNotFile
+	}
+	f, err := os.Open(file) //nolint:gosec // G304: the key in redit-local's own folder.
+	if err != nil {
+		return nil, false, err //nolint:wrapcheck // as above.
+	}
+	defer f.Close() //nolint:errcheck // read only.
+	text, err := io.ReadAll(io.LimitReader(f, maxKeyFile))
+	if err != nil {
+		return nil, false, err //nolint:wrapcheck // as above.
+	}
+	if key, err = proto.ParseKey(text); err != nil {
+		return nil, false, err
+	}
+	shared, err = sharedWithOthers(f)
+	return key, shared, err
 }

@@ -47,8 +47,8 @@ func TestListen(t *testing.T) {
 	}
 }
 
-// The key is read as setup writes it, and a missing or broken one is said
-// with what to do.
+// The key is read as setup writes it, and a missing or broken one, or one
+// other users can read, is said with what to do.
 func TestReadKey(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -63,16 +63,18 @@ func TestReadKey(t *testing.T) {
 		"missing",
 	)
 	key := strings.Repeat("ab", proto.KeySize)
-	if os.WriteFile(good, []byte(key+"\n"), 0o600) != nil ||
-		os.WriteFile(bad, []byte("xyz"), 0o600) != nil {
-		t.Fatal("cannot write the keys")
-	}
+	shared := filepath.Join(dir, "shared")
+	writeKeyFile(t, good, key+"\n")
+	writeKeyFile(t, bad, "xyz")
+	writeKeyFile(t, shared, key+"\n")
+	shareWithOthers(t, shared)
 	if got, err := ReadKey(good); err != nil || hex.EncodeToString(got) != key {
 		t.Errorf("good key: %x, %v", got, err)
 	}
 	tests := []struct{ file, want string }{
 		{missing, output.LocalKeyMissing(missing)},
 		{bad, output.LocalKeyNotValid(bad, proto.ErrKeyFormat)},
+		{shared, output.LocalKeyNotPrivate(shared)},
 	}
 	for _, tt := range tests {
 		_, err := ReadKey(tt.file)

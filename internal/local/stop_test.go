@@ -382,6 +382,13 @@ func TestMainStop(t *testing.T) {
 	placesIn(t)
 	port := freePort(t)
 	writeSetup(t, port)
+	// A key others can read does not keep stop from working: the stop file
+	// proves this computer (decision 0010).
+	keyFile, err := KeyFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	shareWithOthers(t, keyFile)
 	out := new(strings.Builder)
 	if status := Main([]string{"stop"}, strings.NewReader(""), out, out); status != exitOK {
 		t.Errorf("status %d: %s", status, out)

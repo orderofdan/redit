@@ -1,6 +1,7 @@
 package local
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"unsafe"
@@ -114,4 +115,105 @@ func currentUser() (string, error) {
 		return "", fmt.Errorf("find the current user: %w", err)
 	}
 	return user.User.Sid.String(), nil
+}
+
+// accessAllowedCallback is ACCESS_ALLOWED_CALLBACK_ACE_TYPE, an allow entry
+// with a condition, laid out as an allow entry up to its SID.
+const accessAllowedCallback = 9
+
+// sharedWithOthers says whether others may use the open file, by its owner
+// and access list (sharedBy).
+func sharedWithOthers(f *os.File) (bool, error) {
+	sd, err := windows.GetSecurityInfo(windows.Handle(f.Fd()), windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return false, fmt.Errorf("read the access list of %s: %w", f.Name(), err)
+	}
+	me, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return false, fmt.Errorf("find the current user: %w", err)
+	}
+	return sharedBy(sd, me.User.Sid)
+}
+
+// sharedBy follows OpenSSH for Windows' rule for a private key
+// (docs/research/windows-private-files.md): the owner must be the user
+// (me), SYSTEM or Administrators, and an allow entry for anyone else counts
+// whatever rights it grants, conditional ones too. Entries that only pass to
+// what a folder holds do not apply to the file; deny entries can only take
+// rights away. A file without an access list is open to everyone.
+func sharedBy(sd *windows.SECURITY_DESCRIPTOR, me *windows.SID) (bool, error) {
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return false, fmt.Errorf("read the owner: %w", err)
+	}
+	if !trusted(owner, me) {
+		return true, nil
+	}
+	dacl, _, err := sd.DACL()
+	switch {
+	case errors.Is(err, windows.ERROR_OBJECT_NOT_FOUND) || err == nil && dacl == nil:
+		return true, nil
+	case err != nil:
+		return false, fmt.Errorf("read the access list: %w", err)
+	}
+	for i := range uint32(dacl.AceCount) {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			return false, fmt.Errorf("read the access list: %w", err)
+		}
+		allows := ace.Header.AceType == windows.ACCESS_ALLOWED_ACE_TYPE ||
+			ace.Header.AceType == accessAllowedCallback
+		if !allows || ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 {
+			continue
+		}
+		// The entry's SID starts at SidStart, as Windows lays the entry out.
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart)) //nolint:gosec // G103: as said above.
+		if !trusted(sid, me) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// trusted says whether sid is the user, SYSTEM or Administrators, who may
+// hold a private file; the administrators can read every file anyway.
+func trusted(sid, me *windows.SID) bool {
+	return sid.Equals(me) || sid.IsWellKnown(windows.WinLocalSystemSid) ||
+		sid.IsWellKnown(windows.WinBuiltinAdministratorsSid)
+}
+
+// makePrivate gives the file the access list of writePrivateFile, the user
+// alone with full control, replacing what it had, and makes the user its
+// owner.
+func makePrivate(file string) error {
+	sid, err := currentUser()
+	if err != nil {
+		return err
+	}
+	sd, err := windows.SecurityDescriptorFromString(privateACL(sid))
+	if err != nil {
+		return fmt.Errorf("make the access list for %s: %w", file, err)
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return fmt.Errorf("make the access list for %s: %w", file, err)
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return fmt.Errorf("make the access list for %s: %w", file, err)
+	}
+	err = windows.SetNamedSecurityInfo(
+		file,
+		windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		owner,
+		nil,
+		dacl,
+		nil,
+	)
+	if err != nil {
+		return fmt.Errorf("make %s private: %w", file, err)
+	}
+	return nil
 }
