@@ -49,7 +49,13 @@ func TestEditCreates(t *testing.T) {
 		last        string
 	}{
 		{"applied", "new\n", []string{"\r"}, 0, output.Created("new.conf", core.Repairs{})},
-		{"cancelled", "new\n", []string{"c"}, 1, output.Cancelled([]string{"new.conf"})},
+		{
+			"cancelled",
+			"new\n",
+			[]string{"c"},
+			1,
+			output.CancelledWithNew(nil, []string{"new.conf"}),
+		},
 		{"left empty", "", []string{"\r", "\r"}, 0, output.NotCreated([]string{"new.conf"})},
 	}
 	for _, tt := range tests {
@@ -63,7 +69,7 @@ func TestEditCreates(t *testing.T) {
 			e.waitForScreen(t, output.Opened([]string{"new.conf"}, "Fake", "", nil, false))
 			for i, key := range tt.keys {
 				if i > 0 { // the question again, so the keys do not arrive as one paste
-					e.waitForScreen(t, output.NothingChanged([]string{"new.conf"}))
+					e.waitForScreen(t, output.NothingChangedWithNew(nil, []string{"new.conf"}))
 				}
 				e.answer(t, key)
 			}
@@ -110,6 +116,8 @@ func TestEditCreateConflict(t *testing.T) {
 			e.answer(t, key)
 			if key == "o" { // written over theirs, not made
 				e.waitForScreen(t, output.Saved("new.conf", core.Repairs{}))
+			} else { // redit made nothing, though someone else did
+				e.waitForScreen(t, output.CancelledWithNew(nil, []string{"new.conf"}))
 			}
 			want := map[string]string{"o": "new\n", "c": "theirs\n"}[key]
 			wantStatus := map[string]int{"o": 0, "c": 1}[key]
@@ -145,7 +153,7 @@ func TestEditCreateAsks(t *testing.T) {
 				if status := e.finish(t); status != 1 || len(h.opened) != 0 {
 					t.Errorf("status %d, opened %d", status, len(h.opened))
 				}
-				e.waitForScreen(t, output.Cancelled([]string{"hosts", "new.conf"}))
+				e.waitForScreen(t, output.CancelledWithNew([]string{"hosts"}, []string{"new.conf"}))
 				return
 			}
 			e.waitForScreen(t, output.Opened([]string{"hosts", "new.conf"}, "Fake", "", nil, false))
@@ -201,7 +209,10 @@ func TestEditCreateAmongOthers(t *testing.T) {
 			e.waitForScreen(t, output.Opened([]string{"hosts", "new.conf"}, "Fake", "", nil, false))
 			for i, key := range tt.keys {
 				if i > 0 {
-					e.waitForScreen(t, output.NothingChanged([]string{"hosts", "new.conf"}))
+					e.waitForScreen(
+						t,
+						output.NothingChangedWithNew([]string{"hosts"}, []string{"new.conf"}),
+					)
 				}
 				e.answer(t, key)
 			}

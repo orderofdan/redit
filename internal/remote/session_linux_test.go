@@ -1420,7 +1420,9 @@ func TestEditChoosesComputer(t *testing.T) {
 			keyFor(t, e.ed.Places, "laptop")
 			laptop.listen(t, e.ed.Places.SocketDirs[0], "laptop")
 			e.ed.mine = func(net.Conn) bool { return false }
-			e.start(e.file)
+			// A new file too: a cancel before the files are read says it was
+			// not created.
+			e.start(e.file, filepath.Join(t.TempDir(), "new.conf"))
 			for _, line := range output.ChooseComputer([]string{"laptop", "pc"}) {
 				e.waitForScreen(t, line)
 			}
@@ -1434,7 +1436,7 @@ func TestEditChoosesComputer(t *testing.T) {
 				if status := e.finish(t); status != 1 {
 					t.Errorf("status %d", status)
 				}
-				e.waitForScreen(t, output.Cancelled([]string{"hosts"}))
+				e.waitForScreen(t, output.CancelledWithNew([]string{"hosts"}, []string{"new.conf"}))
 				for _, h := range []*fakeHelper{laptop, pc} {
 					select {
 					case m := <-h.opened:
@@ -1444,9 +1446,10 @@ func TestEditChoosesComputer(t *testing.T) {
 				}
 				return
 			}
-			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil, false))
+			e.waitForScreen(t, output.Opened([]string{"hosts", "new.conf"}, "Fake", "", nil, false))
 			e.answer(t, "c")
 			e.finish(t)
+			e.waitForScreen(t, output.CancelledWithNew([]string{"hosts"}, []string{"new.conf"}))
 			if o := outcomeOf(t, pc); o != proto.OutcomeCancelled {
 				t.Errorf("pc's helper heard %q", o)
 			}

@@ -64,6 +64,12 @@ func copiesOf(names []string, copies []core.Copy) string {
 	return " (" + strings.Join(parts, "; ") + ")"
 }
 
+// saveFirst asks the user to save in the editor before the second Enter.
+const saveFirst = "If you have not saved yet, save in your editor and press Enter again; "
+
+// allOrNone says why a file was not written when another failed.
+const allOrNone = "redit writes all the files or none."
+
 // NothingChanged asks whether the user saved, because an editor can still hold
 // unsaved text.
 func NothingChanged(names []string) string {
@@ -71,8 +77,58 @@ func NothingChanged(names []string) string {
 	if len(names) > 1 {
 		leave = "leave them as they are"
 	}
-	return "Unchanged: " + List(names) + ". If you have not saved yet, save in your editor " +
-		"and press Enter again; press C to " + leave + "."
+	return "Unchanged: " + List(names) + ". " + saveFirst + "press C to " + leave + "."
+}
+
+// NothingChangedWithNew is NothingChanged for a session with new files, said
+// as empty, since redit does not create a file left empty; the second Enter
+// leaves them so, and C cancels (owner, 2026-12-22). With no new files it is
+// NothingChanged.
+func NothingChangedWithNew(existing, fresh []string) string {
+	switch {
+	case len(fresh) == 0:
+		return NothingChanged(existing)
+	case len(existing) == 0:
+		leave := "it"
+		if len(fresh) > 1 {
+			leave = "them"
+		}
+		return "Empty: " + List(fresh) + ". " + saveFirst + "press Enter again to leave " + leave +
+			" uncreated, or C to cancel."
+	default:
+		empty := List(fresh) + " " + are(fresh) + " empty"
+		return "Unchanged: " + List(existing) + ", and " + empty + ". " + saveFirst +
+			"press Enter again to leave them as they are, or C to cancel."
+	}
+}
+
+// CancelledWithNew is Cancelled for a session with new files, which were not
+// created; with no new files it is Cancelled.
+func CancelledWithNew(existing, fresh []string) string {
+	notCreated := List(fresh) + " " + was(fresh) + " not created"
+	switch {
+	case len(fresh) == 0:
+		return Cancelled(existing)
+	case len(existing) == 0:
+		return "Cancelled: " + notCreated + "."
+	default:
+		untouched := List(existing) + " " + are(existing) + " untouched"
+		return "Cancelled: " + untouched + ", and " + notCreated + "."
+	}
+}
+
+// NoneWrittenWithNew is NoneWritten for a session with new files, which were
+// not created; with no new files it is NoneWritten.
+func NoneWrittenWithNew(existing, fresh []string) string {
+	switch {
+	case len(fresh) == 0:
+		return NoneWritten(existing)
+	case len(existing) == 0:
+		return "Not created: " + List(fresh) + ". " + allOrNone
+	default:
+		notCreated := List(fresh) + " " + was(fresh) + " not created"
+		return "Unchanged: " + List(existing) + ", and " + notCreated + ". " + allOrNone
+	}
 }
 
 // Saved says a file was written, and what was repaired on the way.
@@ -88,10 +144,7 @@ func Created(name string, repairs core.Repairs) string {
 
 // NotCreated names new files left empty, which redit did not create.
 func NotCreated(names []string) string {
-	if len(names) == 1 {
-		return "Not created: " + names[0] + " was left empty."
-	}
-	return "Not created: " + List(names) + " were left empty."
+	return "Not created: " + List(names) + " " + was(names) + " left empty."
 }
 
 // written is the line for a file written, after word, with its repairs.
@@ -140,7 +193,7 @@ func Conflict(names []string, files int) string {
 // NoneWritten names the files left untouched because another could not be
 // written: redit writes all of a session's files or none (owner, 2026-12-20).
 func NoneWritten(names []string) string {
-	return "Unchanged: " + List(names) + ". redit writes all the files or none."
+	return "Unchanged: " + List(names) + ". " + allOrNone
 }
 
 // AlsoUnchanged names the files that did not change in a session that wrote
@@ -739,6 +792,15 @@ func List(names []string) string {
 		return strings.Join(names, "")
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// was is the verb in the past for a list of names: was for one, were for
+// several.
+func was(names []string) string {
+	if len(names) > 1 {
+		return "were"
+	}
+	return "was"
 }
 
 // are is the verb for a list of names: is for one, are for several.
