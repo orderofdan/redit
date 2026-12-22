@@ -126,7 +126,8 @@ func fallbackProblem(err error) string {
 // then gets that editor's terminal, signals and exit status, as if it had
 // started it. It returns only when the editor could not be found or started,
 // or a signal came first.
-func (ed Editor) fallback(ctx context.Context, names, args []string) int {
+func (ed Editor) fallback(ctx context.Context, args []string, cancelled cancelledLine) int {
+	names := cancelled.names
 	program, err := ed.FindFallback()
 	if err != nil {
 		return ed.problem(fallbackProblem(err))
@@ -134,7 +135,7 @@ func (ed Editor) fallback(ctx context.Context, names, args []string) int {
 	// A signal from here until the exec, a few microseconds, is not seen:
 	// the editor starts anyway, or redit ends by the signal.
 	if ctx.Err() != nil { // a signal came while redit was looking
-		ed.say(output.Cancelled(names))
+		ed.say(cancelled.String())
 		return exitFailed
 	}
 	ed.say(output.Fallback(names, filepath.Base(program)))

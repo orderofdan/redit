@@ -239,3 +239,22 @@ func TestConnectProblemOfCopy(t *testing.T) {
 		})
 	}
 }
+
+// A new file a write did not reach is said as not created, apart from the
+// files that existed, whether another file failed or a signal stopped it.
+func TestNotWrittenEndNew(t *testing.T) {
+	t.Parallel()
+	targets := []target{
+		{file: "/s/a", name: "a"},
+		{file: "/s/b", name: "b"},
+		{file: "/s/new", name: "new", isNew: true},
+	}
+	_, _, status := notWrittenEnd(targets, &BatchError{File: "/s/a", Err: fs.ErrPermission})
+	if want := output.NoneWrittenWithNew([]string{"b"}, []string{"new"}); status != want {
+		t.Errorf("after a failure: %q, want %q", status, want)
+	}
+	_, _, status = notWrittenEnd(targets, &BatchError{File: "/s/b", Err: ErrStopped})
+	if want := output.CancelledWithNew([]string{"a", "b"}, []string{"new"}); status != want {
+		t.Errorf("after a signal: %q, want %q", status, want)
+	}
+}

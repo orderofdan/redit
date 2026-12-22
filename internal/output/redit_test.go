@@ -124,6 +124,61 @@ func TestRedit(t *testing.T) {
 				"Create the file it leads to first, or remove the link.",
 		},
 		{
+			"nothing changed, new",
+			NothingChangedWithNew(nil, []string{"new.conf"}),
+			"Empty: new.conf. If you have not saved yet, save in your editor and press Enter again; " +
+				"press Enter again to leave it uncreated, or C to cancel.",
+		},
+		{
+			"nothing changed, both",
+			NothingChangedWithNew([]string{"hosts"}, []string{"new.conf"}),
+			"Unchanged: hosts, and new.conf is empty. If you have not saved yet, save in your editor and press " +
+				"Enter again; press Enter again to leave them as they are, or C to cancel.",
+		},
+		{
+			"nothing changed, new ones",
+			NothingChangedWithNew(nil, []string{"a.conf", "b.conf"}),
+			"Empty: a.conf and b.conf. If you have not saved yet, save in your editor and press Enter again; " +
+				"press Enter again to leave them uncreated, or C to cancel.",
+		},
+		{
+			"cancelled, new ones",
+			CancelledWithNew(nil, []string{"a.conf", "b.conf"}),
+			"Cancelled: a.conf and b.conf were not created.",
+		},
+		{
+			"nothing changed, existing",
+			NothingChangedWithNew([]string{"hosts"}, nil),
+			NothingChanged([]string{"hosts"}),
+		},
+		{
+			"cancelled, new",
+			CancelledWithNew(nil, []string{"new.conf"}),
+			"Cancelled: new.conf was not created.",
+		},
+		{
+			"cancelled, both", CancelledWithNew([]string{"hosts"}, []string{"a.conf", "b.conf"}),
+			"Cancelled: hosts is untouched, and a.conf and b.conf were not created.",
+		},
+		{
+			"cancelled, existing",
+			CancelledWithNew([]string{"hosts"}, nil),
+			Cancelled([]string{"hosts"}),
+		},
+		{
+			"none written, new", NoneWrittenWithNew(nil, []string{"new.conf"}),
+			"Not created: new.conf. redit writes all the files or none.",
+		},
+		{
+			"none written, both", NoneWrittenWithNew([]string{"hosts"}, []string{"new.conf"}),
+			"Unchanged: hosts, and new.conf was not created. redit writes all the files or none.",
+		},
+		{
+			"none written, existing",
+			NoneWrittenWithNew([]string{"hosts"}, nil),
+			NoneWritten([]string{"hosts"}),
+		},
+		{
 			"created", Created("new.conf", core.Repairs{LineEndings: true}),
 			"Created new.conf. Changed the editor's Windows line endings back to Unix ones.",
 		},

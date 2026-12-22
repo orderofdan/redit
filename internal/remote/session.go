@@ -93,7 +93,6 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 		}
 	}()
 	if ed.CreateAsks && !ed.mayCreate(ctx, parsed.Files, names) {
-		ed.say(output.Cancelled(names))
 		return exitFailed
 	}
 	c, err := ed.connect(ctx)
@@ -102,11 +101,11 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 		if err == nil {
 			_ = raw.Close()
 		}
-		ed.say(output.Cancelled(names))
+		ed.say(cancelledLine{parsed.Files, names}.String())
 		return exitFailed
 	}
 	if errors.Is(err, ErrNoHelper) {
-		return ed.fallback(ctx, names, args)
+		return ed.fallback(ctx, args, cancelledLine{parsed.Files, names})
 	}
 	if err != nil {
 		return ed.problem(ed.connectProblem(err))
@@ -117,15 +116,10 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 
 // mayCreate asks, before anything is opened, whether to open the files that
 // do not exist, to be created when the user applies; it gives true when there
-// are none or the user pressed Y. A problem with the terminal is said.
+// are none or the user pressed Y; otherwise it says the session was
+// cancelled, after a problem with the terminal if there was one.
 func (ed Editor) mayCreate(ctx context.Context, files, names []string) bool {
-	var missing []string
-	for i, file := range files {
-		// One redit cannot create is refused later instead, after no question.
-		if _, err := os.Lstat(file); errors.Is(err, fs.ErrNotExist) && newFileProblem(file) == "" {
-			missing = append(missing, names[i])
-		}
-	}
+	existing, missing := splitMissing(files, names)
 	if len(missing) == 0 {
 		return true
 	}
@@ -134,7 +128,33 @@ func (ed Editor) mayCreate(ctx context.Context, files, names []string) bool {
 	if err != nil {
 		ed.problem(output.Problem("", err))
 	}
-	return answer == core.Apply
+	if answer != core.Apply {
+		ed.say(output.CancelledWithNew(existing, missing))
+		return false
+	}
+	return true
+}
+
+// splitMissing names, before the files are read, those that exist and,
+// apart, those redit would create; one that does not exist and cannot be
+// created counts as existing, since it is refused later with its own line.
+func splitMissing(files, names []string) (existing, missing []string) {
+	for i, file := range files {
+		if _, err := os.Lstat(file); errors.Is(err, fs.ErrNotExist) && newFileProblem(file) == "" {
+			missing = append(missing, names[i])
+		} else {
+			existing = append(existing, names[i])
+		}
+	}
+	return existing, missing
+}
+
+// cancelledLine is what a cancel before the files are read says: the files
+// and their names, so a new one is said as not created.
+type cancelledLine struct{ files, names []string }
+
+func (c cancelledLine) String() string {
+	return output.CancelledWithNew(splitMissing(c.files, c.names))
 }
 
 // connectProblem is ConnectProblem, except that a redit older than
@@ -546,7 +566,7 @@ func (s *session) apply() (int, bool) {
 		return s.write(decisions), true
 	case !s.askedTwice && !s.closed: // after a close the editor holds nothing unsaved
 		s.askedTwice = true
-		s.ed.say(output.NothingChanged(s.names()))
+		s.ed.say(output.NothingChangedWithNew(splitNew(s.targets)))
 		return 0, false
 	default:
 		s.finish(proto.OutcomeUnchanged)
@@ -700,13 +720,13 @@ func (s *session) notWritten(err error) int {
 // untouched, or "" when there are none.
 func notWrittenEnd(targets []target, batch *BatchError) (proto.Outcome, []string, string) {
 	stopped := errors.Is(batch.Err, ErrStopped)
-	var untouched []string
+	var untouched []target
 	for _, t := range targets {
 		failed := !stopped && t.file == batch.File
 		notPutBack := slices.ContainsFunc(batch.NotPutBack,
 			func(w *WriteError) bool { return w.File == t.file })
 		if !failed && !notPutBack {
-			untouched = append(untouched, t.name)
+			untouched = append(untouched, t)
 		}
 	}
 	outcome, problems := proto.OutcomeCancelled, []string(nil)
@@ -722,9 +742,9 @@ func notWrittenEnd(targets []target, batch *BatchError) (proto.Outcome, []string
 	}
 	switch {
 	case stopped:
-		return outcome, problems, output.Cancelled(untouched)
+		return outcome, problems, output.CancelledWithNew(splitNew(untouched))
 	case len(untouched) > 0:
-		return outcome, problems, output.NoneWritten(untouched)
+		return outcome, problems, output.NoneWrittenWithNew(splitNew(untouched))
 	default:
 		return outcome, problems, ""
 	}
@@ -776,7 +796,7 @@ func (s *session) finish(outcome proto.Outcome) {
 // cancel ends the session without writing, by the user's choice or a signal.
 func (s *session) cancel() int {
 	s.finish(proto.OutcomeCancelled)
-	s.ed.say(output.Cancelled(s.names()))
+	s.ed.say(output.CancelledWithNew(splitNew(s.targets)))
 	return exitFailed
 }
 
