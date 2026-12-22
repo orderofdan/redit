@@ -271,6 +271,7 @@ func TestHelperSessionsAtOnce(t *testing.T) {
 		}
 		h.out.next(t) // Cancelled
 	}
+	h.later.Store(int64(time.Minute)) // past the minute of the first twenty
 	conns[0] = opens()
 	if err := conns[0].Send(
 		proto.Message{Type: proto.TypeDone, Outcome: proto.OutcomeCancelled},
@@ -597,5 +598,87 @@ func TestHelperRefusesPastDropped(t *testing.T) {
 	)
 	if got := CountDropped(h.Sessions, time.Now()); got != maxDropped {
 		t.Errorf("%d marked folders, want all %d kept", got, maxDropped)
+	}
+}
+
+// The helper lets in at most maxPerMinute sessions in any minute; past that
+// it refuses, saying so at most once a minute, also while the sessions before
+// age out one by one and let one more in each time.
+func TestAdmit(t *testing.T) {
+	t.Parallel()
+	s := newServing(t.Context(), nil)
+	start := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	for i := range maxPerMinute { // one every second
+		if ok, _ := s.admit(start.Add(time.Duration(i) * time.Second)); !ok {
+			t.Fatalf("session %d refused", i+1)
+		}
+	}
+	spoken := 0
+	for second := 30; second < 90; second++ { // a flood, while the first ones age out
+		for range 3 {
+			if _, speak := s.admit(start.Add(time.Duration(second) * time.Second)); speak {
+				spoken++
+			}
+		}
+	}
+	if spoken != 1 {
+		t.Errorf("said %d times in a minute of refusals, want once", spoken)
+	}
+	if _, speak := s.admit(start.Add(91 * time.Second)); !speak {
+		t.Error("not said again once a minute had passed")
+	}
+}
+
+// A session refused for coming too fast gets not-opened, no folder, and the
+// line with its notification once; the next is refused without either.
+func TestHelperRefusesTooFast(t *testing.T) {
+	t.Parallel()
+	var seen notices
+	errs := make(lines, 2)
+	key := make([]byte, proto.KeySize)
+	h := &Helper{
+		Key:      key,
+		Sessions: t.TempDir(),
+		Out:      io.Discard,
+		Errors:   errs,
+		Notify:   seen.notify,
+	}
+	s := newServing(t.Context(), nil)
+	for range maxPerMinute {
+		s.admit(time.Now())
+	}
+	open := proto.Message{
+		Type:  proto.TypeOpen,
+		Host:  "web1",
+		Files: []proto.File{{Path: "/etc/hosts"}},
+	}
+	for attempt := range 2 {
+		client, server := net.Pipe()
+		go h.serve(s, server)
+		conn, err := proto.HandshakeRedit(client, key, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.Send(open); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Receive(); !proto.Reported(err, proto.CodeNotOpened) {
+			t.Errorf("attempt %d: %v, want not-opened", attempt+1, err)
+		}
+		_ = client.Close()
+	}
+	says(t, errs, output.HelperNotOpenedTooFast([]string{"hosts"}, "web1", maxPerMinute))
+	select {
+	case line := <-errs:
+		t.Errorf("said again: %q", line)
+	default:
+	}
+	seen.mu.Lock()
+	defer seen.mu.Unlock()
+	if len(seen.seen) != 1 || !seen.seen[0].problem {
+		t.Errorf("notifications %+v, want one problem", seen.seen)
+	}
+	if entries, _ := os.ReadDir(h.Sessions); len(entries) != 0 {
+		t.Errorf("a session folder was made: %v", entries)
 	}
 }

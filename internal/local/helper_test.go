@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -38,6 +39,7 @@ type aHelper struct {
 	ended     chan struct{} // closed when Serve returns
 	stopFile  string        // where the helper's stop secret is
 	stop      func() error
+	later     *atomic.Int64 // how far its clock is ahead, for the limit of sessions a minute
 }
 
 func startHelper(t *testing.T, command ...string) aHelper {
@@ -51,7 +53,7 @@ func startHelperWith(t *testing.T, settings Settings) aHelper {
 	t.Helper()
 	h := aHelper{
 		out: make(lines, 10), errs: make(lines, 10), argsFile: filepath.Join(t.TempDir(), "args"),
-		exited: make(chan error, 10), ended: make(chan struct{}),
+		exited: make(chan error, 10), ended: make(chan struct{}), later: &atomic.Int64{},
 	}
 	t.Setenv(fakeEditorOut, h.argsFile)
 	if len(settings.EditorCommand) == 0 {
@@ -62,6 +64,7 @@ func startHelperWith(t *testing.T, settings Settings) aHelper {
 	h.Helper = &Helper{
 		Settings: settings, SettingsFile: "s.toml", Sessions: t.TempDir(),
 		Key: key, Out: h.out, Errors: h.errs, editorExited: func(err error) { h.exited <- err },
+		clock: func() time.Time { return time.Now().Add(time.Duration(h.later.Load())) },
 	}
 	if settings.Stop != "" { // read again at each stop, so it is in a file
 		h.SettingsFile = filepath.Join(t.TempDir(), "settings.toml")
