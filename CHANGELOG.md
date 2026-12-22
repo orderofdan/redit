@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- redit opens at most 20 files at once, and redit-local run runs at most 20 sessions at once, each saying so plainly when asked for more.
 - `redit-local doctor` says whether redit-local run starts when you log in, and when what starts it is out of date or switched off in Task Manager, with the command that fixes it.
 - When `editor_command` names a folder, a macOS app, or on Windows a file without `.exe`, redit-local says so in plain words and what to give instead.
 - redit-local refuses a key on your computer that other users can read, as redit already does on the server, and `redit-local setup` offers to make it private, keeping the same key.

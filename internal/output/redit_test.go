@@ -266,6 +266,11 @@ func TestRedit(t *testing.T) {
 			"Problem: /etc/hosts is named more than once. Name each file once.",
 		},
 		{
+			"too many",
+			TooMany(21),
+			"Problem: redit opens at most 20 files at once, and 21 were named. Edit fewer files at a time.",
+		},
+		{
 			"too much",
 			TooMuch(),
 			"Problem: the files together are larger than 40 MiB. Edit fewer files at a time.",

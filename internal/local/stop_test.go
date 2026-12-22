@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -192,13 +193,100 @@ func TestStopClosesHandshakes(t *testing.T) {
 	h.waitEnded(t)
 }
 
+// The helper runs at most maxSessions sessions at once; one more is refused
+// as full, and taken again once one ends.
+func TestSessionsAtOnce(t *testing.T) {
+	t.Parallel()
+	s := newServing(t.Context(), &fakeListener{closed: make(chan struct{})})
+	var first *openFiles
+	for i := range maxSessions {
+		o, full := s.begin([]string{"file " + strconv.Itoa(i)})
+		if o == nil || full {
+			t.Fatalf("session %d refused", i)
+		}
+		if first == nil {
+			first = o
+		}
+	}
+	if o, full := s.begin([]string{"one more"}); o != nil || !full {
+		t.Errorf("session %d: %v, full %v; want it refused as full", maxSessions+1, o, full)
+	}
+	s.finished(first)
+	if o, full := s.begin([]string{"one more"}); o == nil || full {
+		t.Error("a session was refused after one ended")
+	}
+}
+
+// The helper refuses a session beyond maxSessions at once, says so, makes
+// nothing for it, and redit hears not-opened; once a session ends, another
+// opens.
+func TestHelperSessionsAtOnce(t *testing.T) {
+	h := startHelper(t)
+	open := proto.Message{
+		Type:  proto.TypeOpen,
+		Host:  "web1",
+		Files: []proto.File{{Path: "/etc/hosts", Content: []byte("a\n")}},
+	}
+	opens := func() *proto.Conn {
+		t.Helper()
+		conn, _, err := h.connect(t, h.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if opened := exchange(t, conn, open); opened.Type != proto.TypeOpened {
+			t.Fatalf("not opened: %+v", opened)
+		}
+		h.out.next(t) // Opened
+		h.waitForEditor(t)
+		return conn
+	}
+	conns := make([]*proto.Conn, maxSessions)
+	for i := range conns {
+		conns[i] = opens()
+	}
+	again, _, err := h.connect(t, h.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	more := proto.Message{
+		Type:  proto.TypeOpen,
+		Host:  "web2",
+		Files: []proto.File{{Path: "/etc/hosts"}},
+	}
+	if err := again.Send(more); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := again.Receive(); !proto.Reported(err, proto.CodeNotOpened) {
+		t.Errorf("session %d got %v, want not-opened", maxSessions+1, err)
+	}
+	says(t, h.errs, output.HelperNotOpenedTooMany([]string{"hosts"}, "web2", maxSessions))
+	if folders, _ := os.ReadDir(h.Sessions); len(folders) != maxSessions {
+		t.Errorf("%d session folders, want %d: the refused one made one", len(folders), maxSessions)
+	}
+	for _, conn := range conns {
+		if err := conn.Send(
+			proto.Message{Type: proto.TypeDone, Outcome: proto.OutcomeCancelled},
+		); err != nil {
+			t.Fatal(err)
+		}
+		h.out.next(t) // Cancelled
+	}
+	conns[0] = opens()
+	if err := conns[0].Send(
+		proto.Message{Type: proto.TypeDone, Outcome: proto.OutcomeCancelled},
+	); err != nil {
+		t.Fatal(err)
+	}
+	h.out.next(t) // Cancelled
+}
+
 // A stop is recorded with the sessions in one step: a session that began
 // is named by a refused stop, and none begins once the helper stops.
 func TestStopAndBeginTogether(t *testing.T) {
 	t.Parallel()
 	ln := &fakeListener{closed: make(chan struct{})}
 	s := newServing(t.Context(), ln)
-	o := s.begin([]string{"hosts from web1"})
+	o, _ := s.begin([]string{"hosts from web1"})
 	if names, stops, _ := s.stop(
 		stopRefuse,
 		nil,
@@ -209,8 +297,8 @@ func TestStopAndBeginTogether(t *testing.T) {
 	if names, stops, waits := s.stop(stopWait, nil); !stops || !waits || len(names) != 1 {
 		t.Errorf("wait: %q, stops %v, waits %v", names, stops, waits)
 	}
-	if s.begin([]string{"crontab"}) != nil {
-		t.Error("a session began while the helper stops")
+	if late, full := s.begin([]string{"crontab"}); late != nil || full {
+		t.Error("a session began while the helper stops, or it was taken as full")
 	}
 	select {
 	case <-ln.closed:

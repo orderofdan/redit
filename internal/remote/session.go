@@ -214,9 +214,12 @@ type target struct {
 
 // readTargets reads each file to edit, with its name for messages, or gives
 // the line that says why it cannot: the first file redit refuses, a file
-// named twice, through a link or another path, or files too large together
-// for one message.
+// named twice, through a link or another path, more files than one session
+// takes, or files too large together for one message.
 func readTargets(files []string, n naming) ([]target, string) {
+	if len(files) > proto.MaxFiles { // before reading any
+		return nil, output.TooMany(len(files))
+	}
 	targets := make([]target, 0, len(files))
 	total := 0
 	for i, file := range files {

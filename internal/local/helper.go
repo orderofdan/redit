@@ -125,12 +125,15 @@ func (h *Helper) session(s *serving, conn *proto.Conn, raw net.Conn, open proto.
 	paths := fileNames(open.Files)
 	names := core.DisplayNames(paths) // as redit names them
 	out := &sender{raw: raw, conn: conn}
-	record := s.begin(displayPaths(output.FromServer(names, open.Host)))
+	record, full := s.begin(displayPaths(output.FromServer(names, open.Host)))
 	if record != nil {
 		defer s.finished(record)
 	}
-	if record == nil || s.ctx.Err() != nil { // stopping: no new sessions
-		if record == nil {
+	if record == nil || s.ctx.Err() != nil { // stopping or full: no new sessions
+		switch {
+		case full:
+			h.problemLine(output.HelperNotOpenedTooMany(names, open.Host, maxSessions))
+		case record == nil:
 			h.problemLine(output.HelperNotOpenedStopping(names, open.Host))
 		}
 		// redit reports it either way

@@ -48,6 +48,19 @@ func TestValidMessagesRoundTrip(t *testing.T) {
 	}
 }
 
+// An open with MaxFiles files passes; one more is refused in
+// TestBadMessagesAreRefused.
+func TestMostFiles(t *testing.T) {
+	t.Parallel()
+	m := Message{Type: TypeOpen, Host: "web1", Files: make([]File, MaxFiles)}
+	for i := range m.Files {
+		m.Files[i] = File{Path: "/etc/a"}
+	}
+	if _, err := decode(mustEncode(t, m)); err != nil {
+		t.Errorf("%d files were refused: %v", MaxFiles, err)
+	}
+}
+
 // A path as long as Linux's PATH_MAX passes; one byte more is refused in
 // TestBadMessagesAreRefused.
 func TestLongestPath(t *testing.T) {
@@ -142,6 +155,12 @@ func TestBadMessagesAreRefused(t *testing.T) {
 		{"proof too short", `{"type":"proof","proof":"AAAA"}`, "lacks a 32-byte proof"},
 		{"error without code", `{"type":"error"}`, "the error message lacks a code"},
 		{"open without files", `{"type":"open"}`, "the open message has no files"},
+		{
+			"open with too many files",
+			`{"type":"open","files":[` + strings.Repeat(`{"path":"a","content":""},`, MaxFiles) +
+				`{"path":"a","content":""}]}`,
+			"the open message has more than 20 files",
+		},
 		{
 			"negative line",
 			`{"type":"open","line":-1,"files":[{"path":"a","content":""}]}`,
