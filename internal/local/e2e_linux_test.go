@@ -35,7 +35,7 @@ func TestEditThroughSSHD(t *testing.T) {
 	// Setup forwards to /run/user/UID when it exists, outside the test's
 	// folders; sshd leaves the socket behind.
 	t.Cleanup(func() {
-		runUser := "/run/user/" + strconv.Itoa(os.Getuid())
+		runUser := core.RunUserDir(os.Getuid())
 		_ = os.Remove(filepath.Join(runUser, core.SocketFile(name)))
 		own, _ := filepath.Glob(filepath.Join(runUser, "redit-"+name+".*.sock"))
 		for _, socket := range own {
@@ -398,7 +398,7 @@ func decoy(t *testing.T, srv sshServer) {
 	key := make([]byte, proto.KeySize)
 	_, _ = rand.Read(key)
 	writeFiles(t, map[string]string{
-		filepath.Join(srv.home, ".redit", "keys", name+".key"): hex.EncodeToString(key) + "\n",
+		filepath.Join(srv.home, core.ServerKey(name)): hex.EncodeToString(key) + "\n",
 	})
 	socket := filepath.Join(srv.home, ".redit", core.SocketFile(name))
 	opened := filepath.Join(t.TempDir(), "opened")

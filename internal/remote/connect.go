@@ -101,7 +101,7 @@ func sockets(places Places) []socket {
 				found = append(found, socket{
 					path:          filepath.Join(dir, entry.Name()),
 					name:          name,
-					key:           filepath.Join(places.Keys, name+".key"),
+					key:           filepath.Join(places.Keys, core.KeyFileName(name)),
 					owner:         places.Owner,
 					oneConnection: oneConnection,
 				})

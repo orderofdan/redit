@@ -8,10 +8,13 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/orderofdan/redit/internal/core"
 )
 
 // The places come from the user database, not from HOME, which sudo may keep.
@@ -164,5 +167,30 @@ func TestPlacesFor(t *testing.T) {
 				t.Errorf("got %+v, %v; want %+v", got, err, tt.want)
 			}
 		})
+	}
+}
+
+// redit looks for a computer's key and socket where setup puts them: the key
+// at setup's path below the home folder, and the socket in setup's folder
+// for it, with or without /run/user.
+func TestPlacesMatchSetup(t *testing.T) {
+	t.Parallel()
+	const home = "/home/bob"
+	lookup := func(uid string) (*user.User, error) { return &user.User{Uid: uid, HomeDir: home}, nil }
+	places, err := placesFor(1000, "", lookup, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := filepath.Join(
+		places.Keys,
+		core.KeyFileName("pc"),
+	), home+"/"+core.ServerKey("pc"); got != want {
+		t.Errorf("redit reads the key at %s, setup writes it at %s", got, want)
+	}
+	for _, runUser := range []bool{true, false} {
+		dir := core.SocketDir(core.Probe{UID: 1000, Home: home, RunUser: runUser})
+		if !slices.Contains(places.SocketDirs, dir) {
+			t.Errorf("setup puts the socket in %s, redit looks in %q", dir, places.SocketDirs)
+		}
 	}
 }
