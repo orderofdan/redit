@@ -88,3 +88,17 @@ func TestLoginNotChangedMac(t *testing.T) {
 	loginSays(t, "on", exitFailed, output.LoginNotChanged(syscall.ENOTDIR, true, hint))
 	loginSays(t, "off", exitFailed, output.LoginNotChanged(syscall.ENOTDIR, false, hint))
 }
+
+// What starts redit-local run at login is off, what login on wrote, or
+// stale once the login setting or the program changed.
+func TestLoginNowMac(t *testing.T) {
+	placesIn(t)
+	loginInTemp(t)
+	loginNowIs(t, "/Apps/redit-local", false, loginOff)
+	if problem := startAtLogin("/Apps/redit-local", true); problem != "" {
+		t.Fatal(problem)
+	}
+	loginNowIs(t, "/Apps/redit-local", true, loginCurrent)
+	loginNowIs(t, "/Apps/redit-local", false, loginStale)
+	loginNowIs(t, "/Other/redit-local", true, loginStale)
+}

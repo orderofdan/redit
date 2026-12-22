@@ -61,6 +61,14 @@ func TestLoginGuard(t *testing.T) {
 	}
 }
 
+// loginNowIs checks what loginNow finds for program and window.
+func loginNowIs(t *testing.T, program string, window bool, want loginState) {
+	t.Helper()
+	if got, err := loginNow(program, window); err != nil || got != want {
+		t.Errorf("%s, window %v: state %d, %v; want %d", program, window, got, err, want)
+	}
+}
+
 // there says whether file is there.
 func there(file string) bool {
 	_, err := os.Stat(file)

@@ -2,6 +2,7 @@ package local
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 
@@ -40,6 +41,30 @@ func RunLogin(_ context.Context, on bool, out, errs io.Writer) int {
 		return sayProblem(errs, problem)
 	}
 	return sayDone(out, output.LoginOn(window, file, loginWindowWay))
+}
+
+// A loginState is what starts redit-local run at login, as doctor finds it
+// (loginNow).
+type loginState int
+
+// The states loginNow finds: nothing starts it; what starts it is what
+// login on would write now for this program and the login setting; it is
+// something else, written by another copy or before the setting changed;
+// or, on Windows, Task Manager switched it off.
+const (
+	loginOff loginState = iota
+	loginCurrent
+	loginStale
+	loginSwitchedOff
+)
+
+// loginOfThisProgram is loginNow for the redit-local that runs.
+func loginOfThisProgram(window bool) (loginState, error) {
+	program, err := os.Executable()
+	if err != nil {
+		return loginOff, fmt.Errorf("find this program: %w", err)
+	}
+	return loginNow(program, window)
 }
 
 // shownIn is where redit-local run says its lines before its log: a window

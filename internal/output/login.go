@@ -1,5 +1,7 @@
 package output
 
+import "strings"
+
 // The lines of redit-local login on and off, and of redit-local run when it
 // cannot open the window that login = "window" asks for.
 
@@ -99,6 +101,52 @@ func LoginOldWindows() string {
 		"redit-local login needs Windows 11 24H2 or later; this Windows would start redit-local at login "+
 			"in an ordinary window that takes the focus",
 		"Start redit-local run yourself in a terminal for now.",
+	)
+}
+
+// DoctorLogin says whether redit-local run starts at login.
+func DoctorLogin(on bool) string {
+	if on {
+		return "OK: redit-local run starts when you log in."
+	}
+	return "OK: redit-local run does not start when you log in; redit-local login on sets that up."
+}
+
+// DoctorLoginStale says what starts redit-local run at login is not what
+// login on would set up now.
+func DoctorLoginStale() string {
+	return problem(
+		"what starts redit-local run when you log in is not what redit-local login on sets up now, for this "+
+			"copy of redit-local and its settings",
+		"Run redit-local login on again.",
+	)
+}
+
+// Where each system keeps the switch that turns a start at login off, for
+// DoctorLoginSwitchedOff.
+const (
+	LoginSwitchWindows = "Task Manager's Startup apps"
+	LoginSwitchLinux   = "your desktop's startup applications"
+)
+
+// DoctorLoginSwitchedOff says the start at login is switched off where the
+// system keeps that switch.
+func DoctorLoginSwitchedOff(where string) string {
+	return problem(
+		"redit-local run is set to start when you log in, but "+where+" has it switched off",
+		"Run redit-local login on to switch it on again, or redit-local login off to remove it.",
+	)
+}
+
+// DoctorLoginUnreadable says doctor could not read what starts at login; err
+// names the file or key.
+func DoctorLoginUnreadable(err error) string {
+	return problem(
+		"doctor could not read what starts redit-local run when you log in: "+strings.TrimSuffix(
+			err.Error(),
+			".",
+		),
+		"Check that you can read it, then run redit-local login on.",
 	)
 }
 

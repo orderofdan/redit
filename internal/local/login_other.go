@@ -3,13 +3,22 @@
 package local
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
 )
+
+// loginSwitch is where the desktop keeps the switch that turns a start at
+// login off: its startup applications settings, which write Hidden=true.
+const loginSwitch = output.LoginSwitchLinux
 
 // loginWindowWay is how redit-local run shows itself with login = "window":
 // the autostart entry runs it in a terminal.
@@ -64,13 +73,9 @@ func autostartFile() (string, error) {
 // nothing now, which would start a second helper beside one already
 // running. It returns the problem line when it cannot.
 func startAtLogin(program string, window bool) string {
-	args := []string{program, "run"}
-	if window {
-		term, ok := findTerminal()
-		if !ok {
-			return output.LoginNoTerminal(terminalNames())
-		}
-		args = append(term, args...)
+	args, ok := loginArgs(program, window)
+	if !ok {
+		return output.LoginNoTerminal(terminalNames())
 	}
 	file, err := autostartFile()
 	if err == nil {
@@ -80,6 +85,62 @@ func startAtLogin(program string, window bool) string {
 		return loginProblem(err, true, file)
 	}
 	return ""
+}
+
+// loginArgs are what the autostart entry runs: program's run, or for window
+// that in the first terminal found, which must be there.
+func loginArgs(program string, window bool) ([]string, bool) {
+	args := []string{program, "run"}
+	if !window {
+		return args, true
+	}
+	term, ok := findTerminal()
+	return append(term, args...), ok
+}
+
+// loginNow says what starts redit-local run at login: the autostart entry,
+// read as the desktop reads it, must run program's run, for window through
+// one of the terminals redit-local knows, as it takes the command, and
+// without window directly; an entry the desktop's startup settings switched
+// off says Hidden=true.
+func loginNow(program string, window bool) (loginState, error) {
+	file, err := autostartFile()
+	if err != nil {
+		return loginOff, err
+	}
+	text, err := os.ReadFile(file) //nolint:gosec // G304: redit-local's own autostart entry.
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return loginOff, nil
+	case err != nil:
+		return loginOff, fmt.Errorf("read %s: %w", file, err)
+	}
+	entry, ok := core.ParseDesktopEntry(string(text))
+	switch {
+	case !ok && strings.Contains(string(text), "\nHidden=true"):
+		return loginSwitchedOff, nil
+	case !ok || !runsProgram(entry.Exec, program, window):
+		return loginStale, nil
+	}
+	return loginCurrent, nil
+}
+
+// runsProgram says whether args run program's run, through a terminal
+// redit-local knows, by its full path and with its own way of taking the
+// command, for window, and directly without.
+func runsProgram(args []string, program string, window bool) bool {
+	own := []string{program, "run"}
+	if !window {
+		return slices.Equal(args, own)
+	}
+	for _, t := range terminals {
+		before := append([]string{""}, t.before...)
+		if len(args) == len(before)+len(own) && filepath.Base(args[0]) == t.name &&
+			slices.Equal(args[1:len(before)], t.before) && slices.Equal(args[len(before):], own) {
+			return true
+		}
+	}
+	return false
 }
 
 // findTerminal is the first of the terminals installed, by its full path,

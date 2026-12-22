@@ -96,6 +96,39 @@ func TestLoginLines(t *testing.T) {
 				"at login in an ordinary window that takes the focus. Start redit-local run yourself in a " +
 				"terminal for now.",
 		},
+		{"doctor, on", DoctorLogin(true), "OK: redit-local run starts when you log in."},
+		{
+			"doctor, off",
+			DoctorLogin(false),
+			"OK: redit-local run does not start when you log in; redit-local login on sets that up.",
+		},
+		{
+			"doctor, stale",
+			DoctorLoginStale(),
+			"Problem: what starts redit-local run when you log in is not what redit-local login on sets up now, " +
+				"for this copy of redit-local and its settings. Run redit-local login on again.",
+		},
+		{
+			"doctor, switched off",
+			DoctorLoginSwitchedOff(LoginSwitchWindows),
+			"Problem: redit-local run is set to start when you log in, but Task Manager's Startup apps has it " +
+				"switched off. Run redit-local login on to switch it on again, or redit-local login off to remove it.",
+		},
+		{
+			"doctor, switched off on Linux",
+			DoctorLoginSwitchedOff(LoginSwitchLinux),
+			"Problem: redit-local run is set to start when you log in, but your desktop's startup applications has " +
+				"it switched off. Run redit-local login on to switch it on again, or redit-local login off to remove it.",
+		},
+		{
+			"doctor, unreadable",
+			DoctorLoginUnreadable(
+				errors.New("read /home/u/.config/autostart/redit-local.desktop: permission denied"),
+			),
+			"Problem: doctor could not read what starts redit-local run when you log in: read " +
+				"/home/u/.config/autostart/redit-local.desktop: permission denied. Check that you can read it, then " +
+				"run redit-local login on.",
+		},
 		{
 			"usage",
 			LoginUsage(),

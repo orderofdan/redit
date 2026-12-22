@@ -15,7 +15,8 @@ import (
 // A Doctor is redit-local doctor: it checks this computer, one line for each
 // check, OK or a problem with how to fix it, without changing anything: the
 // settings, the editor, this computer's key, redit-local run answering on the
-// port, and, for each server setup wrote into the SSH config, that ssh
+// port, whether redit-local run starts at login as login on would set it up
+// now, and, for each server setup wrote into the SSH config, that ssh
 // forwards this computer's socket there to the port.
 type Doctor struct {
 	SettingsFile string
@@ -24,10 +25,14 @@ type Doctor struct {
 	Name         string                                                 // this computer's name
 	Resolve      func(ctx context.Context, host string) (string, error) // what ssh -G HOST prints
 	SSHVersions  func(ctx context.Context) ([]string, error)            // as for Setup
-	Out          io.Writer
-	Errors       io.Writer
-	problems     int
-	portKnown    bool // the settings gave the port, so setup can read them too
+	// Login says what starts redit-local run at login (loginNow); without
+	// it, as in tests and on a Windows that login does not work on, that
+	// check is left out.
+	Login     func(window bool) (loginState, error)
+	Out       io.Writer
+	Errors    io.Writer
+	problems  int
+	portKnown bool // the settings gave the port, so setup can read them too
 }
 
 // Run runs the checks and gives 0 when all are OK, 1 otherwise.
@@ -52,6 +57,7 @@ func (d *Doctor) check(ctx context.Context) {
 		d.helper(ctx, settings.Port, key)
 	}
 	if ctx.Err() == nil {
+		d.login(settings)
 		d.forwards(ctx, settings.Port)
 	}
 }
@@ -112,6 +118,25 @@ func (d *Doctor) settings() (Settings, bool) {
 	d.say(output.DoctorSettings(d.SettingsFile, statErr == nil))
 	d.editor(s)
 	return s, true
+}
+
+// login says whether redit-local run starts at login, as login on would
+// set it up now, with the login setting.
+func (d *Doctor) login(s Settings) {
+	if d.Login == nil {
+		return
+	}
+	state, err := d.Login(s.Login == loginWindow)
+	switch {
+	case err != nil:
+		d.problem(output.DoctorLoginUnreadable(err))
+	case state == loginStale:
+		d.problem(output.DoctorLoginStale())
+	case state == loginSwitchedOff:
+		d.problem(output.DoctorLoginSwitchedOff(loginSwitch))
+	default:
+		d.say(output.DoctorLogin(state == loginCurrent))
+	}
 }
 
 // editor finds the chosen editor's program, as starting it would, without

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -54,6 +55,10 @@ func loginCommand(program string) string {
 	return `"` + program + `" run`
 }
 
+// loginSwitch is where Windows keeps the switch that turns a start at login
+// off.
+const loginSwitch = output.LoginSwitchWindows
+
 // loginWindowWay is how redit-local run shows itself with login = "window":
 // it opens its own window when it starts (openWindow), so the Run value is
 // the same either way.
@@ -78,6 +83,47 @@ func startAtLogin(program string, _ bool) string {
 		return output.LoginNotChanged(err, true, output.LoginHintWindows)
 	}
 	return ""
+}
+
+// loginNow says what starts redit-local run at login: the Run value, which
+// must be program's command, and Task Manager's value of the same name, odd
+// in its first byte when switched off (docs/research/login-and-notifications.md).
+func loginNow(program string, _ bool) (loginState, error) {
+	command, err := runValueAt(runKeyPath)
+	switch {
+	case errors.Is(err, registry.ErrNotExist):
+		return loginOff, nil
+	case err != nil:
+		return loginOff, err
+	case !strings.EqualFold(command, loginCommand(program)): // Windows paths ignore letter case
+		return loginStale, nil
+	}
+	key, err := registry.OpenKey(runKeyRoot, approvedKeyPath, registry.QUERY_VALUE)
+	switch {
+	case errors.Is(err, registry.ErrNotExist):
+		return loginCurrent, nil // no switch kept: Task Manager never touched it
+	case err != nil:
+		return loginOff, fmt.Errorf("read Task Manager's startup switch: %w", err)
+	}
+	defer key.Close() //nolint:errcheck // read only.
+	if state, _, err := key.GetBinaryValue(
+		runValue,
+	); err == nil && len(state) > 0 &&
+		state[0]&1 == 1 {
+		return loginSwitchedOff, nil
+	}
+	return loginCurrent, nil
+}
+
+// runValueAt reads redit-local's text value under the key at path.
+func runValueAt(path string) (string, error) {
+	key, err := registry.OpenKey(runKeyRoot, path, registry.QUERY_VALUE)
+	if err != nil {
+		return "", err //nolint:wrapcheck // loginNow's caller says it as it is.
+	}
+	defer key.Close() //nolint:errcheck // read only.
+	value, _, err := key.GetStringValue(runValue)
+	return value, err //nolint:wrapcheck // as above.
 }
 
 // stopAtLogin deletes the Run value, and any Task Manager left, and says
