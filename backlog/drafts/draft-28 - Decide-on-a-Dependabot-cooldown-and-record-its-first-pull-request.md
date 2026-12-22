@@ -1,9 +1,9 @@
 ---
-id: DRAFT-5
-title: Keep the pinned GitHub Actions current
+id: DRAFT-28
+title: Decide on a Dependabot cooldown, and record its first pull request
 status: Draft
 assignee: []
-created_date: '2026-12-19T06:11:58Z'
+created_date: '2026-12-22T03:38:11Z'
 labels: []
 dependencies: []
 ---
@@ -11,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-The CI workflow pins actions/checkout and actions/setup-go to commits. Nothing updates them yet; Dependabot for the github-actions ecosystem, or a documented manual check, would keep them current. Suggested by the RD-1.4 review.
+From the review of RD-25: check whether Dependabot's cooldown applies to the github-actions ecosystem and add one (for example seven days) so a new action release is some days old before it is proposed; and after Dependabot's first pull request, record in docs/research/github-actions.md whether it read the configuration without errors, whether ** matched the .github paths and CI ran on all three systems, and whether the version comment was updated.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done
