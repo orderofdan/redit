@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T20:45:37Z'
-updated_date: '2026-12-22T21:46:13Z'
+updated_date: '2026-12-22T21:46:21Z'
 labels: []
 dependencies: []
 parent_task_id: RD-5
@@ -44,6 +44,8 @@ README: an Installing section before Trying it, per system: download with curl f
 
 <!-- SECTION:NOTES:BEGIN -->
 Written 2026-12-22. README: an Installing section before Trying it, with a PowerShell block and a macOS and Linux block that download the latest release with curl, check it against SHA256SUMS and install it only when it matches, into %LOCALAPPDATA%\Programs\redit on the user's PATH or ~/.local/bin; what each prints; how to get ~/.local/bin on PATH; browser downloads (Unblock-File, xattr), Smart App Control; how to update. Trying it's steps call redit-local, with dist/redit-local for a build from source; the status paragraph brought up to date. Research: docs/research/unsigned-downloads.md, with sources for curl not marking downloads on either system, Go signing darwin/arm64 ad hoc, Smart App Control, and .NET's SetEnvironmentVariable turning the user PATH into a plain string, which is why the PowerShell block writes the registry value as an expandable string and then calls SetEnvironmentVariable only to tell Windows. Checked here: the sh block in WSL installs on OK and nothing on FAILED, and shasum -c and sha256sum -c both exit 1 on empty input; the PowerShell block's check and PATH logic in PowerShell 7 with a variable in place of the registry, for a matching and a changed file, an empty PATH and one with %USERPROFILE%. Not run: the registry write, which would change this PC's settings, and anything on a Mac; the owner's checks are listed in RD-5.5. First review: bugs fixed: next section said for the section above; the install did not depend on the check; Linux PATH advice that did not take effect. Should-fixes done: the research note, the claims limited to it; the Windows processor found by itself; PATH added once; update steps; dist/redit-local; CLAUDE.md's M4 line and DESIGN's. Second review: bug fixed: ~/.bash_profile where it exists; should-fixes done: Open Anyway left out, since it is unverified from Terminal; the research note's unverified lines and the .NET Framework broadcast; long paragraphs split one subject each; CLAUDE.md's list of research documents; the empty-input check tested; nice-to-haves done: wording, SHA256SUMS removed after the Windows install, a new Terminal window on macOS. Docs: README, CHANGELOG, CLAUDE.md, DESIGN, the research note.
+
+DoD 2 is left unticked because only docs changed, which verify does not check and CI skips; DoD 5 does not apply, since no file on a server is written.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
