@@ -179,10 +179,12 @@ func TestSetupRootCopy(t *testing.T) {
 	installed := "/home/dan/.local/bin/redit"
 	stale := output.RootCopyStale("web1", installed)
 	unsafe := output.RootCopyUnsafe("web1", core.CopyLink, installed)
+	open := output.RootCopyFolderOpen("web1", "/usr/local")
 	tests := []struct {
 		name, input, reditSum, dir, kind string
 		stopAt                           int
 		want                             string
+		openDir                          string // the first folder on its way others may write
 	}{
 		{
 			"redit there is this one",
@@ -192,12 +194,43 @@ func TestSetupRootCopy(t *testing.T) {
 			core.CopyRoot,
 			0,
 			stale,
+			"",
 		},
-		{"redit there declined", "n\n", "", core.DirPrivate, core.CopyRoot, 0, ""},
+		{"redit there declined", "n\n", "", core.DirPrivate, core.CopyRoot, 0, "", ""},
 		// redit is right, and setup stops at the question before.
-		{"stopped at a question", "", core.Sum(testProgram), core.DirOpen, core.CopyRoot, 1, ""},
+		{
+			"stopped at a question",
+			"",
+			core.Sum(testProgram),
+			core.DirOpen,
+			core.CopyRoot,
+			1,
+			"",
+			"",
+		},
 		// A copy others could change is said even when redit there is not this one.
-		{"a link, redit declined", "n\n", "", core.DirPrivate, core.CopyLink, 0, unsafe},
+		{"a link, redit declined", "n\n", "", core.DirPrivate, core.CopyLink, 0, unsafe, ""},
+		// An open folder on its way is said before a stale copy, and only with a copy there.
+		{
+			"an open folder",
+			"",
+			core.Sum(testProgram),
+			core.DirPrivate,
+			core.CopyRoot,
+			0,
+			open,
+			"/usr/local",
+		},
+		{
+			"an open folder, no copy",
+			"",
+			core.Sum(testProgram),
+			core.DirPrivate,
+			core.CopyNone,
+			0,
+			"",
+			"/usr/local",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -205,13 +238,18 @@ func TestSetupRootCopy(t *testing.T) {
 			s := newSetup(t, tt.input, &scripted{})
 			key := s.keyText(t)
 			answer := probeAnswer(core.Sum(key), tt.reditSum, tt.dir)
-			answer = strings.Replace(
-				answer,
-				"rootcopy=none",
-				"rootcopy="+core.Sum([]byte("old")),
-				1,
-			)
+			if tt.kind != core.CopyNone { // the probe gives no checksum for no copy
+				answer = strings.Replace(
+					answer,
+					"rootcopy=none",
+					"rootcopy="+core.Sum([]byte("old")),
+					1,
+				)
+			}
 			answer = strings.Replace(answer, "rootcopykind=none", "rootcopykind="+tt.kind, 1)
+			if tt.openDir != "" {
+				answer = strings.Replace(answer, "rootcopydir=root", "rootcopydir="+tt.openDir, 1)
+			}
 			s.server.answers = []string{answer}
 			config, _, _ := core.SetHostBlock("", "web1", []string{forward}, false)
 			s.config(t, config)
@@ -221,7 +259,7 @@ func TestSetupRootCopy(t *testing.T) {
 			}
 			status := s.Run(ctx)
 			said := s.out.String()
-			for _, line := range []string{stale, unsafe} {
+			for _, line := range []string{stale, unsafe, open} {
 				if strings.Contains(said, line) != (line == tt.want) {
 					t.Errorf("said %q; want only %q of the root copy's lines", said, tt.want)
 				}

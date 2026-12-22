@@ -269,9 +269,9 @@ func (s *Setup) planServer(
 }
 
 // checkRootCopy notices a /usr/local/bin/redit that someone other than root
-// could change, or, when redit there will be this one, so the line's command
-// copies it, one that differs from the redit this redit-local installs; not
-// after setup was stopped. As setup never uses sudo,
+// could change, itself or through a folder on its way, or, when redit there
+// will be this one, so the line's command copies it, one that differs from
+// the redit this redit-local installs; not after setup was stopped. As setup never uses sudo,
 // it is a Skipped line: in a check where it is found, counted as a problem,
 // and in setup after the end, once redit there is the new one (RD-36).
 func (s *Setup) checkRootCopy(p core.Probe, program []byte, reditThere bool) {
@@ -284,6 +284,10 @@ func (s *Setup) checkRootCopy(p core.Probe, program []byte, reditThere bool) {
 		// Whatever it holds: someone other than root could change what runs
 		// as root (RD-38).
 		line = output.RootCopyUnsafe(s.Host, p.RootCopyKind, installed)
+	case p.RootCopyOpenDir != "" && p.RootCopyKind != core.CopyNone:
+		// A copy only root may change, on a way others may change; this comes
+		// before a stale copy, which the next run then says (RD-43).
+		line = output.RootCopyFolderOpen(s.Host, p.RootCopyOpenDir)
 	case reditThere && core.IsSum(p.RootCopySum) && p.RootCopySum != core.Sum(program):
 		line = output.RootCopyStale(s.Host, installed)
 	default:

@@ -310,8 +310,18 @@ sudo-rs 0.2.13, the default `visudo` on Ubuntu 26.04, chooses as the original do
 
 `sudoedit` needs none of this: it runs the editor as the user, on copies, and gets the user's environment, so setup's `VISUAL` and `EDITOR` reach it (tested, above).
 
-Not tested: sudo-rs, Ubuntu 26.04's default, with a variable on its command line (read, above, not run). `sudo EDITOR=... systemctl edit` was not run; the live check above used systemctl with the variable set for root, and systemctl reads `EDITOR` after `SYSTEMD_EDITOR` (above). Whether `/usr/local/bin` is writable by the `staff` group on a current Debian, as on older ones, was not checked; the README asks the user to look. Nothing was run with the root-owned copy; it is the same program as the home folder's.
+Not tested: sudo-rs, Ubuntu 26.04's default, with a variable on its command line (read, above, not run). `sudo EDITOR=... systemctl edit` was not run; the live check above used systemctl with the variable set for root, and systemctl reads `EDITOR` after `SYSTEMD_EDITOR` (above). Whether `/usr/local/bin` is writable by the `staff` group on a current Debian is answered in the Update of 2026-12-22 on `/usr/local` below. Nothing was run with the root-owned copy; it is the same program as the home folder's.
 
 ## Update 2026-12-22, install over a link (RD-38)
 
 Checked in WSL Ubuntu 24.04 with GNU coreutils install 9.4, as a normal user on scratch files: `install -m 755 SRC DEST` where DEST is a link replaces the link with a regular file of mode 0755 and does not write through it, in each case tried: DEST a link to SRC on another file system (SRC on /dev/shm, DEST under /tmp), DEST a link to SRC on the same file system, and DEST a link to a third file, which kept its content. So the command setup and doctor give for a /usr/local/bin/redit that is a link, `sudo install -m 755 ~/.local/bin/redit /usr/local/bin/redit`, leaves a copy only root can change. Not tested: busybox install (Alpine), and coreutils 9.7 on Debian 13, the owner's server, though the behaviour has been the same for years.
+
+## Update 2026-12-22, who may write /usr/local (RD-43)
+
+Read on the Windows 11 PC from Debian Policy 4.7.4.1 and base-files' changelog and source; not checked on a running server.
+
+The answer: on Debian, `/usr/local` and the folders packages make in it are `0755 root:root`, unless `/etc/staff-group-for-usr-local` exists, when they are `2775 root:staff` ([Debian Policy 9.1.2](https://www.debian.org/doc/debian-policy/ch-opersys.html)). base-files 2.0.3 (1998) made them `2775 root:staff`; 6.10 (2012) began the move away by creating that file on upgrades and new installs; 10.1 (January 2018) stopped creating it on new installs; 14 (August 2025) dropped the file from the package ([changelog 14.2](https://tracker.debian.org/media/packages/b/base-files/changelog-14.2)). base-files 14.2's postinst applies `root:staff` and `2775` to `/usr/local` and its folders only while that file exists ([postinst](https://sources.debian.org/src/base-files/14.2/debian/postinst)). So a Debian installed since 2018 has them root's alone, while one upgraded from before can still let group `staff` write them, and an upgrade puts the group back while the file is there.
+
+What redit does with it: setup and doctor name the first folder on the way to `/usr/local/bin/redit`, from `/usr/local/bin` up to `/`, that someone other than root may write, and give `sudo chown root` and `sudo chmod go-w` for it, with `sudo rm -f /etc/staff-group-for-usr-local` first for a folder under `/usr/local` (RD-43).
+
+Not checked: the trixie 13.8 and bookworm 12.4 postinsts themselves (the 14.2 one was read), Ubuntu's base-files, and the modes on a running Debian 12 or 13.

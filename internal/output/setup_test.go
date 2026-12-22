@@ -169,6 +169,21 @@ func TestSetup(t *testing.T) {
 				"Replace it there with: sudo install -m 755 /home/dan/.local/bin/redit /usr/local/bin/redit",
 		},
 		{
+			"root's copy in an open folder",
+			RootCopyFolderOpen("web1", "/usr/local"),
+			"Skipped: securing /usr/local on web1, which only root may do. Someone other than root may write it, so " +
+				"/usr/local/bin/redit could be swapped. If no one else needs to install programs there, make it root's " +
+				"alone, and the first command keeps a Debian upgrade from giving it back to group staff: sudo rm -f " +
+				"/etc/staff-group-for-usr-local && sudo chown root /usr/local && sudo chmod go-w /usr/local",
+		},
+		{
+			"root's copy under an open /usr",
+			RootCopyFolderOpen("web1", "/usr"),
+			"Skipped: securing /usr on web1, which only root may do. Someone other than root may write it, so " +
+				"/usr/local/bin/redit could be swapped. If no one else needs to install programs there, make it root's " +
+				"alone: sudo chown root /usr && sudo chmod go-w /usr",
+		},
+		{
 			"root's copy stale",
 			RootCopyStale("web1", "/home/dan/.local/bin/redit"),
 			"Skipped: updating /usr/local/bin/redit on web1, because only root may change it, and it is not the " +

@@ -263,32 +263,40 @@ func TestDoctorWithServer(t *testing.T) {
 		name               string
 		reditSum, settings string
 		rootCopy, kind     string // what the probe says of /usr/local/bin/redit
+		dir                string // and the first folder on its way others may write, or "" for none
 		wantStatus         int
 		wantLast           string
 		skipped            bool
 		wantLine           string // the line about root's copy, or ""
 	}{
-		{"ready", same, "", "none", core.CopyNone, exitOK, output.DoctorDone(0), false, ""},
-		{"needs setup", "", "", "none", core.CopyNone, exitFailed, output.DoctorDone(1), false, ""},
-		{"settings broken", "", "colour = 'blue'\n", "none", core.CopyNone, exitFailed, output.DoctorDone(1), true, ""},
-		{"root's copy the same", same, "", same, core.CopyRoot, exitOK, output.DoctorDone(0), false, ""},
-		{"root's copy unreadable", same, "", core.SumUnreadable, core.CopyRoot, exitOK, output.DoctorDone(0), false, ""},
+		{"ready", same, "", "none", core.CopyNone, "", exitOK, output.DoctorDone(0), false, ""},
+		{"needs setup", "", "", "none", core.CopyNone, "", exitFailed, output.DoctorDone(1), false, ""},
+		{"settings broken", "", "colour = 'blue'\n", "none", core.CopyNone, "", exitFailed, output.DoctorDone(1), true, ""},
+		{"root's copy the same", same, "", same, core.CopyRoot, "", exitOK, output.DoctorDone(0), false, ""},
+		{"root's copy unreadable", same, "", core.SumUnreadable, core.CopyRoot, "", exitOK, output.DoctorDone(0), false, ""},
 		{
-			"root's copy older", same, "", old, core.CopyRoot, exitFailed, output.DoctorDone(1), false,
+			"root's copy older", same, "", old, core.CopyRoot, "", exitFailed, output.DoctorDone(1), false,
 			output.RootCopyStale("web1", installed),
 		},
 		// The same redit, but someone other than root could change it.
 		{
-			"root's copy a link", same, "", same, core.CopyLink, exitFailed, output.DoctorDone(1), false,
+			"root's copy a link", same, "", same, core.CopyLink, "", exitFailed, output.DoctorDone(1), false,
 			output.RootCopyUnsafe("web1", core.CopyLink, installed),
 		},
 		{
-			"root's copy not root's", same, "", same, core.CopyNotRoot, exitFailed, output.DoctorDone(1), false,
+			"root's copy not root's", same, "", same, core.CopyNotRoot, "", exitFailed, output.DoctorDone(1), false,
 			output.RootCopyUnsafe("web1", core.CopyNotRoot, installed),
 		},
 		{
-			"root's copy open", same, "", same, core.CopyOpen, exitFailed, output.DoctorDone(1), false,
+			"root's copy open", same, "", same, core.CopyOpen, "", exitFailed, output.DoctorDone(1), false,
 			output.RootCopyUnsafe("web1", core.CopyOpen, installed),
+		},
+		// An open folder without a copy in it says nothing.
+		{"an open folder, no copy", same, "", "none", core.CopyNone, "/usr/local", exitOK, output.DoctorDone(0), false, ""},
+		// Root's alone, in a folder others may write.
+		{
+			"root's copy in an open folder", same, "", same, core.CopyRoot, "/usr/local", exitFailed, output.DoctorDone(1), false,
+			output.RootCopyFolderOpen("web1", "/usr/local"),
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -301,6 +309,9 @@ func TestDoctorWithServer(t *testing.T) {
 			answer := probeAnswer(core.Sum(key), tt.reditSum, core.DirPrivate)
 			answer = strings.Replace(answer, "rootcopy=none", "rootcopy="+tt.rootCopy, 1)
 			answer = strings.Replace(answer, "rootcopykind=none", "rootcopykind="+tt.kind, 1)
+			if tt.dir != "" {
+				answer = strings.Replace(answer, "rootcopydir=root", "rootcopydir="+tt.dir, 1)
+			}
 			s.server.answers = []string{answer}
 			config, _, _ := core.SetHostBlock("", "web1", []string{forward}, false)
 			s.config(t, config)

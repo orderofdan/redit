@@ -35,10 +35,48 @@ func TestCopyKindScript(t *testing.T) {
 		delete(tests, mine) // root owns it then
 	}
 	for path, want := range tests {
-		//nolint:gosec // G204: the probe's own script, for the test's own files.
-		out, err := exec.CommandContext(t.Context(), "sh", "-c", copyKindScript(path)).Output()
-		if got := strings.TrimSpace(string(out)); err != nil || got != "rootcopykind="+want {
-			t.Errorf("%s: %q, %v; want %s", path, got, err, want)
+		if got := probePart(t, copyKindScript(path)); got != "rootcopykind="+want {
+			t.Errorf("%s: %q; want %s", path, got, want)
+		}
+	}
+}
+
+// probePart runs a part of the probe in sh and gives what it printed.
+func probePart(t *testing.T, script string) string {
+	t.Helper()
+	//nolint:gosec // G204: the probe's own script, for the test's own files.
+	out, err := exec.CommandContext(t.Context(), "sh", "-c", script).Output()
+	if err != nil {
+		t.Errorf("sh: %v", err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// The probe's part on the copy's folders, run in sh: it names the first
+// that someone other than root may write, following a link to the folder it
+// is, or root when there is none.
+func TestFolderOpenScript(t *testing.T) {
+	t.Parallel()
+	mine := t.TempDir()
+	toEtc := filepath.Join(t.TempDir(), "etc")
+	if err := os.Symlink("/etc", toEtc); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		dirs []string
+		want string
+	}{
+		{[]string{"/etc", "/"}, "root"},
+		{[]string{toEtc}, "root"}, // the link itself is 777, the folder it leads to is not
+		{[]string{"/etc", "/tmp", "/"}, "/tmp"},
+		{[]string{mine, "/tmp"}, mine}, // the first open one
+	}
+	if os.Getuid() == 0 {
+		tests = tests[:3] // root owns mine then
+	}
+	for _, tt := range tests {
+		if got := probePart(t, folderOpenScript(tt.dirs)); got != "rootcopydir="+tt.want {
+			t.Errorf("%v: %q; want %s", tt.dirs, got, tt.want)
 		}
 	}
 }
