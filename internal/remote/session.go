@@ -62,6 +62,8 @@ type Editor struct {
 	// CreateAsks asks before opening a file that does not exist
 	// (REDIT_CREATE).
 	CreateAsks bool
+	// Program is the redit running, which may be a copy of Places.Installed.
+	Program string
 	// mine says whether a socket belongs to this SSH connection; nil means
 	// thisConnection. Tests replace it, since their helpers run in the test's
 	// own process.
@@ -107,7 +109,7 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 		return ed.fallback(ctx, names, args)
 	}
 	if err != nil {
-		return ed.problem(ConnectProblem(err))
+		return ed.problem(ed.connectProblem(err))
 	}
 	defer raw.Close() //nolint:errcheck // the session's outcome is decided; closing adds nothing.
 	return ed.withHelper(ctx, c, parsed, naming)
@@ -133,6 +135,24 @@ func (ed Editor) mayCreate(ctx context.Context, files, names []string) bool {
 		ed.problem(output.Problem("", err))
 	}
 	return answer == core.Apply
+}
+
+// connectProblem is ConnectProblem, except that a redit older than
+// redit-local that is not the one setup installs, such as
+// /usr/local/bin/redit for sudo visudo, says how to update it from setup's,
+// when that one is there, since setup does not update it (RD-31).
+func (ed Editor) connectProblem(err error) string {
+	version, ok := errors.AsType[*proto.VersionError](err)
+	if !ok || version.Theirs <= version.Ours || ed.Program == "" || ed.Places.Installed == "" {
+		return ConnectProblem(err)
+	}
+	running, runErr := os.Stat(ed.Program)
+	installed, installedErr := os.Stat(ed.Places.Installed)
+	if runErr != nil || installedErr != nil ||
+		os.SameFile(running, installed) { // the same, also through a link
+		return ConnectProblem(err)
+	}
+	return output.VersionOfCopy(version, ed.Program, ed.Places.Installed, ownedBy(running, 0))
 }
 
 // errNotChosen is the question which computer to use, cancelled.

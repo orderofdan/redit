@@ -136,6 +136,7 @@ func TestPlacesFor(t *testing.T) {
 			Keys:       home + "/.redit/keys",
 			Copies:     home + "/.redit/copies",
 			Owner:      uid,
+			Installed:  home + "/.local/bin/redit",
 		}
 	}
 	sudo := Places{
@@ -143,6 +144,7 @@ func TestPlacesFor(t *testing.T) {
 		Keys:       "/home/bob/.redit/keys",
 		Copies:     "/root/.redit/copies",
 		Owner:      1000,
+		Installed:  "/home/bob/.local/bin/redit",
 	}
 	tests := []struct {
 		name    string

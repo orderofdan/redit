@@ -659,6 +659,23 @@ func explainProto(err error) (what, next string, ok bool) {
 	}
 }
 
+// VersionOfCopy is the version problem for a redit older than redit-local
+// that is not the one setup installs, such as /usr/local/bin/redit from the
+// README, which setup does not update; it says how, with sudo when root owns
+// the copy.
+func VersionOfCopy(e *proto.VersionError, running, installed string, sudo bool) string {
+	command := "install -m 755 " + core.ShellQuote(installed) + " " + core.ShellQuote(running)
+	if sudo {
+		command = "sudo " + command
+	}
+	return problem(
+		versionText(e),
+		"This redit, "+running+", is not the one redit-local setup installs, "+
+			"and setup does not update it. Run redit-local setup for this server if you have not, "+
+			"then update this copy with: "+command,
+	)
+}
+
 func versionText(e *proto.VersionError) string {
 	return fmt.Sprintf(
 		"redit speaks protocol version %d and redit-local version %d",

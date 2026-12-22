@@ -23,6 +23,9 @@ type Places struct {
 	Keys       string
 	Copies     string
 	Owner      int
+	// Installed is the redit setup installs, in the owner's home, which a
+	// copy such as /usr/local/bin/redit is updated from (RD-31).
+	Installed string
 }
 
 // UserPlaces are the places of the user running redit: sockets in
@@ -64,9 +67,10 @@ func placesFor(
 			core.RunUserDir(owner),
 			filepath.Join(ownerHome, core.ServerReditDir),
 		},
-		Keys:   filepath.Join(ownerHome, core.ServerKeysDir),
-		Copies: filepath.Join(own, core.ServerCopiesDir),
-		Owner:  owner,
+		Keys:      filepath.Join(ownerHome, core.ServerKeysDir),
+		Copies:    filepath.Join(own, core.ServerCopiesDir),
+		Owner:     owner,
+		Installed: core.InstalledRedit(ownerHome),
 	}, nil
 }
 

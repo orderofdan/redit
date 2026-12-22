@@ -558,6 +558,33 @@ func checkLines(t *testing.T, tests []lineTest) {
 // said on its own, with its number first.
 var numberedChoice = regexp.MustCompile(`^[1-9]\d*, `)
 
+// A redit older than redit-local that is not setup's says how to update
+// the copy, with both paths quoted for the shell, and sudo only for root's.
+func TestVersionOfCopy(t *testing.T) {
+	t.Parallel()
+	older := &proto.VersionError{Ours: 1, Theirs: 2}
+	const said = "Problem: redit speaks protocol version 1 and redit-local version 2. This redit, %s, is not the one " +
+		"redit-local setup installs, and setup does not update it. Run redit-local setup for this server if you have " +
+		"not, then update this copy with: %sinstall -m 755 '/home/my user/.local/bin/redit' %s"
+	checkLines(t, []lineTest{
+		{
+			"root's copy",
+			VersionOfCopy(older, "/usr/local/bin/redit", "/home/my user/.local/bin/redit", true),
+			fmt.Sprintf(said, "/usr/local/bin/redit", "sudo ", "/usr/local/bin/redit"),
+		},
+		{
+			"the user's copy",
+			VersionOfCopy(
+				older,
+				"/home/my user/bin/redit",
+				"/home/my user/.local/bin/redit",
+				false,
+			),
+			fmt.Sprintf(said, "/home/my user/bin/redit", "", "'/home/my user/bin/redit'"),
+		},
+	})
+}
+
 // checkSpoken checks a line for what reads badly with a screen reader: no
 // status word first, control characters, or symbols drawn as tables.
 func checkSpoken(t *testing.T, line string) {

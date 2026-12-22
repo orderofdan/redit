@@ -25,7 +25,7 @@ sudo EDITOR=/usr/local/bin/redit visudo
 sudo EDITOR=/usr/local/bin/redit systemctl edit UNIT
 ```
 
-Do not point them at `~/.local/bin/redit` itself, through `env_keep` in sudoers, `sudo -E` or the command line: any program that runs as you could replace that file, and would then run as root the next time you edit as root. For the same reason `ls -ld /usr/local/bin` should show a folder only root may write to. Run the `install` line again right after `redit-local setup` updates redit on the server, since the copy is only as good as the file it was made from at that moment. Naming a variable on sudo's command line works for users who may run every command, as the `sudo` group may on Debian and Ubuntu and the `wheel` group on Fedora and RHEL; for others sudo refuses to set it.
+Do not point them at `~/.local/bin/redit` itself, through `env_keep` in sudoers, `sudo -E` or the command line: any program that runs as you could replace that file, and would then run as root the next time you edit as root. For the same reason `ls -ld /usr/local/bin` should show a folder only root may write to. Run the `install` line again right after `redit-local setup` updates redit on the server, since the copy is only as good as the file it was made from at that moment; when the copy is too old for your redit-local, redit says so and gives that line. Naming a variable on sudo's command line works for users who may run every command, as the `sudo` group may on Debian and Ubuntu and the `wheel` group on Fedora and RHEL; for others sudo refuses to set it.
 
 ## Working on redit
 
