@@ -482,22 +482,32 @@ func TestEditRefusesFiles(t *testing.T) {
 		{
 			"a new file through a link to nothing",
 			[]string{broken + "/new.conf"},
-			output.LinkInPathBroken(broken+"/new.conf", broken, missing),
+			output.LinkInPathBroken(broken+"/new.conf", broken, missing, missing),
 		},
 		{
 			"through it, then ..",
 			[]string{broken + "/../new.conf"},
-			output.LinkInPathBroken(broken+"/../new.conf", broken, missing),
+			output.LinkInPathBroken(broken+"/../new.conf", broken, missing, missing+"/.."),
+		},
+		{
+			"through it, then a folder and ..",
+			[]string{broken + "/sub/../new.conf"},
+			output.LinkInPathBroken(broken+"/sub/../new.conf", broken, missing, missing+"/sub/.."),
+		},
+		{
+			"through it, then .. and a folder",
+			[]string{broken + "/../x/new.conf"},
+			output.LinkInPathBroken(broken+"/../x/new.conf", broken, missing, missing+"/../x"),
 		},
 		{
 			"deeper through it",
 			[]string{broken + "/sub/new.conf"},
-			output.LinkInPathBroken(broken+"/sub/new.conf", broken, missing),
+			output.LinkInPathBroken(broken+"/sub/new.conf", broken, missing, missing+"/sub"),
 		},
 		{
 			"through a chain of links",
 			[]string{chained + "/new.conf"},
-			output.LinkInPathBroken(chained+"/new.conf", chained, missing),
+			output.LinkInPathBroken(chained+"/new.conf", chained, missing, missing),
 		},
 		{
 			"through a relative link",
@@ -505,6 +515,7 @@ func TestEditRefusesFiles(t *testing.T) {
 			output.LinkInPathBroken(
 				relative+"/new.conf",
 				relative,
+				filepath.Join(folder, "nowhere"),
 				filepath.Join(folder, "nowhere"),
 			),
 		},
@@ -515,6 +526,7 @@ func TestEditRefusesFiles(t *testing.T) {
 				folder+"/outer/new.conf",
 				folder+"/outer",
 				filepath.Join(folder, "sub", "nowhere"),
+				filepath.Join(folder, "sub", "nowhere"),
 			),
 		},
 		{
@@ -523,6 +535,7 @@ func TestEditRefusesFiles(t *testing.T) {
 			output.LinkInPathBroken(
 				linkedFolder+"/up/new.conf",
 				linkedFolder+"/up",
+				filepath.Join(filepath.Dir(folder), "elsewhere-"+filepath.Base(folder)),
 				filepath.Join(filepath.Dir(folder), "elsewhere-"+filepath.Base(folder)),
 			),
 		},

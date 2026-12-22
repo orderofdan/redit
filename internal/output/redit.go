@@ -284,9 +284,10 @@ func LinkAppeared(file string, extra ...string) string {
 }
 
 // LinkInPathBroken says a part of a new file's path is a link to a folder
-// that does not exist, target, or "" when it could not be read, and how to
-// make that folder.
-func LinkInPathBroken(file, link, target string) string {
+// that does not exist, target, or "" when it could not be read, and the one
+// mkdir -p that makes what is missing of the new file's folder, folder
+// (core.FolderToMake; RD-37, RD-42).
+func LinkInPathBroken(file, link, target, folder string) string {
 	if target == "" {
 		return problem(
 			link+" is a link to a folder that does not exist, so redit cannot create "+file+" through it",
@@ -295,7 +296,7 @@ func LinkInPathBroken(file, link, target string) string {
 	}
 	return problem(
 		link+" is a link to "+target+", a folder that does not exist, so redit cannot create "+file+" through it",
-		"Remove the link, or create the folder with: mkdir -p "+core.ShellQuote(target),
+		"Remove the link, or create what is missing with: mkdir -p "+core.ShellQuote(folder),
 	)
 }
 

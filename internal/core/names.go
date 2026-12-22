@@ -297,3 +297,20 @@ func OpenAppName(command []string) (string, bool) {
 	}
 	return name, true
 }
+
+// FolderToMake is what a new file's mkdir -p must make when the file's
+// folder, as typed, goes through link, a link to target, which does not
+// exist: target with the rest of the folder after the link. A rest with a ..
+// is kept as typed, since the system takes each part in turn, and mkdir -p
+// does too; without one it is cleaned. It is "" when target is (RD-42).
+func FolderToMake(folder, link, target string) string {
+	rest := strings.TrimPrefix(folder, link)
+	switch {
+	case target == "":
+		return ""
+	case slices.Contains(strings.Split(rest, "/"), ".."):
+		return target + rest
+	default:
+		return path.Join(target, rest)
+	}
+}
