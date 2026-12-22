@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-21T01:43:13Z'
-updated_date: '2026-12-22T23:19:16Z'
+updated_date: '2026-12-22T23:32:00Z'
 labels:
   - remote
 dependencies: []
@@ -49,4 +49,6 @@ Research first: where sshd_config includes its drop-ins on supported distributio
 Deferred to a draft on 2026-12-21 (owner). redit-local ssh (RD-4.5) already keeps a socket an earlier connection left behind from blocking the forward, for every connection made through it, without root or any server change, and redit removes stale sockets for plain ssh and says to reconnect (RD-3.4). This task would change a system service on each server: sudo, an edit of the sshd config in a Match block, whose placement among sshd_config.d files is easy to get wrong, sshd -t and a reload, which can lock out new logins if it goes wrong, and testing it live needs the owner's OK each time. Worth doing only if stale sockets with plain ssh still cost the owner in practice.
 
 Owner, 2026-12-22: wants the fix both on their server now and built into setup. Applied on the owner's server the same day by the Claude session, at the owner's explicit request, an exception to the rule against running sudo on the owner's machines for this change: a drop-in 90-redit.conf with Match User bob, StreamLocalBindUnlink yes, Match all; sshd -t passed; sshd -T showed yes for that user and no for another, with the hardening settings unchanged; a systemd-run timer was armed to remove the file and reload sshd after two minutes, then sshd was reloaded, a fresh login worked without the forwarding warning, and the timer was cancelled. On that server (Debian 13, OpenSSH 10.0p2) the main config includes sshd_config.d/*.conf at its top, so the drop-in's Match block must end with Match all (docs/research/ssh-socket-forwarding.md, Update 2026-12-22).
+
+Progress 2026-12-22: core.UnlinkDropInText, UnlinkScript (a template filled with quoted values), UnlinkWord, and the words the script prints; TestUnlinkScript runs the real script in sh with fake sshd, systemctl and systemd-run for done, no new login, already on, a file in its place, sshd -t refusing, another setting winning, and no systemd; it passes in WSL. Next: the probe's lines, setup's offer and root step through ssh -t, doctor's line, output, docs.
 <!-- SECTION:NOTES:END -->
