@@ -4,7 +4,7 @@ title: The first release
 status: To Do
 assignee: []
 created_date: '2026-12-22T20:45:38Z'
-updated_date: '2026-12-22T21:46:12Z'
+updated_date: '2026-12-22T21:58:57Z'
 labels: []
 dependencies: []
 parent_task_id: RD-5
@@ -39,4 +39,6 @@ Tag v0.1.0 with the owner's go-ahead, check the release's files and checksums, i
 From RD-5.2's review: if the release workflow fails after gh release create made the release, as on a failed upload, a rerun fails because the release exists; delete that release first (gh release delete TAG), or delete the tag and push it again. Record what was done in this task.
 
 From RD-5.3's reviews, the owner's manual checks after this release: run the README's install commands on Windows and on a Mac, then redit-local version; on a Mac, run a program downloaded with a browser from Terminal and note what macOS says and whether Open Anyway appears; on an Ubuntu desktop, log out and in after the first install and check that a new terminal finds redit-local; on Windows PowerShell 5.1, check that a new window from the Start menu finds redit-local. Record the results in docs/research/unsigned-downloads.md.
+
+2026-12-22: main passed CI on all three systems at 4989c20 (run 51175419613; later commits changed only docs). Asked the owner whether to publish v0.1.0; the owner said not yet. Nothing tagged.
 <!-- SECTION:NOTES:END -->
