@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-21T22:36:56Z'
-updated_date: '2026-12-21T23:38:10Z'
+updated_date: '2026-12-22T00:20:16Z'
 labels: []
 dependencies: []
 parent_task_id: RD-4.5
@@ -56,6 +56,8 @@ Checked by hand on this PC with dist\redit-local.exe, without connecting: no hos
 Manual check for the owner (needs the owner's OK, since it changes ~/.ssh/config and connects to the server): run dist\redit-local setup orderofdan.me, agree to replace setup's lines with the Match form, then dist\redit-local ssh orderofdan.me, and edit a file with redit; check that it opens in Notepad++, and that ssh orderofdan.me still works as before.
 
 Docs updated: README step 6, DESIGN (commands, the redit-local ssh paragraph, layout, testing, milestone), CHANGELOG, .claude/rules/go.md and tests.md, the research doc's Update.
+
+Checked live on the owner's server, 2026-12-21, with the owner's OK: dist\redit-local.exe setup orderofdan.me (from PowerShell, Windows' ssh 9.5p2) replaced redit on the server and rewrote setup's lines to the Match form after asking. A scratch redit-local run with the test binary as the editor answered on 23348. dist\redit-local.exe ssh -tt orderofdan.me with a remote command: the server held only redit-desktop-p55cggb.<ID>.sock for the connection, no fixed socket; redit opened ~/rdcheck/x.txt through it, Enter applied, it printed Saved x.txt, the file held the edit, and redit-local ssh exited 0. Plain ssh orderofdan.me still made the fixed socket. redit removed the stale fixed socket and said so. The command line seen on this PC was ssh -P redit-local-ssh -tt -o BatchMode=yes -R /run/user/1000/redit-desktop-p55cggb.<ID>.sock:127.0.0.1:23348 -- orderofdan.me CMD. Found: when redit-local.exe itself is killed, as the check's first attempt did by a timeout, its ssh.exe child goes on running and keeps the session open (drafted); closing the console kills both, so normal use is not affected. Everything made was removed: ~/rdcheck, the sockets, the orphaned ssh, the scratch helper and its session folder; the server's redit stays at the new build and ~/.ssh/config at the Match form, as the owner allowed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
