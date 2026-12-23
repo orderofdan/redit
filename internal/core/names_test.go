@@ -275,6 +275,32 @@ func TestCopiesOf(t *testing.T) {
 		},
 		{"no parent", []string{"/var/tmp/hostnameAb3dE6gH"}, nil, []Copy{none}},
 		{
+			"crontab -e on macOS and FreeBSD, whose command line cannot be read",
+			[]string{"/tmp/crontab.Ab3dE6gH9z"},
+			nil,
+			[]Copy{{Real: "crontab", Caller: "crontab"}},
+		},
+		{
+			"crontab's copy among others",
+			[]string{"/etc/hosts", "/tmp/crontab.0123456789"},
+			[]string{"crontab", "-e"},
+			[]Copy{none, {Real: "crontab", Caller: "crontab"}},
+		},
+		{
+			"Debian's crontab, whose copy already has the name",
+			[]string{"/tmp/crontab.Ab3dE6/crontab"},
+			[]string{"crontab", "-e"},
+			[]Copy{none},
+		},
+		{"crontab's form, nine letters", []string{"/tmp/crontab.Ab3dE6gH9"}, nil, []Copy{none}},
+		{"crontab's form, not a letter", []string{"/tmp/crontab.Ab3dE6gH9_"}, nil, []Copy{none}},
+		{
+			"crontab's form, another folder",
+			[]string{"/var/tmp/crontab.Ab3dE6gH9z"},
+			nil,
+			[]Copy{none},
+		},
+		{
 			"more files than arguments",
 			[]string{"/a", "/b"},
 			[]string{"sudoedit"},

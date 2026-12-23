@@ -1,10 +1,11 @@
 ---
-id: DRAFT-34
+id: RD-58
 title: Name macOS's and FreeBSD's crontab copy crontab in redit's messages
-status: Draft
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-23T19:24:09Z'
-updated_date: '2026-12-23T19:38:23Z'
+updated_date: '2026-12-23T20:24:32Z'
 labels: []
 dependencies: []
 ---
@@ -30,3 +31,9 @@ From RD-57: Debian's crontab -e edits /tmp/crontab.XXXXXX/crontab, so redit says
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Name /tmp/crontab.XXXXXXXXXX (ten letters or digits) crontab in core.CopiesOf whatever the parent, as macOS's root crontab hides its command line; test it in core; pin the full Opened and Cancelled lines for crontab again in the end-to-end test; run it on the Mac; docs and changelog.
+<!-- SECTION:PLAN:END -->
