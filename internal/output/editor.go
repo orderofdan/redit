@@ -3,9 +3,11 @@ package output
 // EditorNow is the editor redit-local uses now, as the list of editors says
 // it: Chosen, the name of the rule the settings choose, or Default, the name
 // of the rule used because none is chosen; Own, the program of the user's own
-// command; or Missing, the name of a chosen rule that is not installed.
+// command; Missing, the name of a chosen rule that is not installed; or
+// System, the system's default editor, used because none is chosen, when it
+// is not one of the list's (RD-51).
 type EditorNow struct {
-	Chosen, Default, Own, Missing string
+	Chosen, Default, Own, Missing, System string
 }
 
 // ChooseEditor lists the editors found on this computer by number, for the
@@ -19,6 +21,8 @@ func ChooseEditor(names []string, now EditorNow) []string {
 		head += "; your own command, " + now.Own + ", is chosen now"
 	case now.Missing != "":
 		head += "; your choice, " + now.Missing + ", is not installed on this computer"
+	case now.System != "":
+		head += "; the system's default, " + now.System + ", is used now"
 	}
 	lines := []string{head + "."}
 	for i, name := range names {

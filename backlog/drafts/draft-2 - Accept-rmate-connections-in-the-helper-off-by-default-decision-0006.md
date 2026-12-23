@@ -4,6 +4,7 @@ title: Accept rmate connections in the helper, off by default (decision 0006)
 status: Draft
 assignee: []
 created_date: '2026-12-19T01:55:19Z'
+updated_date: '2026-12-23T02:14:12Z'
 labels: []
 dependencies: []
 ---
@@ -18,3 +19,9 @@ dependencies: []
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner, 2026-12-22: not built for now. rmate has no authentication, so anyone on a server where it is on could open windows on the owner's computer (decision 0006).
+<!-- SECTION:NOTES:END -->

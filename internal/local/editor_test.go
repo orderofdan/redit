@@ -133,10 +133,10 @@ func TestEditorNow(t *testing.T) {
 			output.EditorNow{Default: "Notepad"},
 		},
 		{
-			"nothing chosen, the default not installed",
+			"nothing chosen, the default not listed", // named on the Choose line (RD-51)
 			withNotepadSystem(Settings{}),
 			testEditors[1:],
-			output.EditorNow{},
+			output.EditorNow{System: "Notepad"},
 		},
 	}
 	for _, tt := range tests {

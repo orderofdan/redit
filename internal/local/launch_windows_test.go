@@ -119,3 +119,11 @@ func TestLocateNoExtension(t *testing.T) {
 		t.Errorf("a file without an extension: %v", err)
 	}
 }
+
+// A drive letter's colon is the volume's, not one that hides a line.
+func TestColonAfterDrive(t *testing.T) {
+	t.Parallel()
+	if colonAfterVolume(`C:\Users\u\x.conf`) || !colonAfterVolume(`C:\Users\u\x:5`) {
+		t.Error("a drive letter's colon was taken for one after the volume, or the other way")
+	}
+}

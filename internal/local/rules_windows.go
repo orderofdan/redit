@@ -142,19 +142,18 @@ func rules() []EditorRule {
 			waits:   true,
 			places:  nppPlaces(),
 		},
-		{
-			// Code.exe run as Node on VS Code's own cli.js, as bin\code.cmd
-			// does, since a batch file is never started; cli.js waits for the
-			// files' tabs, where Code.exe alone may not (RD-49).
-			Name: "vscode", Display: "Visual Studio Code", exe: "Code.exe",
-			Args:    []string{"--wait", "--new-window"},
-			waits:   true,
-			places:  vscodePlaces(),
-			env:     []string{"ELECTRON_RUN_AS_NODE=1", "VSCODE_DEV="},
-			argsFor: vscodeCLI,
-			gotoArg: "--goto",
-		},
+		vscodeOnWindows(),
 	}
+}
+
+// vscodeOnWindows is VS Code's rule with Code.exe run as Node on VS Code's own
+// cli.js, as bin\code.cmd does, since a batch file is never started; cli.js
+// waits for the files' tabs, where Code.exe alone may not (RD-49).
+func vscodeOnWindows() EditorRule {
+	r := vscodeRule("Code.exe", vscodePlaces())
+	r.env = []string{"ELECTRON_RUN_AS_NODE=1", "VSCODE_DEV="}
+	r.argsFor = vscodeCLI
+	return r
 }
 
 // vscodePlaces are where VS Code's per-user installer puts it, then its

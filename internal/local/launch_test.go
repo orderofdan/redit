@@ -217,6 +217,33 @@ func TestStartAtLineAfterFile(t *testing.T) {
 	}
 }
 
+// A path with a colon after its volume gets no line, since an editor reading
+// FILE:LINE could take part of it for the line; a drive letter's colon is
+// the volume's (RD-51).
+func TestColonAfterVolume(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, path string
+		colon      bool
+	}{
+		{"none", "/home/bob/x.conf", false},
+		{"in a folder", "/home/da:n/x.conf", true},
+		{"in the name", "/home/bob/x:5", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if colonAfterVolume(tt.path) != tt.colon {
+				t.Errorf("%q: %v, want %v", tt.path, !tt.colon, tt.colon)
+			}
+		})
+	}
+	rule := EditorRule{gotoArg: "--goto"}.AtLine(7)
+	if got := rule.groups([]string{"/home/da:n/x.conf"}, false); !slices.EqualFunc(got,
+		[][]string{{"/home/da:n/x.conf"}}, slices.Equal) {
+		t.Errorf("a path with a colon got %q", got)
+	}
+}
+
 // errNoFile is a rule's arguments that cannot be found, for the test above.
 var errNoFile = errors.New("no such file")
 
@@ -392,7 +419,6 @@ func TestChosenEditor(t *testing.T) {
 	if got := app.ChosenEditor(); got.Display != "TextEdit" || got.Program != "open" {
 		t.Errorf("open -a: %+v; want it named TextEdit", got)
 	}
-	// Outside Windows there are no rules until M3, so this checks nothing there.
 	for _, name := range RuleNames() {
 		if got := (Settings{Editor: name}).ChosenEditor(); got.Name != name {
 			t.Errorf("rule %s gave %+v", name, got)

@@ -116,9 +116,13 @@ func SettingsEmptyCommand(file string) string {
 }
 
 // SettingsNoEditor says no editor is set and the system has no text editor
-// redit-local can start.
-func SettingsNoEditor(file string) string {
-	return problem("redit-local does not know which editor to start", setCommand(file))
+// redit-local can start; with canChoose, redit-local editor has one to offer.
+func SettingsNoEditor(file string, canChoose bool) string {
+	next := setCommand(file)
+	if canChoose {
+		next = "Choose one with redit-local editor, or s" + next[1:]
+	}
+	return problem("redit-local does not know which editor to start", next)
 }
 
 // setCommand is the next step when redit-local has no editor of its own to

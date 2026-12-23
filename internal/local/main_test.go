@@ -108,7 +108,7 @@ func TestRun(t *testing.T) {
 	if line := errs.next(
 		t,
 	); line != output.LocalKeyMissing(keyFile) &&
-		line != output.SettingsNoEditor(settingsFile) {
+		line != output.SettingsNoEditor(settingsFile, len(InstalledEditors()) > 0) {
 		t.Errorf("said %q", line)
 	}
 	port := freePort(t)
@@ -236,7 +236,7 @@ func TestDefaultLine(t *testing.T) {
 		"Notepad",
 		"s.toml",
 		systemEditorNote,
-		len(rules()) > 0,
+		len(InstalledEditors()) > 0,
 	); got != want {
 		t.Errorf("nothing chosen: %q, want %q", got, want)
 	}

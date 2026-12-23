@@ -6,6 +6,7 @@ title: >-
 status: Draft
 assignee: []
 created_date: '2026-12-19T01:55:18Z'
+updated_date: '2026-12-23T02:14:12Z'
 labels: []
 dependencies: []
 ---
@@ -20,3 +21,9 @@ dependencies: []
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner, 2026-12-22: not built for now. It changes the editor for every user on the server, who would get redit's terminal-editor fallback, and needs sudo.
+<!-- SECTION:NOTES:END -->

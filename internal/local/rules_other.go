@@ -2,13 +2,13 @@
 
 package local
 
-// rules are the built-in editors; macOS and Linux get theirs in M3.
-func rules() []EditorRule {
-	return nil
-}
+import "os/exec"
 
-// listedPrograms lists no programs: macOS and Linux get their editors' rules
-// in M3.
-func listedPrograms(string) []string {
+// listedPrograms finds a rule's program by its name on PATH, as a shell
+// would, on macOS and Linux, where no list of installed programs is read.
+func listedPrograms(exe string) []string {
+	if path, err := exec.LookPath(exe); err == nil {
+		return []string{path}
+	}
 	return nil
 }
