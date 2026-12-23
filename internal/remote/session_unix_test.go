@@ -1893,9 +1893,8 @@ func TestEditHelperStopsDuringQuestion(t *testing.T) {
 	}
 }
 
-// crontab's copy on macOS and FreeBSD is named crontab, by a bare name that
-// is never a path redit opens, and the Opened line says crontab alone, as on
-// Debian (RD-58).
+// crontab's copy is named crontab, by a bare name that is never a path redit
+// opens, and the Opened line says crontab alone, as on Debian (RD-58).
 func TestNameCrontabCopy(t *testing.T) {
 	t.Parallel()
 	file := "/tmp/crontab.Ab3dE6gH9z"
