@@ -64,5 +64,5 @@ GitHub has no FreeBSD runner, so verify.yml has a job that boots FreeBSD 14.3 in
 
 ## Update 2026-12-23, FreeBSD tests as an ordinary user (RD-55)
 
-vmactions/freebsd-vm runs `prepare` and `run` as root in the virtual machine, so the tests that need a permission refused skipped there. The job's `prepare` now adds a user, `tester`, with `pw useradd`, and `run` makes the checked-out repo readable to all and runs the tests through `su tester -c 'sh -es'`, which keeps the working folder and gives the user's own `HOME` for Go's caches, after checking that the user is not root.
+vmactions/freebsd-vm runs `prepare` and `run` as root in the virtual machine, so the tests that need a permission refused skipped there. The job's `prepare` now adds a user, `tester`, with `pw useradd`, and `run` makes the checked-out repo readable to all and runs the tests through `su tester -c 'sh -es'`, which keeps the working folder and the environment but sets `HOME` and `SHELL` to the user's, so Go's caches go in the user's home, after checking that the user is not root. FreeBSD's `su` passes the arguments after the user's name to that user's shell, while `-c` before the name names a login class, so the order matters, unlike Linux's `su` ([su(1)](https://man.freebsd.org/cgi/man.cgi?query=su&sektion=1)).
 

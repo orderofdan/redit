@@ -73,6 +73,8 @@ jobs:
             pw useradd -n tester -m -s /bin/sh
           # The machine runs this as root, where the tests that need a
           # permission refused skip; an ordinary user runs them (RD-55).
+          # FreeBSD's su reads -c before the user's name as a login class,
+          # so it comes after, where it goes to the user's shell.
           run: |
             chmod -R a+rX .
             su tester -c 'sh -es' <<'EOF'
