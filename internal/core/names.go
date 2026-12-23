@@ -222,8 +222,8 @@ const copyLetters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456
 // paired with the last arguments in order, and named only when every pair
 // fits, which also keeps two files of the same name apart. The copies of
 // crontab -e are named crontab, as Debian's own copy already is, when crontab
-// started redit, by their form and what can be read of the parent's command
-// line (crontabCopy, RD-58, RD-59).
+// may have started redit, by their form and what can be read of the parent's
+// command line (crontabCopy, RD-58, RD-59).
 func CopiesOf(files, parentArgs []string) []Copy {
 	copies := make([]Copy, len(files))
 	switch {
@@ -248,41 +248,49 @@ func CopiesOf(files, parentArgs []string) []Copy {
 }
 
 // crontabCopy gives the user's crontab for a copy named as a crontab -e
-// names it, when crontab started redit, or a shell crontab ran with -c and the
-// file, as dash does not hand its command over, or a program whose command
-// line cannot be read, as macOS's crontab, which runs as root; otherwise an
-// empty Copy, so a file the user names the same way keeps its name. The copies
-// are, in /tmp, crontab.XXXXXX from cronie and dcron, crontab.XXXXXXXXXX from
-// the crontab of macOS and FreeBSD and crontab_XXXXXX from systemd-cron's, each
-// X a random letter or digit, and BusyBox's spool folder crontabs followed by
-// a dot and crontab's process number, in whatever folder its build keeps the
-// spool (docs/research/editor-callers.md).
+// names it, when crontab may have started redit (mayBeCrontab), or an empty
+// Copy, so a file the user names the same way and opens from their own shell
+// keeps its name. The copies are, in /tmp, crontab.XXXXXX from cronie and
+// dcron, crontab.XXXXXXXXXX from the crontab of macOS and FreeBSD and
+// crontab_XXXXXX from systemd-cron's, each X a random letter or digit, and
+// BusyBox's spool folder crontabs followed by a dot and crontab's process
+// number, in whatever folder its build keeps the spool
+// (docs/research/editor-callers.md).
 func crontabCopy(file string, parentArgs []string) Copy {
 	dir, base := path.Split(file)
+	inTmp := dir == "/tmp/"
 	random, dotted := strings.CutPrefix(base, "crontab.")
 	underscored, isUnderscored := strings.CutPrefix(base, "crontab_")
 	pid, isSpool := strings.CutPrefix(base, "crontabs.")
-	isCopy := dir == "/tmp/" && dotted && (isRandom(random, 6) || isRandom(random, 10)) ||
-		dir == "/tmp/" && isUnderscored && isRandom(underscored, 6) ||
-		isSpool && pid != "" && len(pid) <= 10 && strings.Trim(pid, "0123456789") == ""
-	if !isCopy || !startedByCrontab(parentArgs, file) {
+	isCopy := (inTmp && dotted && (isRandom(random, 6) || isRandom(random, 10))) ||
+		(inTmp && isUnderscored && isRandom(underscored, 6)) ||
+		(isSpool && pid != "" && len(pid) <= 10 && strings.Trim(pid, "0123456789") == "")
+	if !isCopy || !mayBeCrontab(parentArgs, file) {
 		return Copy{}
 	}
 	return Copy{Real: "crontab", Caller: "crontab"}
 }
 
-// startedByCrontab says whether the parent's command line is crontab's, or a
-// shell's run with -c and a command ending in the file, or unknown.
-func startedByCrontab(args []string, file string) bool {
+// mayBeCrontab says whether crontab may have started redit: the parent's
+// command line cannot be read, as macOS keeps a root crontab's from other
+// users; or it is crontab's, or BusyBox's crontab; or it is a shell's run with
+// -c and a command ending in the file, as dash keeps its own process rather
+// than becoming the editor, whoever ran that shell.
+func mayBeCrontab(args []string, file string) bool {
 	switch {
 	case len(args) == 0:
 		return true
-	case path.Base(args[0]) == "crontab":
+	case path.Base(args[0]) == "crontab",
+		path.Base(args[0]) == "busybox" && len(args) > 1 && args[1] == "crontab":
 		return true
 	default:
-		return len(args) == 3 && args[1] == "-c" && strings.HasSuffix(args[2], " "+file)
+		return len(args) == 3 && slices.Contains(shells, path.Base(args[0])) &&
+			args[1] == "-c" && strings.HasSuffix(args[2], " "+file)
 	}
 }
+
+// shells are the shells a crontab runs the editor through as /bin/sh.
+var shells = []string{"sh", "dash", "bash", "ash", "ksh"}
 
 // isRandom says whether s is n random letters or digits, as mkstemp and
 // sudoedit make them.
