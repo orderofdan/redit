@@ -1,3 +1,5 @@
+//go:build linux || darwin || freebsd
+
 package local
 
 import (
@@ -106,10 +108,12 @@ func TestInstallThroughSSH(t *testing.T) {
 func failingBase64(t *testing.T, works int) {
 	t.Helper()
 	dir := t.TempDir()
-	script := "#!/bin/sh\ncount=$(cat \"$0.count\" 2>/dev/null || echo 0)\necho $((count + 1)) > \"$0.count\"\n" +
-		"if [ \"$count\" -lt " + strconv.Itoa(
-		works,
-	) + " ]; then exec /usr/bin/base64 \"$@\"; fi\nprintf half\nexit 1\n"
+	// The scripts' one trial of base64 -d, which picks the option, is not
+	// counted; every decode after it is.
+	script := "#!/bin/sh\nin=$(cat)\nif [ \"$in\" = cmVkaXQ= ]; then printf redit; exit 0; fi\n" +
+		"count=$(cat \"$0.count\" 2>/dev/null || echo 0)\necho $((count + 1)) > \"$0.count\"\n" +
+		"if [ \"$count\" -lt " + strconv.Itoa(works) + " ]; then printf '%s\\n' \"$in\" | /usr/bin/base64 \"$@\"; exit; fi\n" +
+		"printf half\nexit 1\n"
 	//nolint:gosec // G306: a program.
 	if err := os.WriteFile(filepath.Join(dir, "base64"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)

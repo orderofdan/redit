@@ -14,14 +14,14 @@ func TestSetup(t *testing.T) {
 		{
 			"no redit built",
 			NoReditBuilt(),
-			"Problem: this redit-local was built without redit for Linux, so setup " +
-				"cannot install it. Build redit-local with go run ./internal/dev dist, then run setup again.",
+			"Problem: this redit-local was built without redit for the servers, so setup cannot install it. Build " +
+				"redit-local with go run ./internal/dev dist, then run setup again.",
 		},
 		{
 			"machine not supported",
 			MachineNotSupported("web1", "armv7l"),
-			"Problem: web1 runs on armv7l, and redit " +
-				"is built for x86_64 and aarch64 Linux only. To ask for this processor, open an issue at " + issues,
+			"Problem: web1 runs on armv7l, and redit is built for x86_64 and arm64 processors only. To ask for " +
+				"this processor, open an issue at " + issues,
 		},
 		{
 			"redit not read",
@@ -49,16 +49,16 @@ func TestSetup(t *testing.T) {
 				"Check that ssh web1 works in this terminal, then run setup again.",
 		},
 		{
-			"not Linux",
-			ServerNotLinux("web1"),
-			"Problem: web1 is not a Linux server, and redit runs on Linux servers " +
-				"only. Install redit on a Linux server instead.",
+			"a system redit does not run on",
+			ServerNotSupported("web1", "OpenBSD"),
+			"Problem: web1 runs OpenBSD, and redit runs on Linux, macOS and FreeBSD servers only. Use redit on " +
+				"one of those instead.",
 		},
 		{
 			"missing tools",
 			ServerMissingTools("web1", []string{"sha256sum", "base64"}),
 			"Problem: web1 lacks " +
-				"sha256sum and base64, which setup needs. Install them there, usually with the coreutils package, then " +
+				"sha256sum and base64, which setup needs. Install them there with the server's package manager, then " +
 				"run setup again.",
 		},
 		{

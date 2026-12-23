@@ -44,6 +44,26 @@ func TestUnlinkLines(t *testing.T) {
 			"Checking: a new login to web1, for up to 60 seconds.",
 		},
 		{
+			"macOS",
+			UnlinkNotLinux("web1", "bob", "Darwin"),
+			letting + ", which setup does only on Linux servers. To make it by hand, as root on web1, put these lines " +
+				"in " + file + ": " + lines + "; then run sshd -t, and if it says nothing, the next connection uses it.",
+		},
+		{
+			"FreeBSD",
+			UnlinkNotLinux("web1", "bob", "FreeBSD"),
+			letting + ", which setup does only on Linux servers. To make it by hand, as root on web1, put these lines " +
+				"in /etc/ssh/sshd_config, at its end: " + lines + "; then run sshd -t, and if it says nothing, run " +
+				"service sshd reload.",
+		},
+		{
+			"doctor, not there, not Linux",
+			DoctorUnlink("web1", "bob", core.UnlinkNo, false),
+			"Default: setup's change that lets sshd on web1 replace a socket file an earlier connection left is not " +
+				"there for bob, so a plain ssh connection can lose its forward; redit-local setup web1 says how to add " +
+				"it, and redit-local ssh web1 avoids the problem.",
+		},
+		{
 			"already", result(core.UnlinkAlready),
 			"Unchanged: sshd on web1 already replaces a socket file an earlier connection left.",
 		},
@@ -61,8 +81,8 @@ func TestUnlinkLines(t *testing.T) {
 				"administrator, or connect with redit-local ssh web1, which needs no change.",
 		},
 		{"no folder", result(core.UnlinkNoDir), letting + ", since sshd there does not read " +
-			"/etc/ssh/sshd_config.d. To make it by hand, as root, add these lines at the end of " +
-			"/etc/ssh/sshd_config: " + lines + "; then run sshd -t, and if it says nothing, reload sshd."},
+			"/etc/ssh/sshd_config.d. To make it by hand, as root on web1, put these lines in /etc/ssh/sshd_config, " +
+			"at its end: " + lines + "; then run sshd -t, and if it says nothing, reload sshd."},
 		{
 			"no systemd",
 			result(core.UnlinkNoSystemd),
@@ -106,19 +126,19 @@ func TestUnlinkLines(t *testing.T) {
 		},
 		{
 			"doctor, there",
-			DoctorUnlink("web1", "bob", core.UnlinkYes),
+			DoctorUnlink("web1", "bob", core.UnlinkYes, true),
 			"OK: setup's change that lets sshd on web1 replace a socket file an earlier connection left is there for bob.",
 		},
 		{
 			"doctor, not there",
-			DoctorUnlink("web1", "bob", core.UnlinkNo),
+			DoctorUnlink("web1", "bob", core.UnlinkNo, true),
 			"Default: setup's change that lets sshd on web1 replace a socket file an earlier connection left is not " +
 				"there for bob, so a plain ssh connection can lose its forward; redit-local setup web1 offers it, and " +
 				"redit-local ssh web1 avoids the problem.",
 		},
 		{
 			"doctor, unseen",
-			DoctorUnlink("web1", "bob", core.UnlinkUnknown),
+			DoctorUnlink("web1", "bob", core.UnlinkUnknown, true),
 			"Default: whether sshd on web1 replaces a " +
 				"socket file an earlier connection left cannot be seen without root there; redit-local setup web1 " +
 				"offers to check and change it.",

@@ -192,11 +192,25 @@ func lastLine(text string) string {
 // What a server can be that setup will not install on, or what changed
 // between looking and installing.
 var (
-	ErrNotLinux     = errors.New("the server is not Linux")
 	ErrReditDirLink = errors.New("~/.redit on the server is a link")
 	ErrChanged      = errors.New("a file on the server changed since setup looked")
 	ErrNotInstalled = errors.New("the files on the server do not match what was sent")
 )
+
+// A SystemError is a server running a system redit does not run on, as
+// uname -s names it (RD-52).
+type SystemError struct {
+	System string
+}
+
+func (e *SystemError) Error() string { return "the server runs " + e.System }
+
+// serverSystemOK says whether redit runs on a server's system, as uname -s
+// names it.
+func serverSystemOK(system string) bool {
+	_, ok := core.ServerSystem(system)
+	return ok
+}
 
 // An UnreadableError is a key or redit on the server that is there but
 // cannot be read, or is not a file, so setup can neither check nor replace it.
@@ -228,8 +242,8 @@ func ProbeServer(ctx context.Context, srv Server, name string) (core.Probe, erro
 	switch {
 	case err != nil:
 		return core.Probe{}, err
-	case p.System != "Linux":
-		return p, ErrNotLinux
+	case !serverSystemOK(p.System):
+		return p, &SystemError{System: p.System}
 	case len(p.Missing) > 0:
 		return p, &MissingToolsError{Tools: p.Missing}
 	case p.ReditDir == core.DirLink:
@@ -322,11 +336,12 @@ func ServerProblem(host string, err error) string {
 	if kept, ok := errors.AsType[*StartupKeptError](err); ok {
 		return output.StartupNotRestored(host, kept.File, kept.Copy)
 	}
+	if system, ok := errors.AsType[*SystemError](err); ok {
+		return output.ServerNotSupported(host, system.System)
+	}
 	switch {
 	case errors.Is(err, context.Canceled):
 		return output.SetupCancelled(host)
-	case errors.Is(err, ErrNotLinux):
-		return output.ServerNotLinux(host)
 	case errors.Is(err, ErrReditDirLink):
 		return output.ReditDirLink(host)
 	case errors.Is(err, ErrChanged):

@@ -42,12 +42,16 @@ func UnlinkQuestion(host, user string) string {
 // UnlinkByHand gives the commands that make the change as root, for where
 // setup cannot.
 func UnlinkByHand(host, user string) string {
-	return "To make it by hand, as root on " + host + ", put these lines in " + core.UnlinkDropIn(
+	return unlinkByHandIn(host, user, core.UnlinkDropIn(user), "reload sshd")
+}
+
+// unlinkByHandIn is how to make the change by hand: the lines into file, then
+// sshd's check, and what then makes sshd take it.
+func unlinkByHandIn(host, user, file, takeIt string) string {
+	return "To make it by hand, as root on " + host + ", put these lines in " + file + ": " + unlinkLines(
 		user,
-	) + ": " +
-		unlinkLines(
-			user,
-		) + "; then run sshd -t, and if it says nothing, reload sshd."
+	) +
+		"; then run sshd -t, and if it says nothing, " + takeIt + "."
 }
 
 // UnlinkNoSudo says setup cannot make the change: the server has no sudo.
@@ -59,6 +63,24 @@ func UnlinkNoSudo(host, user string) string {
 			host,
 			user,
 		)
+}
+
+// UnlinkNotLinux says setup makes the change only on Linux, where systemd
+// runs sshd and can undo it by itself, and how to make it by hand on the
+// server's system, as uname -s names it: on macOS in the user's drop-in,
+// which its sshd reads and starts for each connection; on FreeBSD, whose
+// sshd reads no drop-ins, at the end of its main file (RD-52).
+func UnlinkNotLinux(host, user, system string) string {
+	byHand := unlinkByHandIn(host, user, core.UnlinkDropIn(user), "the next connection uses it")
+	if system == "FreeBSD" {
+		byHand = unlinkByHandIn(
+			host,
+			user,
+			"/etc/ssh/sshd_config, at its end",
+			"run service sshd reload",
+		)
+	}
+	return "Skipped: " + unlinkLetting(host) + ", which setup does only on Linux servers. " + byHand
 }
 
 // UnlinkUserNotOK says setup will not write the user's name, as the server
@@ -133,10 +155,12 @@ func unlinkNoDir(host, user string) string {
 	return "Skipped: " + unlinkLetting(
 		host,
 	) + ", since sshd there does not read /etc/ssh/sshd_config.d. " +
-		"To make it by hand, as root, add these lines at the end of /etc/ssh/sshd_config: " +
-		unlinkLines(
+		unlinkByHandIn(
+			host,
 			user,
-		) + "; then run sshd -t, and if it says nothing, reload sshd."
+			"/etc/ssh/sshd_config, at its end",
+			"reload sshd",
+		)
 }
 
 // UnlinkLost says the connection ended before the change finished: the
@@ -158,10 +182,15 @@ func UnlinkNotRun(host string) string {
 	)
 }
 
-// DoctorUnlink says what the probe saw of setup's drop-in for user on the
-// server: it is there, in the user's own file or the one setup used for
-// everyone before; it is not; or a user cannot see.
-func DoctorUnlink(host, user, seen string) string {
+// DoctorUnlink says what the probe saw of setup's change for user on the
+// server: it is there, in the user's own drop-in, the one setup used for
+// everyone before, or sshd's main file; it is not; or a user cannot see.
+// Off Linux, setup gives the lines rather than offering the change.
+func DoctorUnlink(host, user, seen string, onLinux bool) string {
+	setup := "redit-local setup " + host + " offers it"
+	if !onLinux {
+		setup = "redit-local setup " + host + " says how to add it"
+	}
 	switch seen {
 	case core.UnlinkYes:
 		return "OK: setup's change that lets sshd on " + host + " replace a socket file an earlier connection " +
@@ -169,8 +198,11 @@ func DoctorUnlink(host, user, seen string) string {
 	case core.UnlinkNo:
 		return "Default: setup's change that lets sshd on " + host + " replace a socket file an earlier " +
 			"connection left is not there for " + user + ", so a plain ssh connection can lose its forward; " +
-			"redit-local setup " + host + " offers it, and redit-local ssh " + host + " avoids the problem."
+			setup + ", and redit-local ssh " + host + " avoids the problem."
+	}
+	if onLinux {
+		setup = "redit-local setup " + host + " offers to check and change it"
 	}
 	return "Default: whether sshd on " + host + " replaces a socket file an earlier connection left cannot be " +
-		"seen without root there; redit-local setup " + host + " offers to check and change it."
+		"seen without root there; " + setup + "."
 }

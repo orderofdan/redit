@@ -40,13 +40,16 @@ type rootServer interface {
 // can see: whether setup's drop-in is there.
 func (s *Setup) unlink(ctx context.Context, p core.Probe) {
 	root, canRoot := s.Server.(rootServer)
+	goos, _ := core.ServerSystem(p.System)
 	switch {
 	case s.cancelled || ctx.Err() != nil:
 	case s.Check:
-		s.say(output.DoctorUnlink(s.Host, p.User, p.Unlink))
+		s.say(output.DoctorUnlink(s.Host, p.User, p.Unlink, goos == "linux"))
 	case p.Unlink == core.UnlinkYes || !canRoot:
 	case !core.UnlinkUserOK(p.User):
 		s.say(output.UnlinkUserNotOK(s.Host))
+	case goos != "linux":
+		s.say(output.UnlinkNotLinux(s.Host, p.User, p.System))
 	case !p.Sudo:
 		s.say(output.UnlinkNoSudo(s.Host, p.User))
 	case s.ask(ctx, output.UnlinkQuestion(s.Host, p.User), false):

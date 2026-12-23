@@ -46,7 +46,7 @@ type Setup struct {
 	Check bool
 
 	editor    *editorChoice                                         // asked first when set
-	reditFor  func(machine string) ([]byte, error)                  // ReditFor; tests replace it
+	reditFor  func(system, machine string) ([]byte, error)          // ReditFor; tests replace it
 	putConfig func(file string, content []byte, existed bool) error // putConfig; tests replace it
 	reader    *answerReader
 	cancelled bool   // the user stopped setup at a question
@@ -81,7 +81,7 @@ func (s *Setup) Run(ctx context.Context) int {
 	if err != nil {
 		return s.problem(ServerProblem(s.Host, err))
 	}
-	program, err := s.program(probe.Machine)
+	program, err := s.program(probe.System, probe.Machine)
 	if err != nil {
 		return s.problem(ReditProblem(s.Host, err))
 	}
@@ -135,11 +135,11 @@ func (s *Setup) chooseEditor(ctx context.Context) bool {
 	return true
 }
 
-func (s *Setup) program(machine string) ([]byte, error) {
+func (s *Setup) program(system, machine string) ([]byte, error) {
 	if s.reditFor != nil {
-		return s.reditFor(machine)
+		return s.reditFor(system, machine)
 	}
-	return ReditFor(machine)
+	return ReditFor(system, machine)
 }
 
 // An answerReader reads one line of the user's answers each time a question

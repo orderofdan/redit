@@ -12,7 +12,7 @@ import (
 	"github.com/orderofdan/redit/internal/core"
 )
 
-// embedDir is where dist puts redit for Linux, for redit-local to embed
+// embedDir is where dist puts redit for the servers, for redit-local to embed
 // (decision 0009). Git ignores the programs; a README there keeps the folder.
 const embedDir = "internal/local/dist"
 
@@ -38,7 +38,7 @@ var releaseTargets = []target{
 // format sha256sum -c reads.
 const sumsFile = "SHA256SUMS"
 
-// runDist builds redit-local with redit for Linux inside it, for this computer,
+// runDist builds redit-local with redit for the servers inside it, for this computer,
 // for the GOOS/GOARCH given, such as darwin/arm64, or for every release target
 // with all. The target is an argument rather than the environment, because go
 // run would build the dev program itself for that system.
@@ -79,7 +79,7 @@ func distAll(ctx context.Context, e *env, dir, out string) bool {
 	return true
 }
 
-// dist builds redit for each Linux processor into dir, then redit-local for
+// dist builds redit for each server system and processor into dir, then redit-local for
 // each target, which embeds them, into out. The programs are removed from
 // dir before and after, so no other build of redit-local embeds a redit
 // older than its own code.
@@ -101,28 +101,31 @@ func dist(ctx context.Context, e *env, dir, out string, targets []target) bool {
 	return true
 }
 
-// distCommands are the builds: redit for each Linux processor at the oldest
-// level of that processor, so it runs on every server of that kind, then
+// distCommands are the builds: redit for each server system and processor,
+// at the oldest level of that processor, so it runs on every server of that
+// kind, then
 // redit-local for each target into out. GOFLAGS is emptied, so no flag from the
 // environment, such as the e2e build tag of the end-to-end tests' redit,
 // reaches a release.
 func distCommands(dir, out string, targets []target) []command {
-	cmds := make([]command, 0, len(core.LinuxArchitectures)+len(targets))
-	for _, arch := range core.LinuxArchitectures {
-		cmds = append(cmds, command{
-			args: []string{
-				"go", "build", "-trimpath", "-ldflags=-s -w",
-				"-o", filepath.Join(dir, core.ReditProgram(arch)), "./cmd/redit",
-			},
-			env: []string{
-				"GOFLAGS=",
-				"CGO_ENABLED=0",
-				"GOOS=linux",
-				"GOARCH=" + arch,
-				"GOAMD64=v1",
-				"GOARM64=v8.0",
-			},
-		})
+	cmds := make([]command, 0, len(core.ServerSystems)*len(core.ServerArchitectures)+len(targets))
+	for _, goos := range core.ServerSystems {
+		for _, arch := range core.ServerArchitectures {
+			cmds = append(cmds, command{
+				args: []string{
+					"go", "build", "-trimpath", "-ldflags=-s -w",
+					"-o", filepath.Join(dir, core.ReditProgram(goos, arch)), "./cmd/redit",
+				},
+				env: []string{
+					"GOFLAGS=",
+					"CGO_ENABLED=0",
+					"GOOS=" + goos,
+					"GOARCH=" + arch,
+					"GOAMD64=v1",
+					"GOARM64=v8.0",
+				},
+			})
+		}
 	}
 	for _, t := range targets {
 		local := command{
@@ -177,12 +180,12 @@ func writeSums(dir string, targets []target) error {
 
 // removePrograms deletes the redit programs dist builds into dir.
 func removePrograms(dir string) error {
-	for _, arch := range core.LinuxArchitectures {
-		if err := os.Remove(
-			filepath.Join(dir, core.ReditProgram(arch)),
-		); err != nil &&
-			!errors.Is(err, fs.ErrNotExist) {
-			return err //nolint:wrapcheck // the error names the file.
+	for _, goos := range core.ServerSystems {
+		for _, arch := range core.ServerArchitectures {
+			err := os.Remove(filepath.Join(dir, core.ReditProgram(goos, arch)))
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err //nolint:wrapcheck // the error names the file.
+			}
 		}
 	}
 	return nil

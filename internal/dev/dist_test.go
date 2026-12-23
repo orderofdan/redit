@@ -11,18 +11,27 @@ import (
 	"github.com/orderofdan/redit/internal/core"
 )
 
-// dist builds redit for both Linux processors at their oldest level into the
-// folder redit-local embeds, then redit-local, for this computer or a target
-// given as GOOS/GOARCH.
+// reditBuilds are dist's builds of redit into dir, for each server system and
+// processor at the oldest level of that processor.
+func reditBuilds(dir string) []string {
+	var builds []string
+	for _, goos := range core.ServerSystems {
+		for _, arch := range core.ServerArchitectures {
+			builds = append(
+				builds,
+				"GOFLAGS= CGO_ENABLED=0 GOOS="+goos+" GOARCH="+arch+" GOAMD64=v1 GOARM64=v8.0 "+
+					"go build -trimpath -ldflags=-s -w -o "+filepath.Join(dir, "redit-"+goos+"-"+arch)+" ./cmd/redit",
+			)
+		}
+	}
+	return builds
+}
+
+// dist builds redit for each server system and processor at their oldest
+// level into the folder redit-local embeds, then redit-local, for this
+// computer or a target given as GOOS/GOARCH.
 func TestDistCommands(t *testing.T) {
 	t.Parallel()
-	redit := func(arch string) string {
-		return "GOFLAGS= CGO_ENABLED=0 GOOS=linux GOARCH=" + arch + " GOAMD64=v1 GOARM64=v8.0 go build -trimpath " +
-			"-ldflags=-s -w -o " + filepath.Join(
-			"d",
-			"redit-linux-"+arch,
-		) + " ./cmd/redit"
-	}
 	tests := []struct{ goos, goarch, local string }{
 		{
 			"",
@@ -51,11 +60,7 @@ func TestDistCommands(t *testing.T) {
 	for _, tt := range tests {
 		f := &fakeRunner{}
 		f.calls = distCommands("d", "dist", []target{{tt.goos, tt.goarch}})
-		if want := []string{
-			redit("amd64"),
-			redit("arm64"),
-			tt.local,
-		}; !slices.Equal(
+		if want := append(reditBuilds("d"), tt.local); !slices.Equal(
 			f.lines(),
 			want,
 		) {
@@ -129,18 +134,7 @@ func TestDistArguments(t *testing.T) {
 func TestDistAllCommands(t *testing.T) {
 	t.Parallel()
 	f := &fakeRunner{calls: distCommands("d", "out", releaseTargets)}
-	want := []string{
-		"GOFLAGS= CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 GOARM64=v8.0 go build -trimpath -ldflags=-s -w -o " +
-			filepath.Join(
-				"d",
-				"redit-linux-amd64",
-			) + " ./cmd/redit",
-		"GOFLAGS= CGO_ENABLED=0 GOOS=linux GOARCH=arm64 GOAMD64=v1 GOARM64=v8.0 go build -trimpath -ldflags=-s -w -o " +
-			filepath.Join(
-				"d",
-				"redit-linux-arm64",
-			) + " ./cmd/redit",
-	}
+	want := reditBuilds("d")
 	for _, name := range []string{
 		"windows-amd64.exe", "windows-arm64.exe", "darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64",
 	} {

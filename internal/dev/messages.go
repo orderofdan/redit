@@ -30,7 +30,8 @@ func msgNoNotes(tag string) string {
 
 const msgSumsDone = "OK: the dist folder holds SHA256SUMS for the six programs."
 
-const msgDistDone = "OK: the dist folder holds redit-local, with redit for Linux on x86_64 and aarch64 inside it."
+const msgDistDone = "OK: the dist folder holds redit-local, with redit for Linux, macOS and FreeBSD servers on x86_64 and " +
+	"arm64 inside it."
 
 const msgNoWSL = "Problem: the wsl command runs the tests in WSL, which only Windows has. " +
 	"On Linux, run go test -race ./... directly."

@@ -146,28 +146,39 @@ func utf16Len(s string) int {
 	return n
 }
 
-// LinuxArchitectures are the Linux processors redit is built for, by Go's
-// names (decision 0009).
-var LinuxArchitectures = []string{"amd64", "arm64"}
+// ServerSystems and ServerArchitectures are the systems and processors redit
+// is built for as a server, by Go's names (decision 0009, RD-52).
+var (
+	ServerSystems       = []string{"linux", "darwin", "freebsd"}
+	ServerArchitectures = []string{"amd64", "arm64"}
+)
 
-// ReditProgram is the name of redit built for a Linux processor, by Go's name,
-// as dist writes it and redit-local embeds it.
-func ReditProgram(arch string) string {
-	return "redit-linux-" + arch
+// ReditProgram is the name of redit built for a system and processor, by
+// Go's names, as dist writes it and redit-local embeds it.
+func ReditProgram(goos, arch string) string {
+	return "redit-" + goos + "-" + arch
 }
 
-// LinuxArch gives Go's name for a Linux processor as uname -m names it, for
-// the processors redit is built for, and whether it is one of them. Only
-// Linux's names count: a BSD's amd64 or macOS's arm64 is not Linux.
-func LinuxArch(machine string) (string, bool) {
-	switch machine {
-	case "x86_64":
-		return "amd64", true
-	case "aarch64":
-		return "arm64", true
-	default:
-		return "", false
+// ServerSystem gives Go's name for a server's system as uname -s names it,
+// and whether redit runs there.
+func ServerSystem(system string) (string, bool) {
+	goos, ok := map[string]string{"Linux": "linux", "Darwin": "darwin", "FreeBSD": "freebsd"}[system]
+	return goos, ok
+}
+
+// ServerTarget gives Go's names for a server's system and processor as uname
+// -s and uname -m name them, and whether redit is built for them: x86_64 on
+// Linux and macOS is amd64 on FreeBSD, and aarch64 on Linux is arm64
+// elsewhere.
+func ServerTarget(system, machine string) (goos, arch string, ok bool) {
+	goos, known := ServerSystem(system)
+	arch, knownArch := map[string]string{
+		"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64",
+	}[machine]
+	if !known || !knownArch {
+		return "", "", false
 	}
+	return goos, arch, true
 }
 
 // DisplayNames are the names redit's messages give the files it edits: each

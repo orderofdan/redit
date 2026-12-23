@@ -33,3 +33,7 @@ dist runs its builds with `GOFLAGS` emptied (RD-2.6). The end-to-end tests build
 ## Update 2026-12-22, no download from releases (RD-5.4)
 
 Releases now exist (decision 0015), and the owner decided against setup downloading redit from them. The redit a release would offer for a given redit-local is built in the same release run, so it is the same file as the copy inside redit-local; a download would only matter with a smaller redit-local that has no copy, or with a newer redit on servers, which would need a compatibility promise the protocol does not make. setup keeps installing the built-in copy, with no network needed beyond the SSH connection.
+
+## Update 2026-12-22, macOS and FreeBSD servers (RD-52)
+
+redit now runs on macOS and FreeBSD servers too (docs/research/macos-freebsd-servers.md), so redit-local carries six builds of redit, for Linux, macOS and FreeBSD on x86_64 and arm64, and setup picks one by the server's `uname -s` and `uname -m`. redit-local grows by the four new builds, to about 29 MB for Windows on x86_64 on 2026-12-22; downloading them instead stays declined, as the Update above says.

@@ -38,7 +38,7 @@ func (s *Setup) answering(answers string, program []byte) (out, errs *strings.Bu
 	out, errs = &strings.Builder{}, &strings.Builder{}
 	s.Answers = bufio.NewReader(strings.NewReader(answers))
 	s.Out, s.Errors = out, errs
-	s.reditFor = func(string) ([]byte, error) { return program, nil }
+	s.reditFor = func(string, string) ([]byte, error) { return program, nil }
 	return out, errs
 }
 
@@ -146,7 +146,7 @@ func TestSetupUnchanged(t *testing.T) {
 	t.Parallel()
 	for check, want := range map[bool]string{
 		false: output.SetupUnchanged("web1"),
-		true:  output.DoctorUnlink("web1", "bob", core.UnlinkYes) + "\n" + output.DoctorServerReady("web1"),
+		true:  output.DoctorUnlink("web1", "bob", core.UnlinkYes, true) + "\n" + output.DoctorServerReady("web1"),
 	} {
 		s := newSetup(t, "", &scripted{})
 		s.Check = check
@@ -693,6 +693,7 @@ func TestDoctorHostTaggedConfig(t *testing.T) {
 			"web1",
 			"bob",
 			core.UnlinkYes,
+			true,
 		) + "\n" + output.DoctorServerReady(
 			"web1",
 		) + "\n"
