@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 package local
 
 import (
@@ -25,10 +27,10 @@ const testSSHD = "REDIT_TEST_SSHD"
 const testHost = "e2e"
 
 // sshServer is an OpenSSH server run as the test's own user on 127.0.0.1,
-// with its own host key and config in a temporary folder. Its sessions get a
-// temporary HOME, the server's home for redit built with the e2e tag and for
-// setup's scripts. The ssh first on PATH reads config, a client config for
-// testHost, and nothing of the user's.
+// with its own host key and config in a temporary folder under /tmp. Its
+// sessions get a temporary HOME, also under /tmp, the server's home for redit
+// built with the e2e tag and for setup's scripts. The ssh first on PATH reads
+// config, a client config for testHost, and nothing of the user's.
 type sshServer struct {
 	config, home string
 	port         int
@@ -72,7 +74,9 @@ func startSSHD(t *testing.T) sshServer {
 	if err != nil {
 		cannotRun(t, "no ssh client: %v", err)
 	}
-	dir := t.TempDir()
+	// The client's ControlPath and the forwarded sockets in the server's home
+	// need folders short enough for macOS's sockets.
+	dir := testutil.SocketDir(t)
 	for _, key := range []string{"host", "user"} {
 		//nolint:gosec // G204: ssh-keygen makes a key in the test's folder.
 		if out, keyErr := exec.CommandContext(t.Context(), "ssh-keygen", "-q", "-t", "ed25519", "-N", "",
@@ -81,7 +85,7 @@ func startSSHD(t *testing.T) sshServer {
 			cannotRun(t, "ssh-keygen cannot make a key: %v, %s", keyErr, out)
 		}
 	}
-	s := sshServer{home: t.TempDir(), port: freePort(t)}
+	s := sshServer{home: testutil.SocketDir(t), port: freePort(t)}
 	s.writeConfigs(t, dir, ssh)
 	runSSHD(t, sshd, dir)
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(s.port))
