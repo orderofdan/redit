@@ -55,3 +55,7 @@ redit's prompt and session tests drive it through a pseudo-terminal, which Go's 
 
 On the owner's Mac (macOS 26, Apple Silicon, Apple's OpenSSH 10.5p1 with LibreSSL 3.3.6), with the Mac as both ends through `ssh localhost`, `redit-local setup localhost` installed redit for arm64, the key, and the RemoteForward block with the socket under `~/.redit`, and said "Skipped:" with the drop-in lines for StreamLocalBindUnlink, since it offers that change only on Linux; `redit-local doctor localhost` then said the change is not there and that setup says how to add it. An edit applied and one cancelled worked as on Linux, and the Opened line named no computer, so redit proved through `LOCAL_PEERPID` that the socket was its own connection's. A second connection with the first one's socket still there failed its forward, as without StreamLocalBindUnlink on Linux, and redit removed the stale socket and said to reconnect, which then worked. In the fallback, macOS's `nano` is a link to UW PICO 5.09; like nano, it writes `FILE.save` beside the file when the connection drops while its buffer is changed, so a dropped fallback leaves that file. Not tested there: sudoedit, and `redit-local ssh` to the Mac.
 
+## Update 2026-12-23, permission tests on FreeBSD (RD-55)
+
+Since RD-55 the FreeBSD job runs the tests as an ordinary user, `tester`, so the tests that need a permission refused, which skip as root, run there too; the earlier Update's sentence about the job running as root no longer holds. They passed on FreeBSD 14.3 on the first run.
+

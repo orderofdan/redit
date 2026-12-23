@@ -208,9 +208,13 @@ func TestWorkflowRunsFreeBSD(t *testing.T) {
 	wantLines(t, "the workflow", readWorkflow(t), []string{
 		"      - uses: vmactions/freebsd-vm@",
 		"https://go.dev/dl/go" + string(toolchain[1]) + ".freebsd-amd64.tar.gz",
-		"go test -count=1 " + strings.Join(serverPackages, " "),
 		"pw useradd -n tester",
-		"su tester -c 'sh -es'",
-		`test "$(id -u)" != 0`,
+		// One block, so the tests can only run inside tester's shell.
+		"            chmod -R a+rX .\n" +
+			"            su tester -c 'sh -es' <<'EOF'\n" +
+			"            test \"$(id -u)\" != 0\n" +
+			"            export PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local\n" +
+			"            go test -count=1 " + strings.Join(serverPackages, " ") + "\n" +
+			"            EOF\n",
 	})
 }
