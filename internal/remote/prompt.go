@@ -177,8 +177,10 @@ func read(tty *os.File, done chan<- asked, answerOf func([]byte) core.Answer) {
 }
 
 // inputEnded says whether a read error means the terminal's input ended: the
-// end of the file, a closed file, or EIO, which a terminal whose connection
-// dropped returns.
+// end of the file, a closed file, or what a terminal whose connection dropped
+// returns, EIO on Linux and macOS and ENXIO on FreeBSD, whose terminal is
+// gone with its connection (RD-54).
 func inputEnded(err error) bool {
-	return errors.Is(err, io.EOF) || errors.Is(err, os.ErrClosed) || errors.Is(err, syscall.EIO)
+	return errors.Is(err, io.EOF) || errors.Is(err, os.ErrClosed) || errors.Is(err, syscall.EIO) ||
+		errors.Is(err, syscall.ENXIO)
 }
