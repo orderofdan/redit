@@ -70,6 +70,13 @@ jobs:
           usesh: true
           prepare: |
             fetch -o - https://go.dev/dl/go1.27.5.freebsd-amd64.tar.gz | tar -xzf - -C /usr/local
+            pw useradd -n tester -m -s /bin/sh
+          # The machine runs this as root, where the tests that need a
+          # permission refused skip; an ordinary user runs them (RD-55).
           run: |
+            chmod -R a+rX .
+            su tester -c 'sh -es' <<'EOF'
+            test "$(id -u)" != 0
             export PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local
             go test -count=1 ./cmd/redit/... ./internal/remote/... ./internal/core/... ./internal/proto/... ./internal/output/... ./internal/idle/...
+            EOF

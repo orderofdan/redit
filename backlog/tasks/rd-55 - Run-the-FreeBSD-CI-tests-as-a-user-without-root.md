@@ -1,9 +1,11 @@
 ---
 id: RD-55
 title: Run the FreeBSD CI tests as a user without root
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-23T14:47:38Z'
+updated_date: '2026-12-23T17:42:29Z'
 labels: []
 dependencies: []
 ordinal: 84000
