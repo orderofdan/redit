@@ -24,7 +24,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 - redit-local refuses a key on your computer that other users can read, as redit already does on the server, and `redit-local setup` offers to make it private, keeping the same key.
 - `redit-local ssh HOST` connects as ssh does, with the same options and command, and gives each connection a socket of its own on the server, so a socket an earlier connection left behind never stops redit from reaching your computer; it needs OpenSSH 9.4 or later, for which `redit-local setup` now writes its lines for a server as a `Match` line that plain `ssh` uses as before, and then names `redit-local ssh` in its last line.
 - `redit-local login on` starts redit-local run each time you log in, on Windows 11 24H2 or later, macOS and Linux, without a window, or with the setting `login = "window"` in a minimized window on Windows, a Terminal window in the background on macOS, or a terminal window on Linux, such as GNOME Terminal, Ptyxis, GNOME Console or Konsole, and `redit-local login off` undoes it.
-- `redit-local stop` stops the redit-local run on this computer, which is how to stop one without a window, and only this computer can stop it, never one of your servers.
+- `redit-local stop` stops the redit-local run on this computer, which is how to stop one without a window, and only this computer can stop it, never one of your servers; on a computer not set up yet it says Not running.
 - The setting `stop` chooses what `redit-local stop` does while files are open: `"refuse"`, the default, names them and stops nothing, `"wait"` stops once they are applied or cancelled, and `"now"` stops at once and keeps your edited copies.
 - redit-local run started without a window says so in its log, with how to stop it.
 - On Windows 11 24H2 and later, redit-local opens no console window of its own when started without one, such as at login, from a double-click in Explorer, from Win+R, or with start in cmd, unless the setting `login = "window"` asks for a minimized one; a helper started that way still writes its log and shows its problems as notifications.
@@ -48,3 +48,4 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 - When no redit-local answers, redit says so and opens the file in a terminal editor on the server instead: the one `REDIT_FALLBACK` names, else nano, else vi.
 - redit-local reads `settings.toml` from your config folder, with the port and the editor, and says plainly what is wrong with a setting it cannot use.
 - redit is free software under the GNU General Public License, version 3 only (GPL-3.0-only).
+
