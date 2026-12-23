@@ -148,11 +148,18 @@ func notAProgram(program string, lookErr error) error {
 	return nil
 }
 
+// colonAfterVolume says whether a path holds a colon after its volume, such
+// as a drive letter, which an editor reading FILE:LINE could take for the
+// line; such a path gets no line (RD-51).
+func colonAfterVolume(path string) bool {
+	return strings.Contains(path[len(filepath.VolumeName(path)):], ":")
+}
+
 // groups are the files for each start: all at once, or one per start with
 // perFile or for an editor that opens one file per start; one file with a
 // line for gotoArg comes after that option, with the line after a colon.
 func (r EditorRule) groups(files []string, perFile bool) [][]string {
-	if r.fileLine > 0 && len(files) == 1 {
+	if r.fileLine > 0 && len(files) == 1 && !colonAfterVolume(files[0]) {
 		files = []string{r.gotoArg, files[0] + ":" + strconv.Itoa(r.fileLine)}
 		return [][]string{files} // one file: a window of its own either way
 	}

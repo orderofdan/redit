@@ -1,9 +1,9 @@
 ---
-id: DRAFT-35
-title: A VS Code rule on macOS and Linux
+id: DRAFT-34
+title: On Linux, use the vscode rule when the default for text is VS Code
 status: Draft
 assignee: []
-created_date: '2026-12-23T01:18:24Z'
+created_date: '2026-12-23T02:28:48Z'
 labels: []
 dependencies: []
 ---
@@ -11,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From RD-49's review: code --wait --new-window on macOS and Linux, when those systems get built-in rules.
+From RD-51's review: when xdg-mime's default for text/plain is VS Code's code.desktop, its Exec line starts Electron, which does not wait for the tab; on Windows a default that a rule starts is mapped to that rule, and the research recommends the same for Linux.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done

@@ -147,10 +147,18 @@ func TestLocal(t *testing.T) {
 		},
 		{
 			"no editor",
-			SettingsNoEditor("/home/u/.config/redit/settings.toml"),
+			SettingsNoEditor("/home/u/.config/redit/settings.toml", false),
 			"Problem: redit-local does not know which " +
 				"editor to start. Set editor_command in /home/u/.config/redit/settings.toml to your editor's command, " +
 				"for example: editor_command = ['gedit']. The settings are described at " +
+				"https://github.com/orderofdan/redit/blob/main/docs/SETTINGS.md",
+		},
+		{
+			"no editor, one to choose",
+			SettingsNoEditor("/home/u/.config/redit/settings.toml", true),
+			"Problem: redit-local does not know which editor to start. Choose one with redit-local editor, or set " +
+				"editor_command in /home/u/.config/redit/settings.toml to your editor's command, for example: " +
+				"editor_command = ['gedit']. The settings are described at " +
 				"https://github.com/orderofdan/redit/blob/main/docs/SETTINGS.md",
 		},
 	}

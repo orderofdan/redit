@@ -35,9 +35,9 @@ type EditorRule struct {
 	argsFor func(program string) ([]string, error)
 	// gotoArg is an option followed by the file and its line, FILE:LINE,
 	// as VS Code's --goto, for an editor without a lineArg; fileLine is the
-	// line AtLine gave it (RD-50). The colon is safe after a session copy's
-	// path on Windows, whose name core.SafeName keeps free of colons; a rule
-	// on macOS or Linux would need care, since a home folder may hold one.
+	// line AtLine gave it (RD-50). A copy's path with a colon after its
+	// volume, as under a home folder with one, gets no line (RD-51); a copy's
+	// own name never holds one, since core.SafeName replaces it.
 	gotoArg  string
 	fileLine int
 }
@@ -66,6 +66,18 @@ func Rule(name string) *EditorRule {
 		}
 	}
 	return nil
+}
+
+// vscodeRule is Visual Studio Code on every system, its program exe found at
+// places: it waits for the files' tabs with --wait, in a new window, and
+// starts at a line with --goto FILE:LINE. On macOS and Linux exe is its code
+// command, a script redit-local may start directly; Windows adds what runs
+// Code.exe as that command does (RD-49, RD-51).
+func vscodeRule(exe string, places []string) EditorRule {
+	return EditorRule{
+		Name: "vscode", Display: "Visual Studio Code", exe: exe,
+		Args: []string{"--wait", "--new-window"}, waits: true, gotoArg: "--goto", places: places,
+	}
 }
 
 // InstalledEditors are the built-in rules whose program is installed here,
@@ -150,6 +162,6 @@ func (e *SettingsError) Problem() string {
 	case SettingsWaitsWithoutCommand:
 		return output.SettingsWaitsWithoutCommand(e.File)
 	default:
-		return output.SettingsNoEditor(e.File)
+		return output.SettingsNoEditor(e.File, len(InstalledEditors()) > 0)
 	}
 }

@@ -279,7 +279,10 @@ func TestSettingsProblem(t *testing.T) {
 			output.SettingsUnknownRule(file, "vi", RuleNames()),
 		},
 		{SettingsError{Kind: SettingsEmptyCommand}, output.SettingsEmptyCommand(file)},
-		{SettingsError{Kind: SettingsNoEditor}, output.SettingsNoEditor(file)},
+		{
+			SettingsError{Kind: SettingsNoEditor},
+			output.SettingsNoEditor(file, len(InstalledEditors()) > 0),
+		},
 	}
 	for _, tt := range tests {
 		tt.err.File = file

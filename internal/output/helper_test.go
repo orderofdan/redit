@@ -254,6 +254,14 @@ func TestChooseEditor(t *testing.T) {
 			[]string{head, "1, Notepad, used now by default.", "2, Notepad++."},
 		},
 		{
+			"the system's default, not listed",
+			ChooseEditor([]string{"Visual Studio Code"}, EditorNow{System: "TextEdit"}),
+			[]string{
+				"Choose: the editor redit-local opens files in; the system's default, TextEdit, is used now.",
+				"1, Visual Studio Code.",
+			},
+		},
+		{
 			"own command",
 			ChooseEditor(both[:1], EditorNow{Own: "MyEditor"}),
 			[]string{

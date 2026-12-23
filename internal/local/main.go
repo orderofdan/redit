@@ -276,7 +276,7 @@ func defaultLine(s Settings, settingsFile string) string {
 		s.ChosenEditor().Display,
 		settingsFile,
 		systemEditorNote,
-		len(rules()) > 0,
+		len(InstalledEditors()) > 0, // redit-local editor has one to offer
 	)
 }
 
