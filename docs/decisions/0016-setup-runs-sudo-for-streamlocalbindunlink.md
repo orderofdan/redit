@@ -35,3 +35,7 @@ Chosen: sudo through `ssh -t HOST sudo sh -c SCRIPT`, so sudo's own prompt takes
 ## Update 2026-12-22, one drop-in per user (RD-4.7)
 
 The first version used one file, `/etc/ssh/sshd_config.d/90-redit.conf`, holding one user's Match block, so on a server several people use, a second user's probe saw the file, setup never offered the change, and doctor said it was there. Each user's drop-in is now `90-redit-NAME.conf`, named for the user, whose name is checked to hold no pattern character, so it is also a plain file name. The probe counts the user's own file, or the earlier `90-redit.conf` when its Match line names the user, which servers set up the first way keep.
+
+## Update 2026-12-22, Linux servers only (RD-52)
+
+With redit on macOS and FreeBSD servers too, setup offers the change through sudo on Linux only, where systemd runs sshd and the timer can undo it. On macOS it gives the lines for the user's drop-in, which macOS's sshd reads and starts for each connection, so the next connection takes it; on FreeBSD, whose sshd reads no drop-ins, the lines for the end of `/etc/ssh/sshd_config` and `service sshd reload`. The probe also counts the user's Match line in the main file, so doctor sees a change made that way.

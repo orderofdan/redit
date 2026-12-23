@@ -1,3 +1,5 @@
+//go:build linux || darwin || freebsd
+
 package core
 
 import (
@@ -5,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -36,7 +39,7 @@ func TestCopyKindScript(t *testing.T) {
 		delete(tests, mine) // root owns it then
 	}
 	for path, want := range tests {
-		if got := probePart(t, copyKindScript(path)); got != "rootcopykind="+want {
+		if got := probePart(t, shellFunctions+copyKindScript(path)); got != "rootcopykind="+want {
 			t.Errorf("%s: %q; want %s", path, got, want)
 		}
 	}
@@ -76,7 +79,10 @@ func TestFolderOpenScript(t *testing.T) {
 		tests = tests[:3] // root owns mine then
 	}
 	for _, tt := range tests {
-		if got := probePart(t, folderOpenScript(tt.dirs)); got != "rootcopydir="+tt.want {
+		if got := probePart(
+			t,
+			shellFunctions+folderOpenScript(tt.dirs),
+		); got != "rootcopydir="+tt.want {
 			t.Errorf("%v: %q; want %s", tt.dirs, got, tt.want)
 		}
 	}
@@ -84,8 +90,9 @@ func TestFolderOpenScript(t *testing.T) {
 
 // The probe's part on setup's sshd drop-in, run in sh: it names the user and
 // says whether sudo is there; in a folder of drop-ins it says yes for the
-// user's own file, or the earlier shared file whose Match line is exactly
-// the user's, read as plain text, and no for another user's files or none.
+// user's own file, or the earlier shared file or sshd's main file whose
+// Match line is exactly the user's, read as plain text, and no for another
+// user's files or none.
 func TestUnlinkProbe(t *testing.T) {
 	t.Parallel()
 	got := probePart(t, unlinkProbe)
@@ -110,8 +117,47 @@ func TestUnlinkProbe(t *testing.T) {
 			}
 		}
 		want, _, _ := strings.Cut(name, ",")
-		if got := probePart(t, unlinkProbeIn(dir)); !strings.Contains(got, "\nunlink="+want+"\n") {
+		if got := probePart(
+			t,
+			unlinkProbeIn(dir, filepath.Join(dir, "sshd_config")),
+		); !strings.Contains(
+			got,
+			"\nunlink="+want+"\n",
+		) {
 			t.Errorf("%s: printed %q", name, got)
 		}
+	}
+}
+
+// The probe and the install script's shell functions work with the system's
+// own tools, GNU's on Linux and the BSDs' on macOS and FreeBSD (RD-52): a
+// file's mode and owner, through a link with -L, its SHA-256 as Sum gives it,
+// and base64 decoded.
+func TestShellFunctions(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "f")
+	if err := os.WriteFile(file, []byte("redit\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	//nolint:gosec // G302: a mode the umask would not give, which the test reads back.
+	if err := os.Chmod(file, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(file, filepath.Join(dir, "l")); err != nil {
+		t.Fatal(err)
+	}
+	q := ShellQuote
+	got := probePart(
+		t,
+		shellFunctions+"mode "+q(file)+"; owner "+q(file)+"; mode -L "+q(filepath.Join(dir, "l"))+
+			"; sum "+q(file)+"; printf cmVkaXQ= | decode64; echo",
+	)
+	want := strings.Join(
+		[]string{"640", strconv.Itoa(os.Getuid()), "640", Sum([]byte("redit\n")), "redit"},
+		"\n",
+	)
+	if got != want {
+		t.Errorf("printed %q\nwant %q", got, want)
 	}
 }

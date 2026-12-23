@@ -32,7 +32,8 @@ func TestMessages(t *testing.T) {
 		{
 			"dist done",
 			msgDistDone,
-			"OK: the dist folder holds redit-local, with redit for Linux on x86_64 and aarch64 inside it.",
+			"OK: the dist folder holds redit-local, with redit for Linux, macOS and FreeBSD servers on x86_64 " +
+				"and arm64 inside it.",
 		},
 		{
 			"building tools", msgBuildingTools,

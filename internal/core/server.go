@@ -71,8 +71,8 @@ var rootCopyProbe = `printf 'rootcopy=%s\n' "$(sum ` + RootCopy + `)"
 func copyKindScript(file string) string {
 	return `if [ -L ` + file + ` ]; then echo rootcopykind=` + CopyLink + `
 elif [ ! -e ` + file + ` ]; then echo rootcopykind=` + CopyNone + `
-elif [ "$(stat -c %u ` + file + `)" != 0 ]; then echo rootcopykind=` + CopyNotRoot + `
-elif [ $(( 0$(stat -c %a ` + file + `) & 022 )) -ne 0 ]; then echo rootcopykind=` + CopyOpen + `
+elif [ "$(owner ` + file + `)" != 0 ]; then echo rootcopykind=` + CopyNotRoot + `
+elif [ $(( 0$(mode ` + file + `) & 022 )) -ne 0 ]; then echo rootcopykind=` + CopyOpen + `
 else echo rootcopykind=` + CopyRoot + `; fi
 `
 }
@@ -90,7 +90,7 @@ var RootCopyFolders = []string{"/usr/local/bin", "/usr/local", "/usr", "/"}
 func folderOpenScript(dirs []string) string {
 	return `open=
 for d in ` + strings.Join(dirs, " ") + `; do
-if [ "$(stat -L -c %u "$d")" != 0 ] || [ $(( 0$(stat -L -c %a "$d") & 022 )) -ne 0 ]; then open=$d; break; fi
+if [ "$(owner -L "$d")" != 0 ] || [ $(( 0$(mode -L "$d") & 022 )) -ne 0 ]; then open=$d; break; fi
 done
 printf 'rootcopydir=%s\n' "${open:-root}"
 `
@@ -138,8 +138,9 @@ func ProbeScript(name string) (string, error) {
 set -u
 echo
 echo '` + probeMarker + `'
-` + sumFunction + `missing=
-for tool in uname id sha256sum base64 cut stat wc tr mktemp; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done
+` + shellFunctions + `missing=
+for tool in uname id base64 cut stat wc tr mktemp; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done
+command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || command -v sha256 >/dev/null 2>&1 || missing="$missing sha256sum"
 printf 'missing=%s\n' "$missing"
 printf 'system=%s\n' "$(uname -s)"
 printf 'machine=%s\n' "$(uname -m)"
@@ -148,9 +149,9 @@ printf 'home=%s\n' "$HOME"
 if [ -d "` + runUserBase + `/$(id -u)" ]; then echo runuser=yes; else echo runuser=no; fi
 if [ -L ` + reditDir + ` ] || [ -L ` + keysDir + ` ]; then echo reditdir=` + DirLink + `
 elif [ ! -d ` + reditDir + ` ]; then echo reditdir=` + DirMissing + `
-elif [ "$(stat -c %a ` + reditDir + `)" != 700 ]; then echo reditdir=` + DirOpen + `
+elif [ "$(mode ` + reditDir + `)" != 700 ]; then echo reditdir=` + DirOpen + `
 elif [ ! -d ` + keysDir + ` ]; then echo reditdir=` + DirMissing + `
-elif [ "$(stat -c %a ` + keysDir + `)" != 700 ]; then echo reditdir=` + DirOpen + `
+elif [ "$(mode ` + keysDir + `)" != 700 ]; then echo reditdir=` + DirOpen + `
 else echo reditdir=` + DirPrivate + `; fi
 printf 'key=%s\n' "$(sum "$HOME/` + ServerKey(name) + `")"
 printf 'redit=%s\n' "$(sum "$HOME/` + serverProgram + `")"
@@ -160,20 +161,31 @@ s=$(sum "$HOME/$file")
 if [ "$s" != none ] && [ "$s" != ` + SumUnreadable + ` ] && [ ! -w "$HOME/$file" ]; then s=` + SumUnwritable + `; fi
 printf 'startup %s=%s\n' "$file" "$s"
 if [ "$s" = none ] || [ "$s" = ` + SumUnreadable + ` ] || [ "$s" = ` + SumUnwritable + ` ]; then :
-elif [ "$(wc -c < "$HOME/$file")" -gt ` + strconv.Itoa(MaxStartupFile) + ` ]; then printf 'text %s=` + tooLarge + `\n' "$file"
+elif [ $(( $(wc -c < "$HOME/$file") )) -gt ` + strconv.Itoa(MaxStartupFile) + ` ]; then printf 'text %s=` + tooLarge + `\n' "$file"
 else printf 'text %s=%s\n' "$file" "$(base64 < "$HOME/$file" | tr -d '\n')"; fi
 done
 }
 `, nil
 }
 
-// sumFunction prints a file's SHA-256, read from standard input so the file's
-// name never reaches the output; none when nothing is at the path; and
-// unreadable for something setup cannot read or replace, such as a file the
-// user cannot read or a folder.
-const sumFunction = `sum() {
+// shellFunctions defines the shell functions the probe and the install script
+// use, each in the form the server's system has (RD-52): mode and owner of a
+// file, through GNU's stat -c or the BSDs' stat -f, which takes -L too;
+// digest, the SHA-256 of standard input, through sha256sum, macOS's shasum or
+// FreeBSD's sha256; decode64, through base64 -d, or -D where -d does not
+// decode, as on older macOS, tried rather than told by the system's name, since
+// GNU's base64 may come first on a Mac. The function
+// sum prints a file's SHA-256, read from standard input so the file's name
+// never reaches the output; none when nothing is at the path; and unreadable
+// for something setup cannot read or replace, such as a file the user cannot
+// read or a folder.
+const shellFunctions = `if stat -c %a / >/dev/null 2>&1; then mode() { stat -c %a "$@"; }; owner() { stat -c %u "$@"; }
+else mode() { stat -f %Lp "$@"; }; owner() { stat -f %u "$@"; }; fi
+digest() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; elif command -v shasum >/dev/null 2>&1; then shasum -a 256; else sha256 -q; fi | cut -d ' ' -f 1; }
+if [ "$(printf cmVkaXQ= | base64 -d 2>/dev/null)" = redit ]; then decode64() { base64 -d; }; else decode64() { base64 -D; }; fi
+sum() {
 if [ ! -e "$1" ] && [ ! -L "$1" ]; then echo none
-elif [ -f "$1" ] && [ -r "$1" ]; then sha256sum < "$1" | cut -d ' ' -f 1
+elif [ -f "$1" ] && [ -r "$1" ]; then digest < "$1"
 else echo ` + SumUnreadable + `; fi; }
 `
 
@@ -479,7 +491,7 @@ trap cleanup EXIT
 `,
 	)
 	b.WriteString("trap 'exit 1' HUP INT TERM\n")
-	b.WriteString(sumFunction)
+	b.WriteString(shellFunctions)
 	b.WriteString(
 		`unchanged() { if [ "$(sum "$1")" != "$2" ]; then echo "redit-local setup: $1 changed since setup ` +
 			`looked at it" >&2; exit ` + strconv.Itoa(
@@ -519,7 +531,7 @@ func writeFile(b *strings.Builder, file string, content []byte, mode string) {
 // decode adds the steps that write content, carried as base64 lines, into
 // target, already quoted for the shell, readable only by the user.
 func decode(b *strings.Builder, target string, content []byte) {
-	b.WriteString("(umask 077; base64 -d > " + target + ") <<'" + installEnd + "'\n")
+	b.WriteString("(umask 077; decode64 > " + target + ") <<'" + installEnd + "'\n")
 	writeBase64(b, content)
 }
 

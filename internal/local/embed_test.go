@@ -13,22 +13,34 @@ import (
 // its own line.
 func TestReditFor(t *testing.T) {
 	t.Parallel()
-	built := fstest.MapFS{
-		"dist/README.md":         {Data: []byte("x")},
-		"dist/redit-linux-amd64": {Data: []byte("amd64 program")},
-		"dist/redit-linux-arm64": {Data: []byte("arm64 program")},
+	built := fstest.MapFS{"dist/README.md": {Data: []byte("x")}}
+	for _, goos := range []string{"linux", "darwin", "freebsd"} {
+		for _, arch := range []string{"amd64", "arm64"} {
+			built["dist/redit-"+goos+"-"+arch] = &fstest.MapFile{Data: []byte(goos + " " + arch)}
+		}
 	}
-	for machine, want := range map[string]string{"x86_64": "amd64 program", "aarch64": "arm64 program"} {
-		if got, err := reditFor(built, machine); err != nil || string(got) != want {
-			t.Errorf("%s: %q, %v", machine, got, err)
+	for _, tt := range []struct{ system, machine, want string }{
+		{"Linux", "x86_64", "linux amd64"},
+		{"Linux", "aarch64", "linux arm64"},
+		{"Darwin", "arm64", "darwin arm64"},
+		{"Darwin", "x86_64", "darwin amd64"},
+		{"FreeBSD", "amd64", "freebsd amd64"},
+	} {
+		if got, err := reditFor(
+			built,
+			tt.system,
+			tt.machine,
+		); err != nil ||
+			string(got) != tt.want {
+			t.Errorf("%s %s: %q, %v", tt.system, tt.machine, got, err)
 		}
 	}
 	plain := fstest.MapFS{"dist/README.md": {Data: []byte("x")}}
-	_, err := reditFor(plain, "x86_64")
+	_, err := reditFor(plain, "Linux", "x86_64")
 	if !errors.Is(err, ErrNoRedit) || ReditProblem("web1", err) != output.NoReditBuilt() {
 		t.Errorf("built without redit: %v", err)
 	}
-	_, err = reditFor(built, "armv7l")
+	_, err = reditFor(built, "Linux", "armv7l")
 	if machine, ok := errors.AsType[*MachineError](err); !ok || machine.Machine != "armv7l" {
 		t.Fatalf("armv7l: %v", err)
 	}
@@ -49,7 +61,7 @@ func TestReditFor(t *testing.T) {
 	); got != want {
 		t.Errorf("problem %q, want %q", got, want)
 	}
-	if _, err := ReditFor("armv7l"); err == nil {
+	if _, err := ReditFor("Linux", "armv7l"); err == nil {
 		t.Error("the embedded folder gave a redit for armv7l")
 	}
 }

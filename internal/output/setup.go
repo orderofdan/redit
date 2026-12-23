@@ -11,7 +11,7 @@ import (
 // NoReditBuilt says this redit-local has no redit for Linux to install.
 func NoReditBuilt() string {
 	return problem(
-		"this redit-local was built without redit for Linux, so setup cannot install it",
+		"this redit-local was built without redit for the servers, so setup cannot install it",
 		"Build redit-local with go run ./internal/dev dist, then run setup again.",
 	)
 }
@@ -19,7 +19,7 @@ func NoReditBuilt() string {
 // MachineNotSupported says redit is not built for the server's processor.
 func MachineNotSupported(host, machine string) string {
 	return problem(
-		host+" runs on "+machine+", and redit is built for x86_64 and aarch64 Linux only",
+		host+" runs on "+machine+", and redit is built for x86_64 and arm64 processors only",
 		"To ask for this processor, open an issue at "+issuesPage+".",
 	)
 }
@@ -101,17 +101,18 @@ func SetupFailed(host string, err error) string {
 	)
 }
 
-// ServerNotLinux says the server is not Linux.
-func ServerNotLinux(host string) string {
-	return problem(host+" is not a Linux server, and redit runs on Linux servers only",
-		"Install redit on a Linux server instead.")
+// ServerNotSupported says the server runs a system redit does not run on,
+// as uname -s names it.
+func ServerNotSupported(host, system string) string {
+	return problem(host+" runs "+system+", and redit runs on Linux, macOS and FreeBSD servers only",
+		"Use redit on one of those instead.")
 }
 
 // ServerMissingTools says the server lacks commands setup needs.
 func ServerMissingTools(host string, tools []string) string {
 	return problem(
 		host+" lacks "+List(tools)+", which setup needs",
-		"Install them there, usually with the coreutils package, then run setup again.",
+		"Install them there with the server's package manager, then run setup again.",
 	)
 }
 

@@ -62,19 +62,22 @@ const (
 )
 
 // unlinkProbe is the probe's part on StreamLocalBindUnlink: the user's name,
-// whether the user's drop-in is there, or the earlier one with the user's
-// Match line, read as plain text, which is all a user can learn without
+// whether the user's drop-in is there, or the earlier one or sshd's main
+// file, where the by-hand lines go on FreeBSD, with the user's Match line,
+// read as plain text, which is all a user can learn without
 // root, and not known for a user ID without a name; and whether the server
 // has sudo to add it.
-var unlinkProbe = unlinkProbeIn(unlinkDropInDir)
+var unlinkProbe = unlinkProbeIn(unlinkDropInDir, "/etc/ssh/sshd_config")
 
-// unlinkProbeIn is unlinkProbe for the drop-ins in dir, which tests replace.
-func unlinkProbeIn(dir string) string {
+// unlinkProbeIn is unlinkProbe for the drop-ins in dir and the main file
+// main, which tests replace.
+func unlinkProbeIn(dir, main string) string {
 	d := ShellQuote(dir)
 	return `u=$(id -un 2>/dev/null); printf 'user=%s\n' "$u"
-if [ -z "$u" ] || [ ! -x ` + d + ` ]; then echo unlink=` + UnlinkUnknown + `
+if [ -z "$u" ]; then echo unlink=` + UnlinkUnknown + `
 elif [ -e ` + d + `/"90-redit-$u.conf" ]; then echo unlink=` + UnlinkYes + `
-elif grep -qxF "Match User $u" ` + d + `/90-redit.conf 2>/dev/null; then echo unlink=` + UnlinkYes + `
+elif grep -qxF "Match User $u" ` + d + `/90-redit.conf ` + ShellQuote(main) + ` 2>/dev/null; then echo unlink=` + UnlinkYes + `
+elif [ ! -x ` + d + ` ]; then echo unlink=` + UnlinkUnknown + `
 else echo unlink=` + UnlinkNo + `; fi
 if command -v sudo >/dev/null 2>&1; then echo sudo=yes; else echo sudo=no; fi
 `

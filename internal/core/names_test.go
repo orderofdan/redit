@@ -100,43 +100,56 @@ func TestSocketName(t *testing.T) {
 	}
 }
 
-func TestLinuxArch(t *testing.T) {
+// uname -s and -m name a server's system and processor in each system's own
+// way; Go's names come back for those redit is built for, and nothing for
+// the others.
+func TestServerTarget(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		machine, want string
-		ok            bool
+		system, machine, goos, arch string
+		ok                          bool
 	}{
-		{"x86_64", "amd64", true},
-		{"amd64", "", false},
-		{"aarch64", "arm64", true},
-		{"arm64", "", false},
-		{"aarch64_be", "", false},
-		{"armv7l", "", false},
-		{"i686", "", false},
-		{"", "", false},
+		{"Linux", "x86_64", "linux", "amd64", true},
+		{"Linux", "aarch64", "linux", "arm64", true},
+		{"Darwin", "x86_64", "darwin", "amd64", true},
+		{"Darwin", "arm64", "darwin", "arm64", true},
+		{"FreeBSD", "amd64", "freebsd", "amd64", true},
+		{"FreeBSD", "arm64", "freebsd", "arm64", true},
+		{"Linux", "armv7l", "", "", false},
+		{"OpenBSD", "amd64", "", "", false},
+		{"SunOS", "i86pc", "", "", false},
 	}
 	for _, tt := range tests {
-		t.Run(tt.machine, func(t *testing.T) {
+		t.Run(tt.system+" "+tt.machine, func(t *testing.T) {
 			t.Parallel()
-			if got, ok := LinuxArch(tt.machine); got != tt.want || ok != tt.ok {
-				t.Errorf("LinuxArch(%q) = %q, %v", tt.machine, got, ok)
+			goos, arch, ok := ServerTarget(tt.system, tt.machine)
+			if goos != tt.goos || arch != tt.arch || ok != tt.ok {
+				t.Errorf("%q %q %v", goos, arch, ok)
 			}
 		})
 	}
 }
 
-// Every processor redit is built for has a uname name that maps to it.
-func TestLinuxArchitectures(t *testing.T) {
+// Every build dist makes is one some uname answer picks, and no system other
+// than those built for is taken.
+func TestServerTargetsBuilt(t *testing.T) {
 	t.Parallel()
-	for _, arch := range LinuxArchitectures {
-		found := false
-		for _, machine := range []string{"x86_64", "aarch64"} {
-			if got, ok := LinuxArch(machine); ok && got == arch {
-				found = true
+	picked := map[string]bool{}
+	for _, system := range []string{"Linux", "Darwin", "FreeBSD", "OpenBSD", "NetBSD", "SunOS"} {
+		for _, machine := range []string{"x86_64", "amd64", "aarch64", "arm64", "armv7l"} {
+			if goos, arch, ok := ServerTarget(system, machine); ok {
+				picked[ReditProgram(goos, arch)] = true
 			}
 		}
-		if !found || ReditProgram(arch) != "redit-linux-"+arch {
-			t.Errorf("%s has no uname name or program", arch)
+		if goos, ok := ServerSystem(system); ok && !slices.Contains(ServerSystems, goos) {
+			t.Errorf("%s is taken as %s, which nothing is built for", system, goos)
+		}
+	}
+	for _, goos := range ServerSystems {
+		for _, arch := range ServerArchitectures {
+			if !picked[ReditProgram(goos, arch)] {
+				t.Errorf("%s/%s is built but never picked", goos, arch)
+			}
 		}
 	}
 }

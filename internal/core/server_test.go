@@ -167,7 +167,7 @@ func TestInstallScript(t *testing.T) {
 		"trap 'exit 1' HUP INT TERM",
 		`unchanged "$HOME/.redit/keys/pc.key" none` + "\n" + `unchanged "$HOME/.local/bin/redit" ` + goodSum + "\n" +
 			`(umask 077; mkdir -p "$HOME/.redit/keys")` + "\n" + `chmod 700 "$HOME/.redit" "$HOME/.redit/keys"`,
-		`(umask 077; base64 -d > "$HOME/.redit/keys/pc.key.new") <<'REDIT_END_OF_FILE'`,
+		`(umask 077; decode64 > "$HOME/.redit/keys/pc.key.new") <<'REDIT_END_OF_FILE'`,
 		`chmod 600 "$HOME/.redit/keys/pc.key.new"`, `mv -f "$HOME/.redit/keys/pc.key.new" "$HOME/.redit/keys/pc.key"`,
 		`chmod 755 "$HOME/.local/bin/redit.new"`, `mv -f "$HOME/.local/bin/redit.new" "$HOME/.local/bin/redit"`,
 		"trap - EXIT HUP INT TERM\n}\n" + probe,
@@ -191,7 +191,7 @@ func TestInstallScript(t *testing.T) {
 	}
 	if only, _ := InstallScript(
 		Install{Name: "pc"},
-	); strings.Contains(only, "base64 -d") ||
+	); strings.Contains(only, "decode64 >") ||
 		strings.Contains(only, "chmod 700") {
 		t.Error("nothing to install still changed something")
 	}
@@ -216,7 +216,7 @@ func TestInstallScriptStartup(t *testing.T) {
 		`unchanged ` + file + ` ` + goodSum,
 		`stage=$(mktemp -d "$HOME/.redit/startup.XXXXXX")`,
 		`mkdir -p "$HOME/.config/fish/conf.d"`,
-		`(umask 077; base64 -d > "$stage/new") <<'REDIT_END_OF_FILE'` + "\n" +
+		`(umask 077; decode64 > "$stage/new") <<'REDIT_END_OF_FILE'` + "\n" +
 			base64.StdEncoding.EncodeToString(text) + "\nREDIT_END_OF_FILE\n",
 		`if [ "$(sum "$stage/new")" != ` + Sum(text) + ` ]`,
 		`if [ -e ` + file + ` ]; then cat ` + file + ` > "$stage/old"; copied=yes; fi` + "\n" +

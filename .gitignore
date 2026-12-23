@@ -1,6 +1,6 @@
 # Build output, and redit for Linux built into redit-local (decision 0009).
 /dist/
-/internal/local/dist/redit-linux-*
+/internal/local/dist/redit-*
 /bin/
 *.exe
 *.test

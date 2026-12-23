@@ -33,9 +33,9 @@ func TestProbeServer(t *testing.T) {
 		want string
 	}{
 		{
-			"not Linux",
-			&scripted{answers: []string{strings.Replace(linuxAnswer, "Linux", "FreeBSD", 1)}},
-			output.ServerNotLinux("web1"),
+			"a system redit does not run on",
+			&scripted{answers: []string{strings.Replace(linuxAnswer, "Linux", "OpenBSD", 1)}},
+			output.ServerNotSupported("web1", "OpenBSD"),
 		},
 		{
 			"a link",
@@ -70,10 +70,10 @@ func TestProbeServer(t *testing.T) {
 			output.ServerProbeFailed("web1", "sh: stat: not found"),
 		},
 		{
-			"not Linux before missing commands",
+			"another system before missing commands",
 			&scripted{answers: []string{strings.Replace(strings.Replace(linuxAnswer, "Linux",
 				"OpenBSD", 1), "missing=", "missing= sha256sum", 1)}},
-			output.ServerNotLinux("web1"),
+			output.ServerNotSupported("web1", "OpenBSD"),
 		},
 		{
 			"an unreadable key",

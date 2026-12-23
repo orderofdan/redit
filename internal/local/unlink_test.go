@@ -236,6 +236,7 @@ func TestDoctorUnlink(t *testing.T) {
 			"web1",
 			"dan",
 			seen,
+			true,
 		) + "\n" + output.DoctorServerReady(
 			"web1",
 		) + "\n"
@@ -297,5 +298,43 @@ func TestRootCommands(t *testing.T) {
 	)
 	if string(args) != want {
 		t.Errorf("Prove ran ssh %q\nwant %q", args, want)
+	}
+}
+
+// On a server that is not Linux, setup runs nothing as root and gives the
+// lines to add by hand (RD-52).
+func TestSetupUnlinkNotLinux(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, system, user, want string
+		check                    bool
+	}{
+		{"macOS", "Darwin", "dan", output.UnlinkNotLinux("web1", "dan", "Darwin"), false},
+		{"FreeBSD", "FreeBSD", "dan", output.UnlinkNotLinux("web1", "dan", "FreeBSD"), false},
+		{"macOS, a user ID with no name", "Darwin", "", output.UnlinkUserNotOK("web1"), false},
+		{"doctor on FreeBSD", "FreeBSD", "dan", output.DoctorUnlink("web1", "dan", core.UnlinkNo, false), true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			server := &rootScripted{}
+			s := unlinkSetup(t, "", [3]string{tt.user, core.UnlinkNo, "yes"}, server)
+			s.Check = tt.check
+			server.answers[0] = strings.Replace(
+				server.answers[0],
+				"system=Linux",
+				"system="+tt.system,
+				1,
+			)
+			first := output.SetupUnchanged("web1") + "\n" + tt.want + "\n"
+			if tt.check {
+				first = tt.want + "\n" + output.DoctorServerReady("web1") + "\n"
+			}
+			if status := s.Run(
+				t.Context(),
+			); status != exitOK || s.out.String() != first ||
+				server.rootScript != "" {
+				t.Errorf("status %d, said %q\nwant %q", status, s.out, first)
+			}
+		})
 	}
 }

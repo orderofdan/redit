@@ -10,35 +10,36 @@ import (
 	"github.com/orderofdan/redit/internal/output"
 )
 
-// dist holds redit for Linux when redit-local was built with
+// dist holds redit for the servers when redit-local was built with
 // go run ./internal/dev dist, which removes the programs again afterwards, so
 // any other build holds only the README (decision 0009).
 //
 //go:embed dist
 var dist embed.FS
 
-// ErrNoRedit is a redit-local built without redit for Linux inside it.
-var ErrNoRedit = errors.New("this redit-local was built without redit for Linux")
+// ErrNoRedit is a redit-local built without redit for the servers inside it.
+var ErrNoRedit = errors.New("this redit-local was built without redit for the servers")
 
-// A MachineError is a server whose processor redit is not built for.
+// A MachineError is a server whose processor redit is not built for, as
+// uname -m names it.
 type MachineError struct {
 	Machine string
 }
 
 func (e *MachineError) Error() string { return "redit is not built for " + e.Machine }
 
-// ReditFor gives the redit program to install on a server whose processor
-// uname -m names machine.
-func ReditFor(machine string) ([]byte, error) {
-	return reditFor(dist, machine)
+// ReditFor gives the redit program to install on a server whose system and
+// processor uname -s and uname -m name.
+func ReditFor(system, machine string) ([]byte, error) {
+	return reditFor(dist, system, machine)
 }
 
-func reditFor(fsys fs.FS, machine string) ([]byte, error) {
-	arch, ok := core.LinuxArch(machine)
+func reditFor(fsys fs.FS, system, machine string) ([]byte, error) {
+	goos, arch, ok := core.ServerTarget(system, machine)
 	if !ok {
 		return nil, &MachineError{Machine: machine}
 	}
-	program, err := fs.ReadFile(fsys, "dist/"+core.ReditProgram(arch))
+	program, err := fs.ReadFile(fsys, "dist/"+core.ReditProgram(goos, arch))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrNoRedit
 	}
