@@ -18,6 +18,10 @@ import (
 // writes its arguments to. No test starts a real editor or opens a window.
 const fakeEditorOut = "REDIT_FAKE_EDITOR_OUT"
 
+// fakeEditorEnv is a variable a rule may set in its editor's environment,
+// which the fake editor writes beside its record.
+const fakeEditorEnv = "REDIT_FAKE_EDITOR_ENV"
+
 // fakeEditorStays, when set to a duration, makes the fake editor stay that
 // long before it exits, as an editor stays until its window closes; the
 // end-to-end test uses it for wait mode.
@@ -85,6 +89,11 @@ func fakeEditor(out string) int {
 	if stay, err := time.ParseDuration(os.Getenv(fakeEditorStays)); err == nil {
 		time.Sleep(stay) // another process, playing an editor whose window stays open
 	}
+	// What a rule's environment gave it, for the test of that.
+	//nolint:gosec // G703: as below.
+	if os.WriteFile(out+".env", []byte(os.Getenv(fakeEditorEnv)), 0o600) != nil {
+		return 1
+	}
 	session := []byte(strconv.Itoa(processSession()))
 	//nolint:gosec // G703: the test that started this fake editor chose the file, in its temporary folder.
 	if os.WriteFile(out+".session", session, 0o600) != nil {
@@ -151,6 +160,35 @@ func TestStart(t *testing.T) {
 		t.Errorf("the editor got %q, want %q", got, want)
 	}
 }
+
+// A rule's variables reach its editor's environment, and the arguments its
+// program's place gives come before its own (RD-49).
+func TestStartEnvAndArgsFor(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a.conf")
+	rule := EditorRule{
+		Args: []string{"--wait"}, env: []string{fakeEditorEnv + "=1"},
+		argsFor: func(program string) ([]string, error) { return []string{program + ".cli"}, nil },
+	}
+	t.Setenv(fakeEditorEnv, "0") // the rule's value wins over one already there
+	out := startFake(t, rule, []string{file}, false)
+	want := [][]string{{os.Args[0] + ".cli", "--wait", file}}
+	if got := readStarts(t, out); !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("the editor got %q, want %q", got, want)
+	}
+	//nolint:gosec // G304: the test's own file.
+	env, _ := os.ReadFile(out + ".env")
+	if string(env) != "1" {
+		t.Errorf("the editor's environment had %q", env)
+	}
+	rule.Display, rule.Program = "Fake", os.Args[0]
+	rule.argsFor = func(string) ([]string, error) { return nil, errNoFile }
+	if _, err := rule.Start([]string{file}, false); !errors.Is(err, errNoFile) {
+		t.Errorf("a rule whose arguments cannot be found started: %v", err)
+	}
+}
+
+// errNoFile is a rule's arguments that cannot be found, for the test above.
+var errNoFile = errors.New("no such file")
 
 // With a window per file, or for an editor that opens one file per start, the
 // editor is started once for each file, with its arguments each time.

@@ -158,6 +158,14 @@ func EditorNotStarted(editor, program, settingsFile string, err error) string {
 	)
 }
 
+// EditorNoVSCodeCLI says Visual Studio Code at program lacks the cli.js its
+// bin\code.cmd names, which redit-local runs it on, as after an update that
+// did not finish (RD-49).
+func EditorNoVSCodeCLI(program, settingsFile string) string {
+	return problem("Visual Studio Code at "+program+" has no cli.js where its bin\\code.cmd says",
+		"Update or reinstall Visual Studio Code, or "+otherEditor(settingsFile))
+}
+
 // EditorNotProgram says the editor is not a program that can safely be given
 // a file's name.
 func EditorNotProgram(program, settingsFile string) string {

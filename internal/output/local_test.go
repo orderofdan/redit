@@ -276,6 +276,16 @@ func TestNotifyLines(t *testing.T) {
 				"+x '/home/u/bin/my editor', or set editor_command in s.toml to the editor's program.",
 		},
 		{
+			"VS Code without cli.js",
+			EditorNoVSCodeCLI(
+				`C:\Users\u\AppData\Local\Programs\Microsoft VS Code\Code.exe`,
+				"s.toml",
+			),
+			`Problem: Visual Studio Code at C:\Users\u\AppData\Local\Programs\Microsoft VS Code\Code.exe has no ` +
+				`cli.js where its bin\code.cmd says. Update or reinstall Visual Studio Code, or choose another with ` +
+				"redit-local editor, or set editor_command in s.toml.",
+		},
+		{
 			"editor is an app",
 			EditorIsApp("/Applications/TextEdit.app", "s.toml"),
 			"Problem: /Applications/TextEdit.app is a macOS app, which redit-local cannot start directly. Set " +

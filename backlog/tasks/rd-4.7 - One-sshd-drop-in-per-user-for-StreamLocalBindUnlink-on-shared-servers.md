@@ -1,18 +1,25 @@
 ---
-id: DRAFT-34
-title: A built-in VS Code rule on Windows that waits for the file's tab
-status: Draft
+id: RD-4.7
+title: One sshd drop-in per user for StreamLocalBindUnlink on shared servers
+status: To Do
 assignee: []
-created_date: '2026-12-22T20:39:18Z'
+created_date: '2026-12-23T01:05:21Z'
 labels: []
 dependencies: []
+parent_task_id: RD-4
+ordinal: 80000
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From RD-46: code.cmd cannot be started, and Code.exe --wait alone does not wait when VS Code was not running. Start Code.exe with --waitMarkerFilePath and wait for the marker's deletion or the process's exit, or run cli.js with ELECTRON_RUN_AS_NODE found through bin\code.cmd (docs/research/local-editors.md, Update 2026-12-22). Needs a check on a PC with VS Code installed.
+Owner, 2026-12-22: on a server several people use, setup's single /etc/ssh/sshd_config.d/90-redit.conf holds one user's Match block, so for a second user the probe sees it and never offers the change, doctor says it is there, and the script would say overridden. Each user gets a file of their own, named for the user, and the probe and doctor look at that user's file.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 On a server where another user already has setup's drop-in, setup offers and makes the change for this user in a file of their own, and doctor reports this user's file; the user's earlier drop-in at 90-redit.conf, from before, is still recognised.
+<!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
