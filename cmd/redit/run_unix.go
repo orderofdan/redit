@@ -1,3 +1,5 @@
+//go:build linux || darwin || freebsd
+
 package main
 
 import "github.com/orderofdan/redit/internal/remote"

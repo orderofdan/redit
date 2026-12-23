@@ -63,29 +63,6 @@ func newFakeHelper(key []byte, contents ...string) *fakeHelper {
 	return h
 }
 
-// serveSocket listens on dir/redit-NAME.sock and serves each connection in
-// turn, until the test ends: redit connects twice to a computer chosen from
-// several, once to find it and once to use it.
-func serveSocket(t *testing.T, dir, name string, serve func(net.Conn)) {
-	t.Helper()
-	var lc net.ListenConfig
-	l, err := lc.Listen(t.Context(), "unix", filepath.Join(dir, core.SocketFile(name)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = l.Close() })
-	go func() {
-		for {
-			c, err := l.Accept()
-			if err != nil {
-				return
-			}
-			serve(c)
-			_ = c.Close()
-		}
-	}()
-}
-
 // listen serves sessions on dir/redit-NAME.sock.
 func (h *fakeHelper) listen(t *testing.T, dir, name string) {
 	t.Helper()

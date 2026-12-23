@@ -82,9 +82,9 @@ func TestRedit(t *testing.T) {
 		{"cancelled", Cancelled(one), "Cancelled: nginx.conf is untouched."},
 		{"cancelled several", Cancelled(two), "Cancelled: a.conf and b.conf are untouched."},
 		{
-			"not Linux",
-			NotLinux(),
-			"Problem: redit runs on Linux servers only. On your own computer, use redit-local.",
+			"not a server system",
+			NotServerSystem(),
+			"Problem: redit runs on Linux, macOS and FreeBSD servers only. On your own computer, use redit-local.",
 		},
 		{
 			"no terminal",

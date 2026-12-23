@@ -68,18 +68,22 @@ func TestVerifyRunsEveryCheckInOrder(t *testing.T) {
 		"GOOS=windows golangci-lint run ./...",
 		"GOOS=linux golangci-lint run --build-tags e2e ./...",
 		"GOOS=darwin golangci-lint run ./...",
+		"GOOS=freebsd golangci-lint run ./cmd/redit/... ./internal/remote/... ./internal/core/... ./internal/proto/... ./internal/output/... ./internal/idle/...",
 		"CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./...",
 		"CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./...",
 		"CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./...",
 		"CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build ./...",
 		"CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build ./...",
 		"CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./...",
+		"CGO_ENABLED=0 GOOS=freebsd GOARCH=amd64 go build ./cmd/redit/... ./internal/remote/... ./internal/core/... ./internal/proto/... ./internal/output/... ./internal/idle/...",
+		"CGO_ENABLED=0 GOOS=freebsd GOARCH=arm64 go build ./cmd/redit/... ./internal/remote/... ./internal/core/... ./internal/proto/... ./internal/output/... ./internal/idle/...",
 	}
 	want = append(want, raceTestCommands()...)
 	want = append(want,
 		"GOOS=windows deadcode -json ./cmd/... ./internal/dev",
 		"GOOS=linux deadcode -json ./cmd/... ./internal/dev",
 		"GOOS=darwin deadcode -json ./cmd/... ./internal/dev",
+		"GOOS=freebsd deadcode -json ./cmd/redit",
 		"govulncheck ./...",
 	)
 	if got := r.lines(); !slices.Equal(got, want) {
@@ -91,9 +95,9 @@ func TestVerifyRunsEveryCheckInOrder(t *testing.T) {
 		"OK: module files.",
 		"OK: lint configuration.",
 		"OK: formatting.",
-		"OK: lint for windows, linux, darwin.",
-		"OK: builds for linux/amd64, linux/arm64, windows/amd64, windows/arm64, " +
-			"darwin/amd64, darwin/arm64.",
+		"OK: lint for windows, linux, darwin, freebsd.",
+		"OK: builds for linux/amd64, linux/arm64, windows/amd64, windows/arm64, darwin/amd64, darwin/arm64, " +
+			"freebsd/amd64, freebsd/arm64.",
 		"OK: tests with the race detector.",
 		"Skipped: the coverage minimum for internal/core, which has no code yet.",
 		"Skipped: the coverage minimum for internal/proto, which has no code yet.",

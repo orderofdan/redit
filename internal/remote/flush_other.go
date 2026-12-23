@@ -1,7 +1,7 @@
-//go:build !linux
+//go:build !linux && !darwin && !freebsd
 
 package remote
 
-// discardInput does nothing outside Linux, where redit does not run; this
+// discardInput does nothing on systems redit does not run on; this
 // version lets the package build and test elsewhere.
 func discardInput(int) {}
