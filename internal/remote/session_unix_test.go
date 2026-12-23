@@ -680,6 +680,10 @@ func TestEditFallsBack(t *testing.T) {
 		e := newEditTest(t, nil)
 		files := manyFiles(t, proto.MaxFiles+1)
 		e.start(files...)
+		// Read the line naming every file by its path, since all are named
+		// hosts, which is longer than macOS's terminal holds, so redit's
+		// write of it can end (RD-54).
+		e.waitForScreen(t, output.Fallback(files, "nano"))
 		if status := e.finish(t); status != 1 || e.errs.String() != noHelper+"\n" {
 			t.Errorf("status %d, problems %q", status, e.errs.String())
 		}
@@ -1355,7 +1359,7 @@ func staleSocket(t *testing.T, dir, name string) string {
 // result says a socket was reached.
 func TestConnectRemovesStale(t *testing.T) {
 	t.Parallel()
-	dir, outside := socketDir(t), t.TempDir()
+	dir, outside := socketDir(t), socketDir(t)
 	stale := staleSocket(t, dir, "old")
 	file := filepath.Join(dir, core.SocketFile("file"))
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
@@ -1598,7 +1602,7 @@ func TestEditSameComputerTwice(t *testing.T) {
 	for _, proven := range []bool{false, true} {
 		pc := newFakeHelper(make([]byte, proto.KeySize), "new\n")
 		e := newEditTest(t, pc)
-		second := t.TempDir()
+		second := socketDir(t)
 		e.ed.Places.SocketDirs = append(e.ed.Places.SocketDirs, second)
 		newFakeHelper(make([]byte, proto.KeySize)).listen(t, second, "pc")
 		newFakeHelper(make([]byte, proto.KeySize)).listen(t, second, "pc.0123456789abcdef")
