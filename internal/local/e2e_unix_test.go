@@ -239,11 +239,8 @@ func callers(t *testing.T, editorRan, editor string) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			program, err := exec.LookPath(tt.program)
-			switch {
-			case err != nil && os.Getenv("REDIT_TEST_SSHD") != "":
-				t.Fatalf("%s is not installed, and REDIT_TEST_SSHD is set", tt.program)
-			case err != nil:
-				t.Skipf("%s is not installed", tt.program)
+			if err != nil {
+				cannotRun(t, "%s is not installed", tt.program)
 			}
 			command, check := tt.command(t, program)
 			if command == "" {
