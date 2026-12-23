@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -26,17 +27,25 @@ type Server interface {
 // What ssh says on standard error also goes to Errors, so a banner or a
 // question reaches the user.
 type SSH struct {
-	Host   string
-	Errors io.Writer
+	Host    string
+	Errors  io.Writer
+	Program string // the ssh program; "ssh" when empty, and a fake in tests
 }
 
-// sshOptions turn off what setup's own connections must not do: bind the
+// program is the ssh program to run.
+func (s SSH) program() string {
+	if s.Program == "" {
+		return "ssh"
+	}
+	return s.Program
+}
+
+// sshQuiet turn off what setup's own connections must not do: bind the
 // RemoteForward socket setup writes, which released sshd versions leave
 // behind and which would then block the user's next login's forward; forward
 // X11 or the user's agent; or run a RemoteCommand from the user's config,
 // such as one that starts tmux, in place of setup's script.
-var sshOptions = []string{
-	"-T",
+var sshQuiet = []string{
 	"-o",
 	"ClearAllForwardings=yes",
 	"-o",
@@ -45,6 +54,23 @@ var sshOptions = []string{
 	"ForwardAgent=no",
 	"-o",
 	"RemoteCommand=none",
+}
+
+// sshOptions are setup's connections' options: no terminal, and sshQuiet.
+var sshOptions = append([]string{"-T"}, sshQuiet...)
+
+// sshFresh make a connection that proves a new login works: its own, never
+// one shared through ControlMaster, made before; asking nothing, since the
+// terminal belongs to the root step meanwhile; and soon given up.
+var sshFresh = []string{
+	"-o",
+	"ControlPath=none",
+	"-o",
+	"ControlMaster=no",
+	"-o",
+	"BatchMode=yes",
+	"-o",
+	"ConnectTimeout=10",
 }
 
 // sshWait is how long Run waits, after ssh ends, for anything ssh started,
@@ -73,8 +99,20 @@ const sshFailed = 255
 // Run runs the script on the server with ssh; the host has passed
 // core.CheckHost and comes after --, so it cannot be taken as an option.
 func (s SSH) Run(ctx context.Context, script string) (string, error) {
-	args := append(append([]string{}, sshOptions...), "--", s.Host, "sh -s")
-	cmd := exec.CommandContext(ctx, "ssh", args...) //nolint:gosec // G204: as above.
+	return s.run(ctx, nil, script)
+}
+
+// Prove runs the script over a new connection of its own that asks nothing,
+// as a new login after a change to sshd must (RD-4.6).
+func (s SSH) Prove(ctx context.Context, script string) error {
+	_, err := s.run(ctx, sshFresh, script)
+	return err
+}
+
+// run runs the script with setup's options and extra ones.
+func (s SSH) run(ctx context.Context, extra []string, script string) (string, error) {
+	args := append(append(append([]string{}, sshOptions...), extra...), "--", s.Host, "sh -s")
+	cmd := exec.CommandContext(ctx, s.program(), args...) //nolint:gosec // G204: as above.
 	cmd.Stdin = strings.NewReader(script)
 	cmd.WaitDelay = sshWait
 	var out, errs bytes.Buffer
@@ -92,11 +130,57 @@ func (s SSH) Run(ctx context.Context, script string) (string, error) {
 	case errors.Is(err, exec.ErrNotFound):
 		return "", &SSHError{Host: s.Host, NoSSH: true, Err: err}
 	}
-	code, ran := exitStatus(err)
-	if !ran {
-		code = sshFailed
+	return "", &SSHError{
+		Host:     s.Host,
+		ExitCode: sshStatus(err),
+		Said:     lastLine(errs.String()),
+		Err:      err,
 	}
-	return "", &SSHError{Host: s.Host, ExitCode: code, Said: lastLine(errs.String()), Err: err}
+}
+
+// rootAllowed lets RunAsRoot run; TestMain turns it off, so no test can run
+// a script as root on the machine running the tests.
+var rootAllowed = true
+
+// errRootOff is RunAsRoot in a test.
+var errRootOff = errors.New("running as root is off in tests")
+
+// RunAsRoot runs script as root on the server through sudo, with ssh -t and
+// this terminal, so sudo asks for the password there if it needs one and
+// redit-local never sees it; the server's output, which the terminal carries
+// together, goes through markedLines (RD-4.6). As for redit-local ssh, a
+// Ctrl+C reaches the server, whose script undoes what it did, so ssh is not
+// tied to a context and can put the terminal back as it ends; ssh says
+// nothing of its own but errors, and gives up on a server that stops
+// answering for a minute.
+func (s SSH) RunAsRoot(script string, out io.Writer, line func(string)) error {
+	if !rootAllowed {
+		return errRootOff
+	}
+	args := append(append([]string{
+		"-t", "-o", "LogLevel=ERROR", "-o", "ServerAliveInterval=15",
+		"-o", "ServerAliveCountMax=4",
+	}, sshQuiet...),
+		"--", s.Host, core.UnlinkCommand(script))
+	//nolint:gosec,noctx // G204: as for Run, with redit's own script; ssh ends as the user ends it, not with ctx.
+	cmd := exec.Command(s.program(), args...)
+	lines := &markedLines{out: out, line: line}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, lines, s.Errors
+	err := cmd.Run()
+	lines.flush()
+	if err == nil {
+		return nil
+	}
+	return &SSHError{Host: s.Host, ExitCode: sshStatus(err), Err: err}
+}
+
+// sshStatus is the exit status of an ssh that failed, or sshFailed when it
+// did not run to an exit, as when a signal ended it.
+func sshStatus(err error) int {
+	if code, ran := exitStatus(err); ran {
+		return code
+	}
+	return sshFailed
 }
 
 // lastLine is the last line of text that is not empty.

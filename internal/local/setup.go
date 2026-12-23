@@ -95,7 +95,26 @@ func (s *Setup) Run(ctx context.Context) int {
 		s.say(output.SetupStoppedAtQuestion(s.Host))
 		return exitFailed
 	}
-	return s.apply(ctx, install, config)
+	return s.finish(ctx, probe, install, config)
+}
+
+// finish applies what was agreed, then offers the change that needs root as
+// an extra; doctor says that line before its verdict on the server.
+func (s *Setup) finish(
+	ctx context.Context,
+	probe core.Probe,
+	install core.Install,
+	config configChange,
+) int {
+	if s.Check {
+		s.unlink(ctx, probe)
+		return s.apply(ctx, install, config)
+	}
+	status := s.apply(ctx, install, config)
+	if status == exitOK {
+		s.unlink(ctx, probe)
+	}
+	return status
 }
 
 // chooseEditor asks which editor redit-local opens files in, when setup was
@@ -271,7 +290,8 @@ func (s *Setup) planServer(
 // checkRootCopy notices a /usr/local/bin/redit that someone other than root
 // could change, itself or through a folder on its way, or, when redit there
 // will be this one, so the line's command copies it, one that differs from
-// the redit this redit-local installs; not after setup was stopped. As setup never uses sudo,
+// the redit this redit-local installs; not after setup was stopped. As setup uses sudo only
+// for StreamLocalBindUnlink (decision 0016),
 // it is a Skipped line: in a check where it is found, counted as a problem,
 // and in setup after the end, once redit there is the new one (RD-36).
 func (s *Setup) checkRootCopy(p core.Probe, program []byte, reditThere bool) {

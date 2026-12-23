@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -78,5 +79,16 @@ func TestFolderOpenScript(t *testing.T) {
 		if got := probePart(t, folderOpenScript(tt.dirs)); got != "rootcopydir="+tt.want {
 			t.Errorf("%v: %q; want %s", tt.dirs, got, tt.want)
 		}
+	}
+}
+
+// The probe's part on setup's sshd drop-in, run in sh: here the folder is
+// either missing or has no drop-in, so it says no or unknown, and it names
+// the user and whether sudo is there.
+func TestUnlinkProbe(t *testing.T) {
+	t.Parallel()
+	got := probePart(t, unlinkProbe)
+	if !regexp.MustCompile(`^user=\S+\nunlink=(yes|no|unknown)\nsudo=(yes|no)$`).MatchString(got) {
+		t.Errorf("printed %q", got)
 	}
 }

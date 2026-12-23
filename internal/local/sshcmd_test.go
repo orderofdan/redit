@@ -159,7 +159,7 @@ func TestSSHRunConnects(t *testing.T) {
 // Each connection gets a socket of its own.
 func TestConnectionIDs(t *testing.T) {
 	t.Parallel()
-	first, second := connectionID(), connectionID()
+	first, second := randomID(), randomID()
 	if first == second || len(first) != 16 {
 		t.Errorf("IDs %q and %q", first, second)
 	}

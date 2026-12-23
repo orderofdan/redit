@@ -43,6 +43,7 @@ type setupRun struct {
 // depend on that machine, are left out of what it said.
 func runSetup(t *testing.T, s Setup, answers string, program []byte) setupRun {
 	t.Helper()
+	s.Server = withoutRoot{s.Server} // never sudo on the machine running the tests
 	out, errs := s.answering(answers, program)
 	status := s.Run(t.Context())
 	var said strings.Builder
@@ -57,6 +58,10 @@ func runSetup(t *testing.T, s Setup, answers string, program []byte) setupRun {
 	}
 	return setupRun{status: status, out: said.String(), errors: errs.String()}
 }
+
+// withoutRoot is a server that cannot run anything as root, so setup never
+// offers its step through sudo (RD-4.6): the tests' sshd is this machine.
+type withoutRoot struct{ Server }
 
 // wantAllDone fails the test unless setup made all the changes it listed,
 // as many as given, and said it was done, naming redit-local ssh when it

@@ -154,7 +154,7 @@ elif [ "$(stat -c %a ` + keysDir + `)" != 700 ]; then echo reditdir=` + DirOpen 
 else echo reditdir=` + DirPrivate + `; fi
 printf 'key=%s\n' "$(sum "$HOME/` + ServerKey(name) + `")"
 printf 'redit=%s\n' "$(sum "$HOME/` + serverProgram + `")"
-` + rootCopyProbe + `printf 'shell=%s\n' "${SHELL:-}"
+` + rootCopyProbe + unlinkProbe + `printf 'shell=%s\n' "${SHELL:-}"
 for file in ` + strings.Join(StartupFiles, " ") + `; do
 s=$(sum "$HOME/$file")
 if [ "$s" != none ] && [ "$s" != ` + SumUnreadable + ` ] && [ ! -w "$HOME/$file" ]; then s=` + SumUnwritable + `; fi
@@ -216,6 +216,9 @@ type Probe struct {
 	RootCopyKind    string                 // what RootCopy is: CopyNone, CopyLink, CopyNotRoot, CopyOpen or CopyRoot
 	RootCopyOpenDir string                 // the first of RootCopyFolders others than root may write, or ""
 	Shell           string                 // the login shell, "" when SHELL was not set
+	User            string                 // the user's name
+	Unlink          string                 // whether setup's sshd drop-in is there: UnlinkYes, UnlinkNo or UnlinkUnknown
+	Sudo            bool                   // the server has sudo
 	Startup         map[string]StartupFile // by name from StartupFiles
 }
 
@@ -256,13 +259,18 @@ func ParseProbe(answer string) (Probe, error) {
 		KeySum: sumOrNone(values["key"]), ReditSum: sumOrNone(values["redit"]),
 		RootCopySum: sumOrNone(values["rootcopy"]), RootCopyKind: values["rootcopykind"],
 		RootCopyOpenDir: openDir(values["rootcopydir"]),
+		User:            values["user"], Unlink: values["unlink"], Sudo: values["sudo"] == "yes",
 	}
 	p.Shell = values["shell"]
 	startup, startupOK := parseStartup(values)
 	p.Startup = startup
 	dirRead := values["rootcopydir"] == "root" ||
 		slices.Contains(RootCopyFolders, values["rootcopydir"])
-	if err != nil || !startupOK || !dirRead || !p.valid(values["runuser"]) {
+	_, userSaid := values["user"] // empty for a user ID without a name, as when the user database is offline
+	unlinkRead := userSaid &&
+		slices.Contains([]string{UnlinkYes, UnlinkNo, UnlinkUnknown}, p.Unlink) &&
+		(values["sudo"] == "yes" || values["sudo"] == "no")
+	if err != nil || !startupOK || !dirRead || !unlinkRead || !p.valid(values["runuser"]) {
 		return Probe{}, ErrProbe
 	}
 	return p, nil
