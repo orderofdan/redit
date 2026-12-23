@@ -1,0 +1,48 @@
+# redit on macOS and FreeBSD servers
+
+Researched on 2026-12-22 from the Windows 11 PC, for RD-52, from golang.org/x/sys v0.51.0 and Go 1.27.5's sources, the XNU and FreeBSD sources and manual pages, and release notes; nothing was run on macOS or FreeBSD.
+
+## The answer
+
+Every Linux-only part of redit has a counterpart on macOS and FreeBSD, through golang.org/x/sys without cgo: the process at the other end of the forwarded socket, its parent, a caller's command line, and dropping typed-ahead keys. Two differ in ways that matter: on macOS a process may read another's command line only when it runs as the same user, so under sudoedit, whose sudo runs as root, redit cannot name the copies by their real files; and the forwarded socket goes under `~/.redit` on both, since neither has `/run/user`. setup's scripts use GNU forms of `stat`, `sha256sum` and `base64` that need portable forms. setup's sudo step for StreamLocalBindUnlink needs systemd, so on both it gives the commands to run by hand. macOS can be tested on GitHub's macOS runners and the owner's Mac; FreeBSD in a FreeBSD virtual machine in CI.
+
+## The other end of the socket
+
+- macOS: `unix.GetsockoptInt(fd, unix.SOL_LOCAL, unix.LOCAL_PEERPID)` (SOL_LOCAL 0, LOCAL_PEERPID 2, since OS X 10.8). XNU gives the peer socket's `last_pid`, copied from the listening socket at connect, so the last process that used the listener, which for sshd should be the per-connection process running as the user, as on Linux; unconfirmed on a Mac. `LOCAL_PEERCRED` on macOS carries no PID. ([XNU uipc_usrreq.c and uipc_socket2.c](https://github.com/apple-oss-distributions/xnu))
+- FreeBSD: `unix.GetsockoptXucred(fd, unix.SOL_LOCAL, unix.LOCAL_PEERCRED)` gives the listener's credentials as at listen ([unix(4), 14.3](https://man.freebsd.org/cgi/man.cgi?query=unix&sektion=4&manpath=FreeBSD+14.3-RELEASE)); `cr_pid` shares a union with a pointer, which x/sys exposes only as a blank field, so it is read at the end of the struct, offset 80 on amd64 and arm64. The PID came with [r348419](https://reviews.freebsd.org/rS348419) (2019) and is in every supported release; 32-bit builds misplace it ([bug 294833](https://bugs.freebsd.org/bugzilla/show_bug.cgi?id=294833)), so only 64-bit builds are made.
+- On both, the post-authentication sshd process running as the user binds the forwarded socket and is the login shell's parent, so the ancestor check carries over; unconfirmed on both.
+
+## Parent and command line
+
+- Parent: macOS `unix.SysctlKinfoProc("kern.proc.pid", pid)` and `Eproc.Ppid`; FreeBSD has no such helper in x/sys, so `unix.SysctlRaw("kern.proc.pid", pid)`, checking the first int32 (`ki_structsize`) against the length, with `ki_ppid` the int32 at byte 76 on 64-bit (sys/sys/user.h, releng/14.3).
+- Command line: macOS `unix.SysctlRaw("kern.procargs2", pid)`, an int32 count, the program's path and padding, then the arguments; XNU refuses it unless the caller runs as the same user as the target or as root, so sudo's command line is out of reach of redit run by sudoedit (kern_sysctl.c). FreeBSD `unix.SysctlRaw("kern.proc.args", pid)`, NUL-separated as Linux's `/proc/PID/cmdline`, readable with the default `security.bsd.see_other_uids=1`.
+
+## Access and typed-ahead keys
+
+- `unix.Access` and `unix.Faccessat` with `AT_EACCESS` exist on both; no change is needed.
+- Typed-ahead keys: `unix.IoctlSetPointerInt(fd, unix.TIOCFLUSH, 1)`, 1 being FREAD from sys/fcntl.h, which x/sys does not define; there is no TCFLSH on either.
+
+## The socket's folder and sshd
+
+Neither has `/run/user/UID`: macOS's per-user temporary folder lies under `/var/folders` and is not known in advance, and FreeBSD's pam_xdg folder is named by user name, not set for ssh logins ([bug 289679](https://bugs.freebsd.org/bugzilla/show_bug.cgi?id=289679)) and removed at logout on 15. redit's existing fallback, `~/.redit`, works on both, within the 103-byte path limit. sshd's defaults there are those of [sshd_config(5)](https://man.openbsd.org/sshd_config), with `StreamLocalBindUnlink no`. Versions: macOS 15, OpenSSH 9.8, macOS 26.3, 10.0p1 (reported); FreeBSD 14.0, 9.5p1, 14.3, 9.9p2, 14.4, 10.0p2 (release notes). macOS reads `/etc/ssh/sshd_config.d/*` and starts sshd per connection through launchd; FreeBSD's base sshd_config has no Include line; neither runs sshd under systemd.
+
+## setup's tools
+
+- `stat -c %a` and `-c %u` are GNU only; BSD has `stat -f %Lp` and `-f %u`. The POSIX `find FILE -prune -user 0 ! -perm -020 ! -perm -002` works everywhere.
+- `sha256sum`: FreeBSD 14 has it ([14.0 release notes](https://www.freebsd.org/releases/14.0R/relnotes/)); macOS 14 lists it in md5(1), and every macOS has `shasum -a 256`. Reading the file on standard input and keeping the first field works with each.
+- `base64 -d`: FreeBSD 14 added base64(1); macOS has always taken `-D`, and 15 also `-d`.
+- `uname -m`: `x86_64` or `aarch64` on Linux, `x86_64` or `arm64` on macOS, `amd64` or `arm64` on FreeBSD; `uname -s` gives Darwin or FreeBSD.
+- `wc -c` pads its number on BSD; arithmetic expansion strips it. BSD `sync` takes no file.
+- `mktemp -d`, `id -u`, `id -un`, `tr`, `cut` and `command -v` behave alike.
+
+## The user database
+
+Go 1.27.5 on darwin calls libSystem's getpw* without cgo, through Directory Services, which macOS needs since its `/etc/passwd` holds only system accounts; `osusergo` must stay off there. FreeBSD without cgo reads `/etc/passwd`, missing NIS and LDAP users, as on Linux.
+
+## Testing
+
+GitHub's macOS runners have `/usr/sbin/sshd`, and sshd 9.8 and later needs Apple's `sshd-session` at its built-in path; an unprivileged sshd as in the Linux end-to-end tests is unconfirmed there. FreeBSD: [vmactions/freebsd-vm](https://github.com/vmactions/freebsd-vm) v1.6.1 runs FreeBSD 13.2 to 15.2 in a VM on ubuntu-latest, x86_64 and aarch64; boot time not stated.
+
+## Not confirmed
+
+LOCAL_PEERPID naming the right sshd process on macOS; launchd's per-connection sshd; `sha256sum` on macOS 13; `-d` with older macOS base64; FreeBSD 13's `b64decode`; an unprivileged sshd on GitHub's macOS runners; the FreeBSD VM's time; `KINFO_PROC_SIZE`.
