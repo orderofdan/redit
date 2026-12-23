@@ -164,26 +164,12 @@ func resolvedTemp(t *testing.T) string {
 	return dir
 }
 
-// socketDir is a new folder for sockets, removed when the test ends. It is
-// under /tmp rather than t.TempDir's folder, since macOS allows a socket's
-// path only 103 bytes, and its $TMPDIR with a test's name makes more (RD-54).
-func socketDir(t *testing.T) string {
-	t.Helper()
-	//nolint:usetesting // t.TempDir's paths are too long for macOS's sockets.
-	dir, err := os.MkdirTemp("/tmp", "redit-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	return dir
-}
-
 // newEditTest makes the file hosts holding "old\n", a computer named "pc"
 // with a key of zeros, and a terminal; the helper, if any, listens as pc.
 func newEditTest(t *testing.T, h *fakeHelper) *editTest {
 	t.Helper()
 	places := Places{
-		SocketDirs: []string{socketDir(t)},
+		SocketDirs: []string{testutil.SocketDir(t)},
 		Keys:       t.TempDir(),
 		Copies:     filepath.Join(t.TempDir(), "copies"),
 		Owner:      os.Getuid(),
@@ -1359,7 +1345,7 @@ func staleSocket(t *testing.T, dir, name string) string {
 // result says a socket was reached.
 func TestConnectRemovesStale(t *testing.T) {
 	t.Parallel()
-	dir, outside := socketDir(t), socketDir(t)
+	dir, outside := testutil.SocketDir(t), testutil.SocketDir(t)
 	stale := staleSocket(t, dir, "old")
 	file := filepath.Join(dir, core.SocketFile("file"))
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
@@ -1508,7 +1494,7 @@ func keyFor(t *testing.T, places Places, name string) {
 func TestConnectThisConnection(t *testing.T) {
 	t.Parallel()
 	for _, silent := range []bool{false, true} {
-		dir := socketDir(t)
+		dir := testutil.SocketDir(t)
 		places := Places{SocketDirs: []string{dir}, Keys: t.TempDir(), Owner: os.Getuid()}
 		for _, name := range []string{"a", "b"} {
 			keyFor(t, places, name)
@@ -1602,7 +1588,7 @@ func TestEditSameComputerTwice(t *testing.T) {
 	for _, proven := range []bool{false, true} {
 		pc := newFakeHelper(make([]byte, proto.KeySize), "new\n")
 		e := newEditTest(t, pc)
-		second := socketDir(t)
+		second := testutil.SocketDir(t)
 		e.ed.Places.SocketDirs = append(e.ed.Places.SocketDirs, second)
 		newFakeHelper(make([]byte, proto.KeySize)).listen(t, second, "pc")
 		newFakeHelper(make([]byte, proto.KeySize)).listen(t, second, "pc.0123456789abcdef")
@@ -1673,7 +1659,7 @@ func TestEditUnprovenComputer(t *testing.T) {
 // still greeted in time and used.
 func TestConnectHandshakesTogether(t *testing.T) {
 	t.Parallel()
-	dir := socketDir(t)
+	dir := testutil.SocketDir(t)
 	places := Places{SocketDirs: []string{dir}, Keys: t.TempDir(), Owner: os.Getuid()}
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
@@ -1705,7 +1691,7 @@ func TestConnectHandshakesTogether(t *testing.T) {
 // user's own while the owner is another, is neither connected to nor removed.
 func TestConnectOtherOwner(t *testing.T) {
 	t.Parallel()
-	dir := socketDir(t)
+	dir := testutil.SocketDir(t)
 	places := Places{SocketDirs: []string{dir}, Keys: t.TempDir(), Owner: os.Getuid() + 1}
 	stale := staleSocket(t, dir, "old")
 	keyFor(t, places, "pc")
