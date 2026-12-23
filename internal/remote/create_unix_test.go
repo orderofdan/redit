@@ -1,13 +1,14 @@
+//go:build linux || darwin || freebsd
+
 package remote
 
 import (
-	"bufio"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/orderofdan/redit/internal/core"
@@ -15,27 +16,14 @@ import (
 	"github.com/orderofdan/redit/internal/proto"
 )
 
-// umask reads this process's file mode creation mask, without changing it.
-func umask(t *testing.T) os.FileMode {
-	t.Helper()
-	f, err := os.Open("/proc/self/status")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close() //nolint:errcheck // read only.
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		if value, ok := strings.CutPrefix(scanner.Text(), "Umask:"); ok {
-			mask, err := strconv.ParseUint(strings.TrimSpace(value), 8, 32)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return os.FileMode(mask)
-		}
-	}
-	t.Fatal("no Umask line in /proc/self/status")
-	return 0
-}
+// testUmask is this process's file mode creation mask, read once as the
+// package's variables are set, before any test runs, since reading it means
+// setting it for a moment.
+var testUmask = func() os.FileMode {
+	mask := syscall.Umask(0)
+	syscall.Umask(mask)
+	return os.FileMode(mask)
+}()
 
 // A file that does not exist opens empty and is said to be new; Enter with
 // content creates it with the mode the umask gives, C or an empty result
@@ -83,8 +71,8 @@ func TestEditCreates(t *testing.T) {
 				if err != nil {
 					t.Fatalf("not created: %v", err)
 				}
-				if readTestFile(t, file) != tt.reply || info.Mode().Perm() != 0o666&^umask(t) {
-					t.Errorf("created with mode %v, want %v", info.Mode().Perm(), 0o666&^umask(t))
+				if readTestFile(t, file) != tt.reply || info.Mode().Perm() != 0o666&^testUmask {
+					t.Errorf("created with mode %v, want %v", info.Mode().Perm(), 0o666&^testUmask)
 				}
 			case !errors.Is(err, fs.ErrNotExist):
 				t.Errorf("a file was created: %v", err)

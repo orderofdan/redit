@@ -16,16 +16,12 @@ import (
 
 // openPty opens a pseudo-terminal: the test types into the master, and the
 // prompt reads the slave as its terminal. Both are closed when the test ends.
-// Each system's openMaster opens the master and names the slave.
+// Each system has its own openMaster, which skips the test where there are
+// no pseudo-terminals, and slaveName.
 func openPty(t *testing.T) (master, slave *os.File) {
 	t.Helper()
-	master, name, err := openMaster()
-	if err != nil {
-		t.Skipf("no pseudo-terminals: %v", err)
-	}
-	t.Cleanup(func() { _ = master.Close() })
-	//nolint:gosec // G304: the pseudo-terminal's own slave.
-	slave, err = os.OpenFile(name, os.O_RDWR|syscall.O_NOCTTY, 0)
+	master = openMaster(t)
+	slave, err := os.OpenFile(slaveName(t, master), os.O_RDWR|syscall.O_NOCTTY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

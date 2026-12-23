@@ -1,9 +1,11 @@
 ---
 id: RD-54
 title: A pty opener for macOS and FreeBSD, so the session and prompt tests run there
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-23T03:17:26Z'
+updated_date: '2026-12-23T14:47:37Z'
 labels: []
 dependencies: []
 ---
@@ -13,6 +15,11 @@ dependencies: []
 <!-- SECTION:DESCRIPTION:BEGIN -->
 From RD-52.1's review: session_linux_test.go and prompt_linux_test.go open a pty with Linux ioctls (TIOCSPTLCK); on macOS /dev/ptmx with TIOCPTYGRANT, TIOCPTYUNLK and TIOCPTYGNAME would let CI run them there, with discardInput through TIOCFLUSH; on FreeBSD posix_openpt.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 The prompt and session tests of internal/remote, which drive redit through a pseudo-terminal, run on Linux, macOS and FreeBSD, in CI on each.
+<!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
@@ -24,3 +31,9 @@ From RD-52.1's review: session_linux_test.go and prompt_linux_test.go open a pty
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23, review fixes: the session tests' socket folders come from socketDir under /tmp, since macOS's 103-byte socket paths are shorter than t.TempDir's there; TestEditRefusesFiles resolves its temporary folder, since macOS's /var is a link to /private/var and redit names a link's target by its real place; openPty skips only when no pseudo-terminal can be opened and fails on any later step; FreeBSD's master is opened with O_CLOEXEC; Linux and FreeBSD share slaveName (TIOCGPTN), macOS and FreeBSD share getTermios (TIOCGETA); TestEditUnchangedTwice sets the file's time to a fixed past one first, so a write is seen however coarse the clock; the darwin direct ioctl's note says why. kept_linux_test.go and create_linux_test.go also drive redit through the pty and now run on the three systems too (kept_edit_unix_test.go, create_unix_test.go, the umask read once with syscall.Umask before any test). Left for a task: the FreeBSD job runs as root, so the permission tests skip there. Docs: .claude/rules/tests.md (the socket folders' exception, the pty on three systems), docs/research/macos-freebsd-servers.md Update. Tests: WSL, lint for linux, darwin and freebsd; CI on macOS and FreeBSD next.
+<!-- SECTION:NOTES:END -->
