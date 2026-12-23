@@ -1,7 +1,8 @@
+//go:build linux || darwin || freebsd
+
 package remote
 
 import (
-	"fmt"
 	"os"
 	"syscall"
 	"testing"
@@ -15,26 +16,16 @@ import (
 
 // openPty opens a pseudo-terminal: the test types into the master, and the
 // prompt reads the slave as its terminal. Both are closed when the test ends.
+// Each system's openMaster opens the master and names the slave.
 func openPty(t *testing.T) (master, slave *os.File) {
 	t.Helper()
-	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	master, name, err := openMaster()
 	if err != nil {
 		t.Skipf("no pseudo-terminals: %v", err)
 	}
 	t.Cleanup(func() { _ = master.Close() })
-	var n int
-	err = withFD(master, func(fd int) error {
-		if unlockErr := unix.IoctlSetPointerInt(fd, unix.TIOCSPTLCK, 0); unlockErr != nil {
-			return unlockErr
-		}
-		var numberErr error
-		n, numberErr = unix.IoctlGetInt(fd, unix.TIOCGPTN)
-		return numberErr
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	slave, err = os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|syscall.O_NOCTTY, 0)
+	//nolint:gosec // G304: the pseudo-terminal's own slave.
+	slave, err = os.OpenFile(name, os.O_RDWR|syscall.O_NOCTTY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,18 +37,18 @@ func openPty(t *testing.T) (master, slave *os.File) {
 // does outside the prompt.
 func lineMode(t *testing.T, tty *os.File) bool {
 	t.Helper()
-	var lflag uint32
+	var lines bool
 	err := withFD(tty, func(fd int) error {
-		termios, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+		termios, err := unix.IoctlGetTermios(fd, getTermios)
 		if err == nil {
-			lflag = termios.Lflag
+			lines = termios.Lflag&unix.ICANON != 0 && termios.Lflag&unix.ECHO != 0
 		}
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return lflag&unix.ICANON != 0 && lflag&unix.ECHO != 0
+	return lines
 }
 
 // waitForRaw waits, up to the same time as result, until the prompt has put

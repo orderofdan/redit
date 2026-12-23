@@ -1,3 +1,5 @@
+//go:build linux || darwin || freebsd
+
 package remote
 
 import (
@@ -313,7 +315,10 @@ func TestEditUnchangedTwice(t *testing.T) {
 	t.Parallel()
 	h := newFakeHelper(make([]byte, proto.KeySize), "old\n")
 	e := newEditTest(t, h)
-	before := statOf(t, e.file).Mtim
+	before, err := os.Stat(e.file)
+	if err != nil {
+		t.Fatal(err)
+	}
 	e.start(e.file)
 	e.answer(t, "\r")
 	e.waitForScreen(t, output.NothingChanged([]string{"hosts"}))
@@ -322,7 +327,7 @@ func TestEditUnchangedTwice(t *testing.T) {
 		t.Errorf("status %d, problems %q", status, e.errs.String())
 	}
 	e.waitForScreen(t, output.Unchanged([]string{"hosts"}))
-	if statOf(t, e.file).Mtim != before {
+	if after, err := os.Stat(e.file); err != nil || !after.ModTime().Equal(before.ModTime()) {
 		t.Error("the unchanged file was written")
 	}
 	if o := outcomeOf(t, h); o != proto.OutcomeUnchanged {
