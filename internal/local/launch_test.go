@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/orderofdan/redit/internal/core"
+
 	"github.com/orderofdan/redit/internal/output"
 )
 
@@ -184,6 +186,34 @@ func TestStartEnvAndArgsFor(t *testing.T) {
 	rule.argsFor = func(string) ([]string, error) { return nil, errNoFile }
 	if _, err := rule.Start([]string{file}, false); !errors.Is(err, errNoFile) {
 		t.Errorf("a rule whose arguments cannot be found started: %v", err)
+	}
+}
+
+// An editor that takes the line as FILE:LINE after an option, as VS Code's
+// --goto, gets the option, then the one file with the line after a colon,
+// also in a window of its own; without a line it gets the file as it is
+// (RD-50).
+func TestStartAtLineAfterFile(t *testing.T) {
+	// A server file named a:5 has a copy named as SafeName makes it.
+	file := filepath.Join(t.TempDir(), core.SafeName("a:5"))
+	rule := EditorRule{Args: []string{"--wait"}, gotoArg: "--goto"}
+	for _, perFile := range []bool{false, true} {
+		out := startFake(t, rule.AtLine(7), []string{file}, perFile)
+		want := [][]string{{"--wait", "--goto", filepath.Join(filepath.Dir(file), "a_5") + ":7"}}
+		if got := readStarts(t, out); !slices.EqualFunc(got, want, slices.Equal) {
+			t.Errorf("per file %v: the editor got %q, want %q", perFile, got, want)
+		}
+	}
+	out := startFake(t, rule.AtLine(0), []string{file}, false)
+	want := [][]string{{"--wait", file}}
+	if got := readStarts(t, out); !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("no line: the editor got %q, want %q", got, want)
+	}
+	two := []string{file, filepath.Join(t.TempDir(), "b.conf")}
+	out = startFake(t, rule.AtLine(7), two, false)
+	want = [][]string{slices.Concat([]string{"--wait"}, two)}
+	if got := readStarts(t, out); !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("two files: the editor got %q, want %q", got, want)
 	}
 }
 

@@ -121,8 +121,9 @@ var assocQueryString = windows.NewLazySystemDLL("shlwapi.dll").NewProc("AssocQue
 // rest of its command line as one file name, so it opens one file per start.
 // Notepad++ gets its own window, without the last session, with a tab for
 // each file, and starts at a line with -nNUMBER; its 64-bit and 32-bit
-// installers and a per-user install each have their own folder. Classic
-// Notepad has no option to start at a line.
+// installers and a per-user install each have their own folder. VS Code
+// starts at a line with --goto FILE:NUMBER. Classic Notepad has no option to
+// start at a line.
 func rules() []EditorRule {
 	return []EditorRule{
 		{
@@ -151,6 +152,7 @@ func rules() []EditorRule {
 			places:  vscodePlaces(),
 			env:     []string{"ELECTRON_RUN_AS_NODE=1", "VSCODE_DEV="},
 			argsFor: vscodeCLI,
+			gotoArg: "--goto",
 		},
 	}
 }
