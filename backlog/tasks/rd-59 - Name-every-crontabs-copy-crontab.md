@@ -1,9 +1,11 @@
 ---
-id: DRAFT-34
-title: Name cronie's crontab copy crontab on RHEL and Fedora servers
-status: Draft
-assignee: []
+id: RD-59
+title: Name every crontab's copy crontab
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-23T20:36:22Z'
+updated_date: '2026-12-23T21:19:46Z'
 labels: []
 dependencies: []
 ---
@@ -13,6 +15,11 @@ dependencies: []
 <!-- SECTION:DESCRIPTION:BEGIN -->
 From RD-58's review: cronie (RHEL, Fedora, AlmaLinux) makes its crontab -e copy with mkstemp as $TMPDIR/crontab.XXXXXX, six random characters, in /tmp when set-ID (docs/research/editor-callers.md). redit still names it crontab followed by six random characters, which a screen reader spells out. Check cronie's behaviour on a scratch machine first; its form cannot clash with Debian's, whose folder of that form holds a file named crontab.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 redit names crontab -e's copy crontab on Debian, Ubuntu, cronie's systems, dcron's, systemd-cron's, BusyBox's, macOS and FreeBSD, and core's tests cover each form and near misses.
+<!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
@@ -24,3 +31,9 @@ From RD-58's review: cronie (RHEL, Fedora, AlmaLinux) makes its crontab -e copy 
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Name the copies of cronie and dcron (/tmp/crontab.XXXXXX), systemd-cron (/tmp/crontab_XXXXXX) and BusyBox (the spool folder's name and .PID) crontab, alongside macOS's and FreeBSD's, by their form alone; test each in core; record the sources in editor-callers.md; docs and changelog.
+<!-- SECTION:PLAN:END -->

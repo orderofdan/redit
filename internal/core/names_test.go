@@ -194,6 +194,7 @@ func TestCopiesOf(t *testing.T) {
 		"/var/tmp/hostnameAb3dE6gH",
 	}
 	none := Copy{}
+	cron := Copy{Real: "crontab", Caller: "crontab"}
 	tests := []struct {
 		name          string
 		files, parent []string
@@ -292,6 +293,84 @@ func TestCopiesOf(t *testing.T) {
 			[]string{"crontab", "-e"},
 			[]Copy{none},
 		},
+		{
+			"cronie's and dcron's crontab, through dash, which keeps its process",
+			[]string{"/tmp/crontab.u3Xk9Q"},
+			[]string{"/bin/sh", "-c", "/home/u/.local/bin/redit /tmp/crontab.u3Xk9Q"},
+			[]Copy{cron},
+		},
+		{
+			"cronie's crontab, through bash, which hands over",
+			[]string{"/tmp/crontab.u3Xk9Q"},
+			[]string{"crontab", "-e"},
+			[]Copy{cron},
+		},
+		{
+			"a file of the form, named in the user's shell",
+			[]string{"/tmp/crontab.backup"},
+			[]string{"-bash"},
+			[]Copy{none},
+		},
+		{
+			"a file of macOS's form, named in zsh",
+			[]string{"/tmp/crontab.1766400000"},
+			[]string{"-zsh"},
+			[]Copy{none},
+		},
+		{
+			"a shell's command naming another file",
+			[]string{"/tmp/crontab.u3Xk9Q"},
+			[]string{"/bin/sh", "-c", "redit /tmp/crontab.u3Xk9Q.old"},
+			[]Copy{none},
+		},
+		{
+			"a crontab form under sudoedit",
+			[]string{"/tmp/crontab.u3Xk9Q"},
+			[]string{"sudoedit", "/etc/hosts"},
+			[]Copy{none},
+		},
+		{
+			"BusyBox's crontab, another spool folder",
+			[]string{"/etc/crontabs.4242"},
+			[]string{"crontab", "-e"},
+			[]Copy{cron},
+		},
+		{
+			"BusyBox's form, eleven digits",
+			[]string{"/var/spool/cron/crontabs.12345678901"},
+			nil,
+			[]Copy{none},
+		},
+		{"systemd-cron's form, not a letter", []string{"/tmp/crontab_u3Xk9-"}, nil, []Copy{none}},
+		{"systemd-cron's crontab", []string{"/tmp/crontab_u3Xk9Q"}, nil, []Copy{cron}},
+		{
+			"BusyBox's crontab",
+			[]string{"/var/spool/cron/crontabs.4242"},
+			[]string{"crontab", "-e"},
+			[]Copy{cron},
+		},
+		{"crontab's form, five letters", []string{"/tmp/crontab.u3Xk9"}, nil, []Copy{none}},
+		{"crontab's form, seven letters", []string{"/tmp/crontab.u3Xk9Qa"}, nil, []Copy{none}},
+		{
+			"systemd-cron's form, ten letters",
+			[]string{"/tmp/crontab_Ab3dE6gH9z"},
+			nil,
+			[]Copy{none},
+		},
+		{
+			"systemd-cron's form, another folder",
+			[]string{"/var/tmp/crontab_u3Xk9Q"},
+			nil,
+			[]Copy{none},
+		},
+		{"BusyBox's form, no number", []string{"/var/spool/cron/crontabs."}, nil, []Copy{none}},
+		{
+			"BusyBox's form, not a number",
+			[]string{"/var/spool/cron/crontabs.new"},
+			nil,
+			[]Copy{none},
+		},
+		{"BusyBox's spool folder itself", []string{"/var/spool/cron/crontabs"}, nil, []Copy{none}},
 		{"crontab's form, nine letters", []string{"/tmp/crontab.Ab3dE6gH9"}, nil, []Copy{none}},
 		{"crontab's form, eleven letters", []string{"/tmp/crontab.Ab3dE6gH9zX"}, nil, []Copy{none}},
 		{"crontab's form, not a letter", []string{"/tmp/crontab.Ab3dE6gH9_"}, nil, []Copy{none}},

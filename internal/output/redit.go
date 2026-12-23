@@ -41,8 +41,8 @@ func Opened(names []string, editor, computer string, copies []core.Copy, closeAp
 // copiesOf says whose copies of which files a session's files are, such as
 // " (sudoedit of /etc/hosts and /etc/hostname)", or "" when there are none. A
 // file whose name is already its whole path, as when two share a base name,
-// or whose real file is a bare name, as crontab's copy on macOS and FreeBSD
-// is, is left out, so nothing is said twice.
+// or whose real file is a bare name, as crontab's copy is, is left out, so
+// nothing is said twice.
 func copiesOf(names []string, copies []core.Copy) string {
 	var callers []string
 	reals := map[string][]string{}
