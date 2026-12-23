@@ -47,9 +47,10 @@ func TestWorkflowRunsVerifyOnEverySystem(t *testing.T) {
 	})
 }
 
-// On Linux, the end-to-end tests must find sshd rather than skip.
-func TestWorkflowRunsEndToEndOnLinux(t *testing.T) {
-	line := "REDIT_TEST_SSHD: ${{ runner.os == 'Linux' && '/usr/sbin/sshd' || '' }}"
+// On Linux and macOS, the end-to-end tests must find sshd rather than skip
+// (RD-57).
+func TestWorkflowRunsEndToEnd(t *testing.T) {
+	line := "REDIT_TEST_SSHD: ${{ runner.os != 'Windows' && '/usr/sbin/sshd' || '' }}"
 	if !strings.Contains(readWorkflow(t), line) {
 		t.Errorf("the workflow has no line %q", line)
 	}

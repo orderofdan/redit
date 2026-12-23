@@ -15,6 +15,7 @@ import (
 	"github.com/orderofdan/redit/internal/core"
 
 	"github.com/orderofdan/redit/internal/output"
+	"github.com/orderofdan/redit/internal/testutil"
 )
 
 // realResolver is ssh -G -F config HOST with this computer's own ssh, found
@@ -87,7 +88,8 @@ func TestSetupThroughSSH(t *testing.T) {
 	config := filepath.Join(local, ".ssh", "config")
 	resolve := realResolver(t, config)
 	srv, _ := fakeSSH(t)
-	home := filepath.Join(t.TempDir(), "home dir")
+	// Short enough for the socket's path on macOS.
+	home := filepath.Join(testutil.SocketDir(t), "home dir")
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
