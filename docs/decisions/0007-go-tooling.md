@@ -76,3 +76,7 @@ The actions stay pinned to commits, and Dependabot now proposes new pins: once a
 ## Update 2026-12-22, a cooldown
 
 Dependabot now proposes an action's release only once it is seven days old (`cooldown`, `default-days: 7`), so a release that turns out bad has time to be found and pulled before it reaches main (RD-32). A cooldown never delays a security update.
+
+## Update 2026-12-23, the end-to-end tests on macOS
+
+CI now sets `REDIT_TEST_SSHD` to `/usr/sbin/sshd` on the macOS runner as well as the Linux one, so the end-to-end tests run against Apple's sshd there and fail rather than skip when it or a caller is missing (RD-57). Their sshd folder and the server's home are made under `/tmp`, since macOS allows a socket's path only 103 bytes.

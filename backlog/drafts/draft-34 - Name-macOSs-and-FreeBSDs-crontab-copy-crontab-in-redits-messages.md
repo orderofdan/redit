@@ -4,6 +4,7 @@ title: Name macOS's and FreeBSD's crontab copy crontab in redit's messages
 status: Draft
 assignee: []
 created_date: '2026-12-23T19:24:09Z'
+updated_date: '2026-12-23T19:38:23Z'
 labels: []
 dependencies: []
 ---
@@ -13,6 +14,11 @@ dependencies: []
 <!-- SECTION:DESCRIPTION:BEGIN -->
 From RD-57: Debian's crontab -e edits /tmp/crontab.XXXXXX/crontab, so redit says crontab, but macOS's and FreeBSD's crontab edit /tmp/crontab.XXXXXXXXXX, so redit's Opened and Cancelled lines say crontab followed by ten random characters, which a screen reader spells out. core.CopiesOf could name that copy crontab when crontab -e started redit, as it names sudoedit's and systemctl edit's copies.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 redit names macOS's and FreeBSD's crontab copy crontab, and the end-to-end test pins the full output.Opened and output.Cancelled lines for crontab again.
+<!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->

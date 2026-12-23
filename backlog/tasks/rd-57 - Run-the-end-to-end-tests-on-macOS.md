@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-23T17:17:04Z'
-updated_date: '2026-12-23T19:19:37Z'
+updated_date: '2026-12-23T19:41:00Z'
 labels: []
 dependencies: []
 ---
@@ -39,3 +39,11 @@ From RD-52.3: the end-to-end tests (internal/local/e2e_linux_test.go) run an unp
 <!-- SECTION:PLAN:BEGIN -->
 1. Build the end-to-end test files for Linux and macOS, with sshd's folder and the server's home under /tmp through a shared testutil.SocketDir, as macOS's socket paths are short. 2. Check Apple's crontab source for what it does after a failed editor, and accept macOS's copy name crontab.XXXXXXXXXX. 3. Run the tests on the Mac through the Mac session. 4. Make CI's macOS job require sshd. 5. Docs: CLAUDE.md, tests.md, the research notes.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Done so far: the end-to-end, sshd and setup test files in internal/local are now e2e_unix_test.go, sshd_unix_test.go and setup_unix_test.go, built for Linux and macOS. testutil.SocketDir (moved from internal/remote's socketDir, now shared, with a test of its own) makes the sshd folder, the server's home and the setup test's home under /tmp, since macOS allows a socket's path only 103 bytes. The crontab step matches 'Opened crontab' and 'Cancelled: crontab', as macOS names the copy crontab.XXXXXXXXXX; DRAFT-34 records giving that copy its plain name. Apple's cron-52 crontab.c shows that crontab -e installs nothing and removes its copy when the editor fails. CI's macOS job now sets REDIT_TEST_SSHD=/usr/sbin/sshd, and TestWorkflowRunsEndToEnd (renamed from ...OnLinux) pins the line. Tested: the Mac session ran the tests from branch rd-57: TestEditThroughSSHD passed with every edit and caller, the first run's TestSetupThroughSSH failure (its home's path too long for a socket) was fixed in be6c38f, and the full verify with REDIT_TEST_SSHD=/usr/sbin/sshd passed on the Mac (10 checks); crontab -l said no crontab before and after, and nothing was left in /tmp. WSL passed internal/local, internal/remote and internal/testutil; verify passed on this PC. Docs: .claude/rules/tests.md (the /tmp exception, macOS's crontab), CLAUDE.md (the CI line and the end-to-end file's name), docs/DESIGN.md (where the tests run), and the Update in docs/research/macos-freebsd-servers.md.
+
+Review: no blockers or bugs. Applied: testutil.SocketDir fails the test when it cannot remove its folder, as t.TempDir does; decision 0007 has a dated Update saying CI sets REDIT_TEST_SSHD on macOS too; the callers' missing-program check uses cannotRun; findSSHD's hint names the wsl command as Windows's; DRAFT-34 has a criterion to pin the full crontab lines again once the copy is named crontab. The Mac has the Command Line Tools, and the runs there went through /usr/bin/git without any dialog; a Mac without them would show Apple's install dialog from git's stub, as verify itself already would, since it runs git. Criterion 2 waits for a green macOS job on GitHub: a pull request from rd-57 runs it.
+<!-- SECTION:NOTES:END -->

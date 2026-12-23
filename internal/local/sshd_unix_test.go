@@ -56,7 +56,12 @@ func findSSHD(t *testing.T) string {
 	info, err := os.Stat(sshd) //nolint:gosec // G703: the test's own setting, or the system's sshd.
 	switch {
 	case err != nil:
-		cannotRun(t, "no sshd to run at %s: %v; go run ./internal/dev wsl brings one", sshd, err)
+		cannotRun(
+			t,
+			"no sshd to run at %s: %v; on Windows, go run ./internal/dev wsl brings one",
+			sshd,
+			err,
+		)
 	case info.Mode().Perm()&0o111 == 0:
 		cannotRun(t, "the sshd at %s cannot be run: it is not executable", sshd)
 	}
