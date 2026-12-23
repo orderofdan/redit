@@ -336,6 +336,42 @@ func TestCopiesOf(t *testing.T) {
 			[]Copy{cron},
 		},
 		{
+			"crontab by its path",
+			[]string{"/tmp/crontab.u3Xk9Q"},
+			[]string{"/usr/bin/crontab", "-e"},
+			[]Copy{cron},
+		},
+		{
+			"BusyBox's crontab, run as busybox crontab",
+			[]string{"/var/spool/cron/crontabs.4242"},
+			[]string{"busybox", "crontab", "-e"},
+			[]Copy{cron},
+		},
+		{
+			"another BusyBox applet",
+			[]string{"/var/spool/cron/crontabs.4242"},
+			[]string{"busybox", "vi"},
+			[]Copy{none},
+		},
+		{
+			"a shell without -c",
+			[]string{"/tmp/crontab.u3Xk9Q"},
+			[]string{"sh", "-x", "redit /tmp/crontab.u3Xk9Q"},
+			[]Copy{none},
+		},
+		{
+			"not a shell, with -c",
+			[]string{"/tmp/crontab.u3Xk9Q"},
+			[]string{"python3", "-c", "redit /tmp/crontab.u3Xk9Q"},
+			[]Copy{none},
+		},
+		{
+			"the user's own sh -c, a known limit",
+			[]string{"/tmp/crontab.backup"},
+			[]string{"sh", "-c", "redit /tmp/crontab.backup"},
+			[]Copy{cron},
+		},
+		{
 			"BusyBox's form, eleven digits",
 			[]string{"/var/spool/cron/crontabs.12345678901"},
 			nil,
