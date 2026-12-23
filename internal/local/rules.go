@@ -33,13 +33,24 @@ type EditorRule struct {
 	waits   bool // the editor's process stays until its window closes
 	env     []string
 	argsFor func(program string) ([]string, error)
+	// gotoArg is an option followed by the file and its line, FILE:LINE,
+	// as VS Code's --goto, for an editor without a lineArg; fileLine is the
+	// line AtLine gave it (RD-50). The colon is safe after a session copy's
+	// path on Windows, whose name core.SafeName keeps free of colons; a rule
+	// on macOS or Linux would need care, since a home folder may hold one.
+	gotoArg  string
+	fileLine int
 }
 
 // AtLine is the rule with its option to start at the line added to its
 // arguments, when it has one and the line is a line: redit sends 0 for none.
 func (r EditorRule) AtLine(line int) EditorRule {
-	if r.lineArg != "" && line > 0 {
+	switch {
+	case line <= 0:
+	case r.lineArg != "":
 		r.Args = append(slices.Clip(r.Args), r.lineArg+strconv.Itoa(line))
+	case r.gotoArg != "":
+		r.fileLine = line // groups puts it, and gotoArg, with the one file
 	}
 	return r
 }

@@ -116,7 +116,14 @@ func TestEditorForLine(t *testing.T) {
 	) {
 		t.Errorf("one file: %q", args)
 	}
+	code := (&Helper{Settings: Settings{Editor: "vscode"}}).editorFor(one)
+	if !slices.Equal(code.Args, []string{"--wait", "--new-window"}) || code.fileLine != 7 {
+		t.Errorf("VS Code with a line: %q, line %d", code.Args, code.fileLine)
+	}
 	two := proto.Message{Line: 7, Files: []proto.File{{Path: "/a"}, {Path: "/b"}}}
+	if code := (&Helper{Settings: Settings{Editor: "vscode"}}).editorFor(two); code.fileLine != 0 {
+		t.Errorf("VS Code with two files got the line %d", code.fileLine)
+	}
 	if args := h.editorFor(two).Args; !slices.Equal(args, []string{"-multiInst", "-nosession"}) {
 		t.Errorf("two files: %q", args)
 	}

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/orderofdan/redit/internal/core"
@@ -147,6 +148,24 @@ func notAProgram(program string, lookErr error) error {
 	return nil
 }
 
+// groups are the files for each start: all at once, or one per start with
+// perFile or for an editor that opens one file per start; one file with a
+// line for gotoArg comes after that option, with the line after a colon.
+func (r EditorRule) groups(files []string, perFile bool) [][]string {
+	if r.fileLine > 0 && len(files) == 1 {
+		files = []string{r.gotoArg, files[0] + ":" + strconv.Itoa(r.fileLine)}
+		return [][]string{files} // one file: a window of its own either way
+	}
+	if !perFile && !r.oneFile {
+		return [][]string{files}
+	}
+	groups := make([][]string, 0, len(files))
+	for _, file := range files {
+		groups = append(groups, []string{file})
+	}
+	return groups
+}
+
 // startArgs are the arguments before the files, for the program found: the
 // rule's, after those its program's place gives, as for VS Code.
 func (r EditorRule) startArgs(program string) ([]string, error) {
@@ -180,15 +199,8 @@ func (r EditorRule) Start(files []string, perFile bool) (wait func() error, err 
 	if err != nil {
 		return nil, err
 	}
-	groups := [][]string{files}
-	if perFile || r.oneFile {
-		groups = nil
-		for _, file := range files {
-			groups = append(groups, []string{file})
-		}
-	}
 	var started []*exec.Cmd
-	for _, group := range groups {
+	for _, group := range r.groups(files, perFile) {
 		// No context: stopping the helper must never kill the editor, which
 		// may hold the user's unsaved text.
 		//nolint:gosec,noctx // G204: it runs the editor the user configured.
