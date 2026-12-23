@@ -205,7 +205,8 @@ type Copy struct {
 	Real, Caller string
 }
 
-// copyLetters are the characters of sudoedit's and systemctl's random parts.
+// copyLetters are the characters of the random parts of sudoedit's copies
+// and of the copies mkstemp makes for crontab.
 const copyLetters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 // CopiesOf works out the real files behind a caller's temporary copies, one
@@ -219,7 +220,11 @@ const copyLetters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456
 // real name with eight random letters or digits before its extension, in the
 // order of sudoedit's files, which end its command line; so the files are
 // paired with the last arguments in order, and named only when every pair
-// fits, which also keeps two files of the same name apart.
+// fits, which also keeps two files of the same name apart. On macOS and
+// FreeBSD, the copy of crontab -e is /tmp/crontab.XXXXXXXXXX, with ten random
+// letters or digits from mkstemp, a name no other program uses; it is
+// named crontab, as Debian's own copy is, whatever started redit, since
+// crontab there runs as root and its command line cannot be read (RD-58).
 func CopiesOf(files, parentArgs []string) []Copy {
 	copies := make([]Copy, len(files))
 	switch {
@@ -235,8 +240,22 @@ func CopiesOf(files, parentArgs []string) []Copy {
 			}
 			copies[i] = Copy{Real: operands[i], Caller: "sudoedit"}
 		}
+	default:
+		for i, file := range files {
+			copies[i] = crontabCopy(file)
+		}
 	}
 	return copies
+}
+
+// crontabCopy gives the user's crontab for a copy named as the crontab of
+// macOS and FreeBSD names it, or an empty Copy.
+func crontabCopy(file string) Copy {
+	random, ok := strings.CutPrefix(file, "/tmp/crontab.")
+	if !ok || len(random) != 10 || strings.Trim(random, copyLetters) != "" {
+		return Copy{}
+	}
+	return Copy{Real: "crontab", Caller: "crontab"}
 }
 
 // systemctlCopy gives the real file of a copy named as systemctl edit names

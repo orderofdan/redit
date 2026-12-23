@@ -232,9 +232,9 @@ func callers(t *testing.T, editorRan, editor string) {
 			name: "crontab", program: "crontab",
 			command: func(*testing.T, string) (string, func(*testing.T)) { return "", func(*testing.T) {} },
 			// Debian's crontab edits crontab in a folder of its own, macOS's
-			// crontab.XXXXXXXXXX in /tmp.
-			steps:      []step{{"Opened crontab", "c"}},
-			wantStatus: exitFailed, wantLast: "Cancelled: crontab",
+			// /tmp/crontab.XXXXXXXXXX, which redit names crontab (RD-58).
+			steps:      []step{{output.Opened([]string{"crontab"}, editor, "", nil, true), "c"}},
+			wantStatus: exitFailed, wantLast: output.Cancelled([]string{"crontab"}),
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
