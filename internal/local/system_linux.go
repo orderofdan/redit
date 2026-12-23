@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,8 +16,9 @@ import (
 // settings name none: the .desktop file xdg-mime names for text/plain, found
 // in the applications folders of the XDG data folders, and started as its
 // Exec line says (docs/research/local-editors.md, Choosing the default
-// editor). One that runs in a terminal cannot be started without one, and
-// none is no editor.
+// editor). An editor a built-in rule starts is that rule, so it keeps its
+// wait, as on Windows (RD-53). One that runs in a terminal cannot be started
+// without one, and none is no editor.
 func systemEditor() (EditorRule, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -41,6 +43,9 @@ func systemEditor() (EditorRule, bool) {
 		if !ok || entry.Terminal {
 			return EditorRule{}, false
 		}
+		if r, ok := ruleForDesktop(desktop, InstalledEditors()); ok {
+			return r, true // the entry counts, its Hidden and TryExec too, but not its Exec
+		}
 		return EditorRule{
 			Display: entry.Name,
 			Program: entry.Exec[0],
@@ -49,6 +54,26 @@ func systemEditor() (EditorRule, bool) {
 		}, true
 	}
 	return EditorRule{}, false
+}
+
+// desktopRules are the desktop file IDs of editors a built-in rule starts:
+// VS Code's .deb and .rpm install code.desktop and its snap code_code.desktop,
+// whose Exec lines start VS Code without --wait, so neither waits for the
+// file's tab (RD-53).
+var desktopRules = map[string]string{"code.desktop": "vscode", "code_code.desktop": "vscode"}
+
+// ruleForDesktop is the installed built-in rule desktopRules names for a
+// desktop file ID, if there is one.
+func ruleForDesktop(id string, installed []EditorRule) (EditorRule, bool) {
+	name, ok := desktopRules[id]
+	if !ok {
+		return EditorRule{}, false
+	}
+	i := slices.IndexFunc(installed, func(r EditorRule) bool { return r.Name == name })
+	if i < 0 {
+		return EditorRule{}, false
+	}
+	return installed[i], true
 }
 
 // systemEditorNote is said with the system's editor; Linux needs none.
