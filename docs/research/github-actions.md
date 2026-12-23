@@ -57,3 +57,7 @@ Researched from GitHub's documentation and checked on the Windows 11 PC with Go 
 - Go 1.24 and later set the main module's version from the VCS tag, with `+dirty` for uncommitted changes ([Go 1.24 release notes](https://go.dev/doc/go1.24)). Checked here in a separate clone: a lightweight tag `v0.0.7` and an annotated tag `v0.0.8` on HEAD each gave `Version: redit-local 0.0.7, commit 0e7e8f02ec2d.` and `0.0.8`, and with no tag on HEAD the build said a development build.
 
 Not tested: the workflow on GitHub, until the first release.
+
+## Update 2026-12-22, a FreeBSD job (RD-52.3)
+
+GitHub has no FreeBSD runner, so verify.yml has a job that boots FreeBSD 14.3 in a virtual machine on ubuntu-latest with [vmactions/freebsd-vm](https://github.com/vmactions/freebsd-vm) v1.6.1 (2026-12-13), pinned to its commit like the other actions, fetches the Go of go.mod's toolchain line from go.dev, and runs the tests of redit's packages, the ones verify builds for FreeBSD; a test keeps both in step. How long the machine takes to boot is not stated by the action; the job allows 30 minutes.

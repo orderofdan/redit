@@ -192,3 +192,21 @@ func TestDependabotUpdatesActions(t *testing.T) {
 		"    cooldown:\n      default-days: 7\n",
 	})
 }
+
+// redit's tests run on FreeBSD in a virtual machine, with the Go that go.mod
+// names and redit's packages, the ones verify builds for FreeBSD (RD-52.3).
+func TestWorkflowRunsFreeBSD(t *testing.T) {
+	gomod, err := os.ReadFile(repoFile(t, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	toolchain := regexp.MustCompile(`(?m)^toolchain go(\S+)$`).FindSubmatch(gomod)
+	if toolchain == nil {
+		t.Fatal("go.mod names no toolchain")
+	}
+	wantLines(t, "the workflow", readWorkflow(t), []string{
+		"      - uses: vmactions/freebsd-vm@",
+		"https://go.dev/dl/go" + string(toolchain[1]) + ".freebsd-amd64.tar.gz",
+		"go test -count=1 " + strings.Join(serverPackages, " "),
+	})
+}
