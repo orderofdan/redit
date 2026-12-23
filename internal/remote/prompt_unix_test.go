@@ -3,6 +3,9 @@
 package remote
 
 import (
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"syscall"
 	"testing"
@@ -239,5 +242,27 @@ func TestAskClosed(t *testing.T) {
 	buf := make([]byte, 16)
 	if n, err := slave.Read(buf); err != nil || string(buf[:n]) != "y\n" {
 		t.Errorf("the next reader got %q, error %v; want the typed line", buf[:n], err)
+	}
+}
+
+// What a terminal gives when its connection dropped ends the input, on each
+// system: EIO on Linux and macOS, ENXIO on FreeBSD, where restoring the
+// terminal's mode after the end failed with it (RD-54).
+func TestInputEnded(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		err  error
+		want bool
+	}{
+		{io.EOF, true},
+		{os.ErrClosed, true},
+		{fmt.Errorf("read: %w", syscall.EIO), true},
+		{fmt.Errorf("restore: %w", syscall.ENXIO), true},
+		{syscall.EBADF, false},
+		{errors.New("other"), false},
+	} {
+		if got := inputEnded(tt.err); got != tt.want {
+			t.Errorf("%v: got %v, want %v", tt.err, got, tt.want)
+		}
 	}
 }
