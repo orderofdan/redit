@@ -18,7 +18,9 @@ import (
 // The option lineArg starts the editor at a line, followed by the number with
 // no space, such as Notepad++'s -n; it is "" for an editor without one. A
 // rule that waits is an editor whose process stays until its window closes,
-// so closing it applies (decision 0005).
+// so closing it applies (decision 0005). A rule may also need variables in
+// the editor's environment, and arguments that depend on where its program
+// was found, which come first.
 type EditorRule struct {
 	Name    string
 	Display string
@@ -29,6 +31,8 @@ type EditorRule struct {
 	oneFile bool
 	lineArg string
 	waits   bool // the editor's process stays until its window closes
+	env     []string
+	argsFor func(program string) ([]string, error)
 }
 
 // AtLine is the rule with its option to start at the line added to its

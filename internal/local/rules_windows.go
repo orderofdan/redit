@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/orderofdan/redit/internal/core"
+
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -139,7 +141,51 @@ func rules() []EditorRule {
 			waits:   true,
 			places:  nppPlaces(),
 		},
+		{
+			// Code.exe run as Node on VS Code's own cli.js, as bin\code.cmd
+			// does, since a batch file is never started; cli.js waits for the
+			// files' tabs, where Code.exe alone may not (RD-49).
+			Name: "vscode", Display: "Visual Studio Code", exe: "Code.exe",
+			Args:    []string{"--wait", "--new-window"},
+			waits:   true,
+			places:  vscodePlaces(),
+			env:     []string{"ELECTRON_RUN_AS_NODE=1", "VSCODE_DEV="},
+			argsFor: vscodeCLI,
+		},
 	}
+}
+
+// vscodePlaces are where VS Code's per-user installer puts it, then its
+// installer for all users.
+func vscodePlaces() []string {
+	places := []string{
+		filepath.Join(envOr("ProgramFiles", `C:\Program Files`), "Microsoft VS Code", "Code.exe"),
+	}
+	if local := os.Getenv("LOCALAPPDATA"); local != "" {
+		places = append(
+			[]string{filepath.Join(local, "Programs", "Microsoft VS Code", "Code.exe")},
+			places...)
+	}
+	return places
+}
+
+// vscodeCLI is the first argument for VS Code found at program: its cli.js,
+// as its bin\code.cmd names it, or where older releases kept it.
+func vscodeCLI(program string) ([]string, error) {
+	dir := filepath.Dir(program)
+	rel := core.VSCodeCLIDefault
+	//nolint:gosec // G304: the code.cmd beside the VS Code the rule found.
+	if text, err := os.ReadFile(filepath.Join(dir, "bin", "code.cmd")); err == nil {
+		if found, ok := core.VSCodeCLI(string(text)); ok {
+			rel = found
+		}
+	}
+	cli := filepath.Join(dir, rel)
+	//nolint:gosec // G703: a file beside the VS Code the rule found, as its own code.cmd names it.
+	if info, err := os.Stat(cli); err != nil || !info.Mode().IsRegular() {
+		return nil, errNoVSCodeCLI
+	}
+	return []string{cli}, nil
 }
 
 // nppPlaces are where Notepad++'s 64-bit and 32-bit installers put it, then

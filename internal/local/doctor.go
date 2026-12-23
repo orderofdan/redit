@@ -145,6 +145,9 @@ func (d *Doctor) login(s Settings) {
 func (d *Doctor) editor(s Settings) {
 	rule := s.ChosenEditor()
 	program, err := rule.Locate()
+	if err == nil {
+		_, err = rule.startArgs(program) // what Start reads first, such as VS Code's cli.js
+	}
 	if launchErr, ok := errors.AsType[*LaunchError](err); ok {
 		d.problem(launchErr.Problem(d.SettingsFile))
 		return

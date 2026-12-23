@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
 
 	"golang.org/x/sys/windows/registry"
@@ -39,7 +40,7 @@ func TestRulesOnWindows(t *testing.T) {
 	if want := []string{"-multiInst", "-nosession"}; !slices.Equal(npp.Args, want) {
 		t.Errorf("notepad++'s arguments: %q", npp.Args)
 	}
-	if names := RuleNames(); !slices.Equal(names, []string{"notepad", "notepad++"}) {
+	if names := RuleNames(); !slices.Equal(names, []string{"notepad", "notepad++", "vscode"}) {
 		t.Errorf("rule names %q", names)
 	}
 	if Rule("vi") != nil {
@@ -138,6 +139,7 @@ func TestStoreNotepad(t *testing.T) {
 func TestEditorFor(t *testing.T) {
 	t.Parallel()
 	nppExe := `C:\Program Files\Notepad++\notepad++.exe`
+	codeExe := `C:\Users\u\AppData\Local\Programs\Microsoft VS Code\Code.exe`
 	all := func() []EditorRule {
 		return []EditorRule{
 			{
@@ -153,10 +155,18 @@ func TestEditorFor(t *testing.T) {
 				waits:   true,
 				places:  []string{nppExe},
 			},
+			{
+				Name:    "vscode",
+				Display: "Visual Studio Code",
+				waits:   true,
+				places:  []string{codeExe},
+				env:     []string{"ELECTRON_RUN_AS_NODE=1"},
+				argsFor: vscodeCLI,
+			},
 		}
 	}
 	none := func(string) []string { return nil }
-	installed := func(path string) bool { return strings.EqualFold(path, nppExe) }
+	installed := func(path string) bool { return strings.EqualFold(path, nppExe) || strings.EqualFold(path, codeExe) }
 	tests := []struct {
 		name, exe string
 		err       error
@@ -164,6 +174,7 @@ func TestEditorFor(t *testing.T) {
 	}{
 		{"Notepad++", `C:\PROGRAM FILES\Notepad++\NOTEPAD++.EXE`, nil, "notepad++"},
 		{"classic Notepad", `C:\WINDOWS\system32\NOTEPAD.EXE`, nil, "notepad"},
+		{"VS Code", codeExe, nil, "vscode"},
 		{
 			"the Store Notepad",
 			`C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11\Notepad\Notepad.exe`,
@@ -188,6 +199,16 @@ func TestEditorFor(t *testing.T) {
 	}
 	if npp := editorFor(nppExe, nil, all(), none, installed); !npp.waits || len(npp.Args) != 1 {
 		t.Errorf("Notepad++ lost its rule's options or wait: %+v", npp)
+	}
+	if code := editorFor(
+		codeExe,
+		nil,
+		all(),
+		none,
+		installed,
+	); code.argsFor == nil ||
+		len(code.env) != 1 {
+		t.Errorf("VS Code lost its rule's cli.js or environment: %+v", code)
 	}
 	if exe, err := assocExecutable(
 		".txt",
@@ -225,5 +246,87 @@ func TestAssocWhileWinRTComesAndGoes(t *testing.T) {
 		if _, err := assocExecutable(".txt"); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// VS Code's rule runs Code.exe on its cli.js with --wait and --new-window,
+// as Node, from where its per-user installer puts it, then its installer for
+// all users; it waits for the files' tabs (RD-49).
+func TestVSCodeRule(t *testing.T) {
+	local := t.TempDir()
+	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("ProgramFiles", `C:\Program Files`)
+	vscode := Rule("vscode")
+	if vscode == nil {
+		t.Fatal("no vscode rule")
+	}
+	want := []string{
+		filepath.Join(
+			local,
+			"Programs",
+			"Microsoft VS Code",
+			"Code.exe",
+		),
+		`C:\Program Files\Microsoft VS Code\Code.exe`,
+	}
+	if !slices.Equal(vscode.places, want) || vscode.Display != "Visual Studio Code" ||
+		!vscode.waits ||
+		!slices.Equal(vscode.Args, []string{"--wait", "--new-window"}) ||
+		!slices.Equal(vscode.env, []string{"ELECTRON_RUN_AS_NODE=1", "VSCODE_DEV="}) ||
+		vscode.argsFor == nil {
+		t.Errorf("vscode: %+v", vscode)
+	}
+}
+
+// VS Code's cli.js is where its bin\code.cmd says, in a folder for each
+// release, or where older releases kept it; without one, VS Code is not
+// started.
+func TestVSCodeCLI(t *testing.T) {
+	t.Parallel()
+	install := func(t *testing.T, codeCmd, cli string) string {
+		t.Helper()
+		dir := t.TempDir()
+		files := map[string]string{filepath.Join(dir, "Code.exe"): ""}
+		if codeCmd != "" {
+			files[filepath.Join(dir, "bin", "code.cmd")] = codeCmd
+		}
+		if cli != "" {
+			files[filepath.Join(dir, cli)] = ""
+		}
+		writeFiles(t, files)
+		return filepath.Join(dir, "Code.exe")
+	}
+	versioned := `"%~dp0..\Code.exe" "%~dp0..\1a2b3c4d5e\resources\app\out\cli.js" %*`
+	for name, tt := range map[string]struct{ codeCmd, cli string }{
+		"a folder for the release": {versioned, `1a2b3c4d5e\resources\app\out\cli.js`},
+		"an older release":         {"", `resources\app\out\cli.js`},
+	} {
+		program := install(t, tt.codeCmd, tt.cli)
+		args, err := vscodeCLI(program)
+		if want := filepath.Join(
+			filepath.Dir(program),
+			tt.cli,
+		); err != nil ||
+			!slices.Equal(args, []string{want}) {
+			t.Errorf("%s: %q, %v; want %s", name, args, err, want)
+		}
+	}
+	if _, err := vscodeCLI(install(t, versioned, "")); !errors.Is(err, errNoVSCodeCLI) {
+		t.Errorf("no cli.js: %v", err)
+	}
+}
+
+// doctor reads VS Code's cli.js as starting it would, so a VS Code without
+// it is a problem there, with what to do, not an OK that fails at the first
+// edit.
+func TestDoctorVSCodeWithoutCLI(t *testing.T) {
+	local := t.TempDir()
+	t.Setenv("LOCALAPPDATA", local)
+	program := filepath.Join(local, "Programs", "Microsoft VS Code", "Code.exe")
+	writeFiles(t, map[string]string{program: ""})
+	d := doctorFor(t, 1, nil, "")
+	d.editor(Settings{Editor: "vscode"})
+	if want := output.EditorNoVSCodeCLI(program, d.SettingsFile) + "\n"; d.errs.String() != want {
+		t.Errorf("doctor said %q, want %q", d.errs.String(), want)
 	}
 }

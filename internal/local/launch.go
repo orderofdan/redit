@@ -68,6 +68,8 @@ var (
 	// A plain file the user may not run, on macOS and Linux, which
 	// LookPath reports as permission denied.
 	errNotRunnable = errors.New("the editor is a file you may not run")
+	// A VS Code without the cli.js its bin\code.cmd names (RD-49).
+	errNoVSCodeCLI = errors.New("VS Code has no cli.js where its bin\\code.cmd says")
 )
 
 // Problem is the line redit-local prints for an editor it could not start,
@@ -82,6 +84,8 @@ func (e *LaunchError) Problem(settingsFile string) string {
 		return output.EditorIsFolder(e.Program, settingsFile)
 	case errors.Is(e.Err, errNotRunnable):
 		return output.EditorNotRunnable(e.Program, settingsFile)
+	case errors.Is(e.Err, errNoVSCodeCLI):
+		return output.EditorNoVSCodeCLI(e.Program, settingsFile)
 	case e.NotFound && filepath.Base(e.Program) == e.Program:
 		return output.EditorNotOnPath(e.Program, settingsFile)
 	case e.NotFound:
@@ -143,6 +147,19 @@ func notAProgram(program string, lookErr error) error {
 	return nil
 }
 
+// startArgs are the arguments before the files, for the program found: the
+// rule's, after those its program's place gives, as for VS Code.
+func (r EditorRule) startArgs(program string) ([]string, error) {
+	if r.argsFor == nil {
+		return r.Args, nil
+	}
+	first, err := r.argsFor(program)
+	if err != nil {
+		return nil, &LaunchError{Editor: r, Program: program, Err: err}
+	}
+	return slices.Concat(first, r.Args), nil
+}
+
 // Start starts the editor on the files: its exact program and arguments, then
 // each file's real path, never "open with the default app", which on Windows
 // shows a "Pick an app" dialog for .conf and files without an extension. With
@@ -159,6 +176,10 @@ func (r EditorRule) Start(files []string, perFile bool) (wait func() error, err 
 	if err != nil {
 		return nil, err
 	}
+	args, err := r.startArgs(program)
+	if err != nil {
+		return nil, err
+	}
 	groups := [][]string{files}
 	if perFile || r.oneFile {
 		groups = nil
@@ -171,8 +192,11 @@ func (r EditorRule) Start(files []string, perFile bool) (wait func() error, err 
 		// No context: stopping the helper must never kill the editor, which
 		// may hold the user's unsaved text.
 		//nolint:gosec,noctx // G204: it runs the editor the user configured.
-		cmd := exec.Command(startPath(program), slices.Concat(r.Args, group)...)
+		cmd := exec.Command(startPath(program), slices.Concat(args, group)...)
 		cmd.SysProcAttr = detached()
+		if len(r.env) > 0 {
+			cmd.Env = append(os.Environ(), r.env...)
+		}
 		if err = cmd.Start(); err != nil {
 			err = &LaunchError{Editor: r, Program: program, Err: err}
 			break
