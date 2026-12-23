@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"path"
+	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -13,7 +16,45 @@ var (
 		"linux/amd64", "linux/arm64", "windows/amd64",
 		"windows/arm64", "darwin/amd64", "darwin/arm64",
 	}
+	// The serverTargets run only redit, as servers, never redit-local, so
+	// only serverPackages are linted and built for them (RD-52).
+	serverTargets  = []string{"freebsd/amd64", "freebsd/arm64"}
+	serverPackages = []string{
+		"./cmd/redit/...", "./internal/remote/...", "./internal/core/...", "./internal/proto/...",
+		"./internal/output/...", "./internal/idle/...",
+	}
 )
+
+// allSystems are those redit-local and redit run on, then those only redit
+// runs on (RD-52).
+func allSystems() []string {
+	return slices.Concat(lintSystems, serverSystems())
+}
+
+// inServerPackages says whether a source file's folder is one of
+// serverPackages, which alone are built and analysed for serverTargets.
+func inServerPackages(file string) bool {
+	dir := path.Dir(filepath.ToSlash(file))
+	for _, pkg := range serverPackages {
+		root := strings.TrimSuffix(strings.TrimPrefix(pkg, "./"), "/...")
+		if dir == root || strings.HasPrefix(dir, root+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// serverSystems are the systems of serverTargets, each once.
+func serverSystems() []string {
+	var systems []string
+	for _, target := range serverTargets {
+		goos, _, _ := strings.Cut(target, "/")
+		if !slices.Contains(systems, goos) {
+			systems = append(systems, goos)
+		}
+	}
+	return systems
+}
 
 // coverProfile is where the tests write coverage for the coverage check.
 const coverProfile = ".tools/cover.out"
@@ -39,6 +80,10 @@ func lintEachSystem(ctx context.Context, e *env) error {
 		}
 		cmds = append(cmds, command{args: append(args, "./..."), env: []string{"GOOS=" + goos}})
 	}
+	for _, goos := range serverSystems() {
+		args := append([]string{toolPath(lintTool), "run"}, serverPackages...)
+		cmds = append(cmds, command{args: args, env: []string{"GOOS=" + goos}})
+	}
 	return runAll(ctx, e.r, cmds)
 }
 
@@ -50,6 +95,13 @@ func buildEachTarget(ctx context.Context, e *env) error {
 		goos, goarch, _ := strings.Cut(target, "/")
 		cmds = append(cmds, command{
 			args: []string{"go", "build", "./..."},
+			env:  []string{"CGO_ENABLED=0", "GOOS=" + goos, "GOARCH=" + goarch},
+		})
+	}
+	for _, target := range serverTargets {
+		goos, goarch, _ := strings.Cut(target, "/")
+		cmds = append(cmds, command{
+			args: append([]string{"go", "build"}, serverPackages...),
 			env:  []string{"CGO_ENABLED=0", "GOOS=" + goos, "GOARCH=" + goarch},
 		})
 	}

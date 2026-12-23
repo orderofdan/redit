@@ -1,6 +1,9 @@
 package main
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 // A check is one step of verify.
 type check struct {
@@ -39,8 +42,8 @@ func checks(fast bool) []check {
 		{"module files", checkModules},
 		{"lint configuration", runTool(lintTool, "config", "verify")},
 		{"formatting", runTool(lintTool, "fmt", "--diff", "./...")},
-		{"lint for " + speakList(lintSystems), lintEachSystem},
-		{"builds for " + speakList(buildTargets), buildEachTarget},
+		{"lint for " + speakList(allSystems()), lintEachSystem},
+		{"builds for " + speakList(slices.Concat(buildTargets, serverTargets)), buildEachTarget},
 	}
 	if fast {
 		return append(list,

@@ -241,9 +241,12 @@ const lookWhy = "Look at redit-local on your computer for why"
 // setupAgain is the next step when the keys on the two sides do not match.
 const setupAgain = "Run redit-local setup for this server again on your computer."
 
-// NotLinux says redit was started on a system it does not run on.
-func NotLinux() string {
-	return problem("redit runs on Linux servers only", "On your own computer, use redit-local.")
+// NotServerSystem says redit was started on a system it does not run on.
+func NotServerSystem() string {
+	return problem(
+		"redit runs on Linux, macOS and FreeBSD servers only",
+		"On your own computer, use redit-local.",
+	)
 }
 
 // NoTerminal says redit cannot ask whether to apply.

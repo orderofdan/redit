@@ -39,7 +39,7 @@ type deadFunc struct {
 // something, so its output decides.
 func checkDeadCode(ctx context.Context, e *env) error {
 	found := map[string]*deadFunc{}
-	for _, goos := range lintSystems {
+	for _, goos := range allSystems() {
 		if err := collectDeadcode(ctx, e.r, goos, found); err != nil {
 			return err
 		}
@@ -63,8 +63,12 @@ func checkDeadCode(ctx context.Context, e *env) error {
 
 // collectDeadcode runs deadcode for one system and adds what it reports to found.
 func collectDeadcode(ctx context.Context, r runner, goos string, found map[string]*deadFunc) error {
+	programs := []string{"./cmd/...", "./internal/dev"}
+	if !slices.Contains(lintSystems, goos) {
+		programs = []string{"./cmd/redit"} // a server system, which runs redit alone
+	}
 	out, err := r.run(ctx, command{
-		args: []string{toolPath(deadcodeTool), "-json", "./cmd/...", "./internal/dev"},
+		args: append([]string{toolPath(deadcodeTool), "-json"}, programs...),
 		env:  []string{"GOOS=" + goos},
 	})
 	if err != nil {
@@ -88,12 +92,16 @@ func collectDeadcode(ctx context.Context, r runner, goos string, found map[strin
 }
 
 // deadWhereBuilt says whether every system whose build includes the function's
-// file reported it.
+// file reported it; a server system counts only for redit's packages, the
+// only ones it analyses.
 func deadWhereBuilt(f *deadFunc) (bool, error) {
 	dir, name := filepath.Split(filepath.FromSlash(f.file))
-	for _, goos := range lintSystems {
+	for _, goos := range allSystems() {
 		if slices.Contains(f.systems, goos) {
 			continue
+		}
+		if !slices.Contains(lintSystems, goos) && !inServerPackages(f.file) {
+			continue // a server system analyses redit's packages only, so it has no say
 		}
 		bctx := build.Default
 		bctx.GOOS = goos

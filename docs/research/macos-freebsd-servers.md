@@ -45,4 +45,4 @@ GitHub's macOS runners have `/usr/sbin/sshd`, and sshd 9.8 and later needs Apple
 
 ## Not confirmed
 
-LOCAL_PEERPID naming the right sshd process on macOS; launchd's per-connection sshd; `sha256sum` on macOS 13; `-d` with older macOS base64; FreeBSD 13's `b64decode`; an unprivileged sshd on GitHub's macOS runners; the FreeBSD VM's time; `KINFO_PROC_SIZE`.
+LOCAL_PEERPID naming the right sshd process on macOS, which answers only while the other end is connected (XNU's uipc_ctloutput gives ENOTCONN otherwise), unlike Linux and FreeBSD; FreeBSD with `security.bsd.see_other_uids=0`, where kern.proc.pid and kern.proc.args fail for root's sudo, so under sudoedit the ancestor check fails and the copies keep sudoedit's names; launchd's per-connection sshd; `sha256sum` on macOS 13; `-d` with older macOS base64; FreeBSD 13's `b64decode`; an unprivileged sshd on GitHub's macOS runners; the FreeBSD VM's time; `KINFO_PROC_SIZE`, which redit takes as 1088 on 64-bit and checks.

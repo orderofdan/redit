@@ -47,6 +47,9 @@ func TestCheckDeadCodeReportsWhatIsDeadWhereverItIsBuilt(t *testing.T) {
 		"GOOS=linux": deadJSON(t, "unused internal/dev/x.go", "windowsOnly internal/dev/x.go",
 			"linuxDead internal/dev/x_linux.go"),
 		"GOOS=darwin": deadJSON(t, "unused internal/dev/x.go", "windowsOnly internal/dev/x.go"),
+		// FreeBSD's run sees only redit's packages, so it reports nothing in
+		// internal/dev, and that must not save unused there.
+		"GOOS=freebsd": deadJSON(t),
 	}
 	r := &fakeRunner{
 		respond: func(c command) ([]byte, error) { return []byte(perSystem[c.env[0]]), nil },
@@ -69,7 +72,7 @@ func TestCheckDeadCodePassesWhenNothingIsDead(t *testing.T) {
 	if err := checkDeadCode(t.Context(), e); err != nil {
 		t.Error(err)
 	}
-	if len(r.calls) != len(lintSystems) {
+	if len(r.calls) != len(allSystems()) {
 		t.Errorf("ran deadcode %d times, want once per system", len(r.calls))
 	}
 }
