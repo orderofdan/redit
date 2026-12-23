@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"strconv"
@@ -64,6 +65,7 @@ type stopper struct {
 	port         int
 	settingsFile string
 	key          []byte
+	noKey        error // this computer has no key yet, so nothing it started can be running
 	stopFile     string
 	sessions     string // the sessions folder, where the copies of open files stay
 	out, errs    io.Writer
@@ -84,7 +86,14 @@ func RunStop(ctx context.Context, out, errs io.Writer) int {
 		// file proves this computer (decision 0010), and a helper that runs
 		// must stay stoppable.
 		var readErr error
-		if s.key, _, readErr = readKey(f.key); readErr != nil {
+		s.key, _, readErr = readKey(f.key)
+		switch {
+		case errors.Is(readErr, fs.ErrNotExist):
+			s.noKey = &KeyError{
+				File: f.key,
+				Err:  readErr,
+			} // a problem only when something answers; run checks
+		case readErr != nil:
 			err = &KeyError{File: f.key, Err: readErr}
 		}
 	}
@@ -101,8 +110,19 @@ func RunStop(ctx context.Context, out, errs io.Writer) int {
 	return s.run(ctx)
 }
 
-// run connects, asks, and says how it went.
+// run connects, asks, and says how it went. Without a key, nothing answering
+// on the port is the usual Not running, and something answering is the
+// missing key (RD-48).
 func (s stopper) run(ctx context.Context) int {
+	if s.noKey != nil {
+		switch {
+		case s.gone(ctx):
+			return sayDone(s.out, output.StopNotRunning(s.port))
+		case ctx.Err() != nil:
+			return exitFailed
+		}
+		return sayProblem(s.errs, startProblem(s.noKey, s.settingsFile))
+	}
 	c, err := connectHelper(ctx, s.port, s.key)
 	if c.raw == nil {
 		if ctx.Err() != nil {
@@ -131,10 +151,10 @@ func (s stopper) run(ctx context.Context) int {
 	}
 }
 
-// gone says whether nothing answers on the port any more: a helper that
-// closed a stop's connection without an answer stopped meanwhile, as when
-// two stops come at once or Ctrl+C stopped it, rather than being another
-// program.
+// gone says whether nothing answers on the port: with no key, so nothing
+// this computer started can be running; or after a helper closed a stop's
+// connection without an answer, when it stopped meanwhile, as when two stops
+// come at once or Ctrl+C stopped it, rather than being another program.
 func (s stopper) gone(ctx context.Context) bool {
 	raw, err := dialHelper(ctx, s.port)
 	if err == nil {

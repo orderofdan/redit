@@ -3,6 +3,7 @@ package local
 import (
 	"crypto/rand"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -354,6 +355,25 @@ func TestStopNotRunning(t *testing.T) {
 	says(t, out, output.StopNotRunning(port))
 }
 
+// A computer with no key yet cannot have a helper of its own running: with
+// nothing on the port it is Not running, as usual, and with something there
+// the missing key is the problem (RD-48).
+func TestStopNoKey(t *testing.T) { // not parallel: startHelper sets the environment
+	noKey := &KeyError{File: "key", Err: fs.ErrNotExist}
+	port := freePort(t)
+	s, out, _ := newStopper(port, nil, "none")
+	s.noKey = noKey
+	stopWith(t, s, exitOK)
+	says(t, out, output.StopNotRunning(port))
+
+	h := startHelper(t)
+	s, _, errs := newStopper(h.port(t), nil, h.stopFile)
+	s.noKey = noKey
+	stopWith(t, s, exitFailed)
+	says(t, errs, startProblem(noKey, "s.toml"))
+	h.stillServes(t)
+}
+
 // A program that does not pass the handshake is not asked anything, and
 // each kind is said: another key, another version, not redit-local at all.
 func TestStopOtherPrograms(t *testing.T) {
@@ -478,6 +498,28 @@ func TestMainStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	shareWithOthers(t, keyFile)
+	out := new(strings.Builder)
+	if status := Main([]string{"stop"}, strings.NewReader(""), out, out); status != exitOK {
+		t.Errorf("status %d: %s", status, out)
+	}
+	if got, want := out.String(), output.StopNotRunning(port)+"\n"; got != want {
+		t.Errorf("said %q, want %q", got, want)
+	}
+}
+
+// On a computer with no key yet, redit-local stop says Not running, read from
+// the real places, where the key file is missing (RD-48).
+func TestMainStopNoKey(t *testing.T) {
+	placesIn(t)
+	port := freePort(t)
+	writeSetup(t, port)
+	keyFile, err := KeyFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(keyFile); err != nil {
+		t.Fatal(err)
+	}
 	out := new(strings.Builder)
 	if status := Main([]string{"stop"}, strings.NewReader(""), out, out); status != exitOK {
 		t.Errorf("status %d: %s", status, out)
