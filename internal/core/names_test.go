@@ -293,6 +293,7 @@ func TestCopiesOf(t *testing.T) {
 			[]Copy{none},
 		},
 		{"crontab's form, nine letters", []string{"/tmp/crontab.Ab3dE6gH9"}, nil, []Copy{none}},
+		{"crontab's form, eleven letters", []string{"/tmp/crontab.Ab3dE6gH9zX"}, nil, []Copy{none}},
 		{"crontab's form, not a letter", []string{"/tmp/crontab.Ab3dE6gH9_"}, nil, []Copy{none}},
 		{
 			"crontab's form, another folder",

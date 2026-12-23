@@ -842,7 +842,10 @@ func (s *session) fail(err error) int {
 }
 
 // displayPath is the file's absolute path for the helper to show, made
-// printable and short enough as the protocol requires.
+// printable and short enough as the protocol requires. A caller's copy named
+// by a bare name, such as crontab (core.CopiesOf), becomes that name in
+// redit's working folder, a path that only shows when two files in a session
+// share the name, since the helper names each file by its base name.
 func displayPath(file string) string {
 	if abs, err := filepath.Abs(file); err == nil {
 		file = abs

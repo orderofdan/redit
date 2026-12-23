@@ -166,6 +166,7 @@ func TestKeptState(t *testing.T) {
 		},
 		{"cut off", "ne", "", nil, keptCut},
 		{"a caller's copy", "ne", "/etc/hosts", nil, keptCopyOnly},
+		{"crontab's copy, shown by a bare name", "ne", "crontab", nil, keptCopyOnly},
 		{"gone", "ne", "", func(_ *testing.T, file string) { _ = os.Remove(file) }, keptGone},
 		{"replaced", "ne", "", func(t *testing.T, file string) {
 			t.Helper()

@@ -1893,6 +1893,24 @@ func TestEditHelperStopsDuringQuestion(t *testing.T) {
 	}
 }
 
+// crontab's copy on macOS and FreeBSD is named crontab, by a bare name that
+// is never a path redit opens, and the Opened line says crontab alone, as on
+// Debian (RD-58).
+func TestNameCrontabCopy(t *testing.T) {
+	t.Parallel()
+	file := "/tmp/crontab.Ab3dE6gH9z"
+	n := nameFiles([]string{file}, nil)
+	want := []core.Copy{{Real: "crontab", Caller: "crontab"}}
+	if !slices.Equal(n.shown, []string{"crontab"}) || !slices.Equal(n.names, []string{"crontab"}) ||
+		!slices.Equal(n.copies, want) {
+		t.Fatalf("shown %q, names %q, copies %+v", n.shown, n.names, n.copies)
+	}
+	got := output.Opened(n.names, "Notepad++", "", n.copies, false)
+	if want := "Opened crontab in Notepad++. Press Enter to apply, or C to cancel."; got != want {
+		t.Errorf("said %q, want %q", got, want)
+	}
+}
+
 // As many files as redit opens at once are read, none refused for their
 // number.
 func TestReadMostFiles(t *testing.T) {

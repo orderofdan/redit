@@ -17,6 +17,12 @@ func TestKeptRecord(t *testing.T) {
 	if got, ok := ParseKeptRecord(r.Format()); !ok || got != r {
 		t.Errorf("read back %+v, %v", got, ok)
 	}
+	// crontab's copy on macOS and FreeBSD is shown by a bare name (RD-58).
+	cron := r
+	cron.File, cron.Shown = "/tmp/crontab.Ab3dE6gH9z", "crontab"
+	if got, ok := ParseKeptRecord(cron.Format()); !ok || got != cron {
+		t.Errorf("read back %+v, %v", got, ok)
+	}
 	good := r.Format()
 	for name, text := range map[string]string{
 		"empty":             "",
