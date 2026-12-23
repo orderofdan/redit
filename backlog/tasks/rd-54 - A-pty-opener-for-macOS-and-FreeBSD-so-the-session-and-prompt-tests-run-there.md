@@ -1,7 +1,7 @@
 ---
-id: DRAFT-35
+id: RD-54
 title: A pty opener for macOS and FreeBSD, so the session and prompt tests run there
-status: Draft
+status: To Do
 assignee: []
 created_date: '2026-12-23T03:17:26Z'
 labels: []

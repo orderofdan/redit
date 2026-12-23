@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- On Linux, when the desktop's default editor for text is Visual Studio Code, redit-local starts it with its own wait, so closing the file's tab applies the edit. redit-local run no longer suggests redit-local editor when that would offer only the editor already in use.
 - redit works on macOS and FreeBSD servers as well as Linux ones, and redit-local setup installs the right redit on each.
 - redit-local has Visual Studio Code as a built-in editor on Windows, macOS and Linux, `editor = "vscode"`, which opens at the line a program such as `systemctl edit` asks for when it edits one file, and closing the file's tab applies the edit.
 - redit-local setup offers to let the server's sshd replace a socket an earlier connection left, for you only, so plain ssh always reaches redit-local; it makes the change as root through sudo, which asks for your password itself, checks it, and undoes it unless a new login works, in a file of your own, so each person on a shared server gets theirs, and doctor HOST says whether it is on.

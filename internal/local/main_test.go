@@ -236,7 +236,7 @@ func TestDefaultLine(t *testing.T) {
 		"Notepad",
 		"s.toml",
 		systemEditorNote,
-		len(InstalledEditors()) > 0,
+		otherEditor(InstalledEditors(), "notepad"),
 	); got != want {
 		t.Errorf("nothing chosen: %q, want %q", got, want)
 	}
@@ -244,6 +244,32 @@ func TestDefaultLine(t *testing.T) {
 		if got := defaultLine(chosen, "s.toml"); got != "" {
 			t.Errorf("%+v chosen: said %q", chosen, got)
 		}
+	}
+}
+
+// The run's line offers redit-local editor only when it has an editor other
+// than the system's own, so not when VS Code is the default and the only one
+// installed (RD-53).
+func TestOtherEditor(t *testing.T) {
+	t.Parallel()
+	vscode, notepad := EditorRule{Name: "vscode"}, EditorRule{Name: "notepad"}
+	for _, tt := range []struct {
+		name      string
+		installed []EditorRule
+		system    string
+		want      bool
+	}{
+		{"none installed", nil, "", false},
+		{"only the default", []EditorRule{vscode}, "vscode", false},
+		{"another", []EditorRule{notepad, vscode}, "vscode", true},
+		{"the default is no rule", []EditorRule{vscode}, "", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := otherEditor(tt.installed, tt.system); got != tt.want {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 

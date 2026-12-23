@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -276,8 +277,14 @@ func defaultLine(s Settings, settingsFile string) string {
 		s.ChosenEditor().Display,
 		settingsFile,
 		systemEditorNote,
-		len(InstalledEditors()) > 0, // redit-local editor has one to offer
+		otherEditor(InstalledEditors(), s.systemName()),
 	)
+}
+
+// otherEditor says whether redit-local editor has an editor to offer besides
+// the system's own, the rule named system, or none, which nothing is named.
+func otherEditor(installed []EditorRule, system string) bool {
+	return slices.ContainsFunc(installed, func(r EditorRule) bool { return r.Name != system })
 }
 
 // notifyWait is how long redit-local run waits, as it ends, for the
