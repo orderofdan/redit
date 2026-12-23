@@ -38,16 +38,27 @@ func Errors() io.Writer {
 // errors, which may hold line breaks or escape sequences; each control
 // character becomes _, so a line stays one line and never redraws the screen.
 func Say(w io.Writer, line string) error {
+	return say(w, line, "\n")
+}
+
+// say writes line, with any control character in it made visible, and end.
+func say(w io.Writer, line, end string) error {
 	line = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return '_'
 		}
 		return r
 	}, line)
-	if _, err := io.WriteString(w, line+"\n"); err != nil {
+	if _, err := io.WriteString(w, line+end); err != nil {
 		return fmt.Errorf("write to the terminal: %w", err)
 	}
 	return nil
+}
+
+// SayRaw says a line on a terminal another program, such as ssh -t, has
+// made raw, where a line break needs a carriage return too.
+func SayRaw(w io.Writer, line string) error {
+	return say(w, line, "\r\n")
 }
 
 // numbered is the line of the choice at index i in a list under a Choose

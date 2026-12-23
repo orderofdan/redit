@@ -24,6 +24,7 @@ const fakeEditorOut = "REDIT_FAKE_EDITOR_OUT"
 const fakeEditorStays = "REDIT_FAKE_EDITOR_STAYS"
 
 func TestMain(m *testing.M) {
+	rootAllowed = false // no test runs a script as root, here or through ssh (RD-4.6)
 	// The decoy first: it starts where the fake editor's variable is set too.
 	if socket := os.Getenv(decoySocket); socket != "" {
 		runDecoy(socket)

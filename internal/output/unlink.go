@@ -1,0 +1,163 @@
+package output
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/orderofdan/redit/internal/core"
+)
+
+// The lines on letting sshd replace a socket file an earlier connection left,
+// which setup offers as root through sudo (RD-4.6).
+
+// unlinkLetting is the change, for Skipped lines.
+func unlinkLetting(host string) string {
+	return "letting sshd on " + host + " replace a socket file an earlier connection left"
+}
+
+// unlinkLines are the drop-in's lines as said: each in turn.
+func unlinkLines(user string) string {
+	lines := core.UnlinkLines(user)
+	for i, line := range lines {
+		lines[i] = strings.TrimSpace(line)
+	}
+	return strings.Join(lines, ", then ")
+}
+
+// UnlinkQuestion offers the change, with its lines, saying how it is made
+// and that sudo may ask for the password on the server.
+func UnlinkQuestion(host, user string) string {
+	return "Change: let sshd on " + host + " replace a socket file an earlier connection left, so a plain ssh " +
+		"connection always gets its forward to redit-local, for " + user + " only, by adding these lines to " +
+		core.UnlinkDropIn + " as root through sudo: " + unlinkLines(
+		user,
+	) + ". sudo may ask for your password on " +
+		host + "; setup checks the change with sshd, reloads sshd, and takes it out again unless a new login " +
+		"then works, which it can check only where you log in without being asked anything, as with a key in " +
+		"your SSH agent."
+}
+
+// UnlinkByHand gives the commands that make the change as root, for where
+// setup cannot.
+func UnlinkByHand(host, user string) string {
+	return "To make it by hand, as root on " + host + ", put these lines in " + core.UnlinkDropIn + ": " +
+		unlinkLines(
+			user,
+		) + "; then run sshd -t, and if it says nothing, reload sshd."
+}
+
+// UnlinkNoSudo says setup cannot make the change: the server has no sudo.
+func UnlinkNoSudo(host, user string) string {
+	return "Skipped: " + unlinkLetting(
+		host,
+	) + ", which needs root, since " + host + " has no sudo. " +
+		UnlinkByHand(
+			host,
+			user,
+		)
+}
+
+// UnlinkUserNotOK says setup will not write the user's name, as the server
+// gives it, into sshd's configuration.
+func UnlinkUserNotOK(host string) string {
+	return "Skipped: " + unlinkLetting(
+		host,
+	) + ", since your user name there is not one setup writes into " +
+		"sshd's configuration. Connect with redit-local ssh " + host + ", which needs no change."
+}
+
+// UnlinkChecking says setup is proving that a new login works.
+func UnlinkChecking(host string, wait int) string {
+	return "Checking: a new login to " + host + ", for up to " + strconv.Itoa(wait) + " seconds."
+}
+
+// UnlinkResult says how the change went, from the last word the root script
+// said.
+func UnlinkResult(host, user, word string, wait int) string {
+	switch word {
+	case core.UnlinkAlready:
+		return "Unchanged: sshd on " + host + " already replaces a socket file an earlier connection left."
+	case core.UnlinkDone:
+		return "Done: sshd on " + host + " now replaces a socket file an earlier connection left, for " + user +
+			", through " + core.UnlinkDropIn + "."
+	case core.UnlinkOverridden:
+		return problem(
+			"sshd on "+host+" did not take the change: a file is already at "+core.UnlinkDropIn+
+				", or another setting decides it, so setup kept nothing",
+			"Ask the server's administrator, or connect with redit-local ssh "+host+", which needs no change.",
+		)
+	case core.UnlinkNoDir:
+		return unlinkNoDir(host, user)
+	case core.UnlinkNoSystemd:
+		return "Skipped: " + unlinkLetting(
+			host,
+		) + ", since setup makes that change only where systemd runs sshd " +
+			"and it finds sshd and runuser, so that it can undo it by itself if logins stop working. " +
+			UnlinkByHand(
+				host,
+				user,
+			)
+	case core.UnlinkInvalid:
+		return problem(
+			"sshd -t on "+host+" refused its configuration with the change, so setup took it out again",
+			"Run sudo sshd -t there to see what it refuses.",
+		)
+	case core.UnlinkUndone:
+		return problem(
+			"no new login to "+host+" worked within "+strconv.Itoa(wait)+" seconds after sshd was "+
+				"reloaded, so setup took the change out again and reloaded sshd",
+			"The check's new login asks nothing, so where you log in with a password or a key's passphrase it "+
+				"cannot work, and redit-local ssh "+host+" is the way; otherwise check that you can still log in, "+
+				"then run setup again.",
+		)
+	}
+	return problem("setup could not finish the change on "+host+", and took it out again",
+		"Run setup again. "+UnlinkByHand(host, user))
+}
+
+// unlinkNoDir says sshd does not read the drop-in folder, and how to make
+// the change in the main file instead.
+func unlinkNoDir(host, user string) string {
+	return "Skipped: " + unlinkLetting(
+		host,
+	) + ", since sshd there does not read /etc/ssh/sshd_config.d. " +
+		"To make it by hand, as root, add these lines at the end of /etc/ssh/sshd_config: " +
+		unlinkLines(
+			user,
+		) + "; then run sshd -t, and if it says nothing, reload sshd."
+}
+
+// UnlinkLost says the connection ended before the change finished: the
+// script's trap or its timer takes out whatever it did.
+func UnlinkLost(host string) string {
+	return problem(
+		"the connection to "+host+" ended before the change finished",
+		"Whatever it did there is taken out again by itself, at once or within a few minutes; redit-local "+
+			"doctor "+host+" says whether it is there, and setup again retries it.",
+	)
+}
+
+// UnlinkNotRun says sudo did not run the change.
+func UnlinkNotRun(host string) string {
+	return problem(
+		"sudo on "+host+" did not run the change, so nothing changed",
+		"If you may use sudo there, run setup again and type your password when sudo asks; otherwise connect "+
+			"with redit-local ssh "+host+", which needs no change.",
+	)
+}
+
+// DoctorUnlink says what the probe saw of setup's drop-in on the server: it
+// is there, it is not, or a user cannot see.
+func DoctorUnlink(host, seen string) string {
+	switch seen {
+	case core.UnlinkYes:
+		return "OK: setup's change that lets sshd on " + host + " replace a socket file an earlier connection " +
+			"left is there, in " + core.UnlinkDropIn + "."
+	case core.UnlinkNo:
+		return "Default: setup's change that lets sshd on " + host + " replace a socket file an earlier " +
+			"connection left is not there, so a plain ssh connection can lose its forward; redit-local setup " +
+			host + " offers it, and redit-local ssh " + host + " avoids the problem."
+	}
+	return "Default: whether sshd on " + host + " replaces a socket file an earlier connection left cannot be " +
+		"seen without root there; redit-local setup " + host + " offers to check and change it."
+}

@@ -71,7 +71,7 @@ func (r SSHRun) Run(ctx context.Context) int {
 	forward, err := core.ConnectionForward(
 		path.Dir(fixed.Socket),
 		r.Name,
-		connectionID(),
+		randomID(),
 		fixed.Port,
 	)
 	if err != nil {
@@ -170,9 +170,9 @@ func forwardFor(resolved, name string) (core.Forward, bool) {
 	return core.Forward{}, false
 }
 
-// connectionID is a new random ID for one connection's socket: 16
-// hexadecimal digits.
-func connectionID() string {
+// randomID is 16 new random hexadecimal digits: one connection's socket's
+// ID, or the nonce of setup's root step.
+func randomID() string {
 	id := make([]byte, 8)
 	_, _ = rand.Read(id) // crypto/rand.Read never fails
 	return hex.EncodeToString(id)

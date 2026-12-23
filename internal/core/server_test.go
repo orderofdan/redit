@@ -12,7 +12,7 @@ import (
 const goodSum = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 
 const goodAnswer = "\nredit-local setup probe\nmissing=\nsystem=Linux\nmachine=x86_64\nuid=1000\nhome=/home/dan\n" +
-	"runuser=yes\nreditdir=private\nkey=none\nredit=" + goodSum + "\nrootcopy=none\nrootcopykind=none\nrootcopydir=root\nshell=/bin/bash\n" +
+	"runuser=yes\nreditdir=private\nkey=none\nredit=" + goodSum + "\nrootcopy=none\nrootcopykind=none\nrootcopydir=root\nuser=dan\nunlink=no\nsudo=yes\nshell=/bin/bash\n" +
 	"startup .bash_profile=none\nstartup .bash_login=unreadable\nstartup .profile=" + goodSum + "\n" +
 	"text .profile=dGVzdA==\nstartup .zshenv=" + goodSum + "\ntext .zshenv=too-large\n" +
 	"startup .config/fish/conf.d/redit.fish=none\n"
@@ -29,6 +29,9 @@ func TestParseProbe(t *testing.T) {
 		ReditSum:     goodSum,
 		RootCopyKind: CopyNone,
 		Shell:        "/bin/bash",
+		User:         "dan",
+		Unlink:       UnlinkNo,
+		Sudo:         true,
 		Startup: map[string]StartupFile{
 			".bash_profile":                  {},
 			".bash_login":                    {Sum: SumUnreadable},
@@ -294,7 +297,45 @@ func TestParseProbeRootCopyDir(t *testing.T) {
 	}
 	for name, instead := range map[string]string{"without it": "", "another folder": "rootcopydir=/home\n"} {
 		if _, err := ParseProbe(
-			strings.Replace(goodAnswer, "rootcopydir=root\n", instead, 1),
+			strings.Replace(
+				goodAnswer,
+				"rootcopydir=root\nuser=dan\nunlink=no\nsudo=yes\n",
+				instead,
+				1,
+			),
+		); !errors.Is(
+			err,
+			ErrProbe,
+		) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// The probe says the user's name, whether setup's sshd drop-in is there, and
+// whether the server has sudo; an answer without them, or with a value it
+// never gives, is not read.
+func TestParseProbeUnlink(t *testing.T) {
+	t.Parallel()
+	for _, unlink := range []string{UnlinkYes, UnlinkNo, UnlinkUnknown} {
+		p, err := ParseProbe(strings.Replace(goodAnswer, "unlink=no", "unlink="+unlink, 1))
+		if err != nil || p.Unlink != unlink {
+			t.Errorf("%s: %q, %v", unlink, p.Unlink, err)
+		}
+	}
+	if p, err := ParseProbe(
+		strings.Replace(goodAnswer, "sudo=yes", "sudo=no", 1),
+	); err != nil ||
+		p.Sudo {
+		t.Errorf("no sudo: %v, %v", p.Sudo, err)
+	}
+	for name, change := range map[string][2]string{
+		"no user line":  {"user=dan\n", ""},
+		"another value": {"unlink=no", "unlink=maybe"},
+		"no sudo line":  {"sudo=yes\n", ""},
+	} {
+		if _, err := ParseProbe(
+			strings.Replace(goodAnswer, change[0], change[1], 1),
 		); !errors.Is(
 			err,
 			ErrProbe,
