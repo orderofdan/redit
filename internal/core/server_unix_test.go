@@ -3,10 +3,12 @@
 package core
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -159,5 +161,62 @@ func TestShellFunctions(t *testing.T) {
 	)
 	if got != want {
 		t.Errorf("printed %q\nwant %q", got, want)
+	}
+}
+
+// runIn runs a script in sh with home as HOME, and gives what it printed.
+func runIn(t *testing.T, home, script string) string {
+	t.Helper()
+	//nolint:gosec // G204: setup's own script, in the test's own home folder.
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", script)
+	cmd.Env = append(os.Environ(), "HOME="+home)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("sh: %v: %s", err, out)
+	}
+	return string(out)
+}
+
+// setup's whole probe and install run in this system's sh with its own tools,
+// GNU's or the BSDs' (RD-52): the probe's answer is read, with a startup file
+// sent as base64; the install writes the key, redit and the startup file, and
+// the probe then gives their checksums.
+func TestProbeAndInstallHere(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	profile := []byte("export PATH=$PATH:/opt/bin\n")
+	if err := os.WriteFile(filepath.Join(home, ".profile"), profile, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := ProbeScript("pc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := ParseProbe(runIn(t, home, probe))
+	if err != nil {
+		t.Fatalf("the probe's answer: %v", err)
+	}
+	if _, _, ok := ServerTarget(before.System, before.Machine); !ok || before.KeySum != "" ||
+		!bytes.Equal(before.Startup[".profile"].Text, profile) {
+		t.Errorf("probe %+v", before)
+	}
+	key, program := []byte("a key\n"), bytes.Repeat([]byte("redit"), 9000)
+	newProfile := slices.Concat(profile, []byte("x\n"))
+	install, err := InstallScript(Install{
+		Name: "pc", MakeDir: true, Key: key, Redit: program,
+		Startup: &StartupChange{File: ".profile", Text: newProfile, Was: Sum(profile)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runIn(t, home, install)
+	after, err := ParseProbe(runIn(t, home, probe))
+	if err != nil {
+		t.Fatalf("the probe's answer after: %v", err)
+	}
+	if after.KeySum != Sum(key) || after.ReditSum != Sum(program) ||
+		after.Startup[".profile"].Sum != Sum(newProfile) ||
+		after.ReditDir != DirPrivate {
+		t.Errorf("after the install: %+v", after)
 	}
 }

@@ -55,3 +55,21 @@ jobs:
           # The end-to-end tests run on Linux with the runner's sshd, and fail
           # rather than skip when it is missing (RD-2.6).
           REDIT_TEST_SSHD: ${{ runner.os == 'Linux' && '/usr/sbin/sshd' || '' }}
+
+  # redit runs on FreeBSD servers too (RD-52), and GitHub has no FreeBSD
+  # runner, so its tests run in a FreeBSD virtual machine: redit's packages
+  # only, since redit-local does not run there.
+  freebsd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        with:
+          release: "14.3"
+          usesh: true
+          prepare: |
+            fetch -o - https://go.dev/dl/go1.27.5.freebsd-amd64.tar.gz | tar -xzf - -C /usr/local
+          run: |
+            export PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local
+            go test -count=1 ./cmd/redit/... ./internal/remote/... ./internal/core/... ./internal/proto/... ./internal/output/... ./internal/idle/...
