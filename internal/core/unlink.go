@@ -11,9 +11,14 @@ import (
 
 // UnlinkDropIn is the file setup adds to the server's sshd configuration, as
 // root, so that sshd replaces a socket file an earlier connection left
-// instead of refusing the next connection's forward, for one user only
-// (RD-4.6). Every supported distribution's sshd_config includes this folder.
-const UnlinkDropIn = unlinkDropInDir + "/90-redit.conf"
+// instead of refusing the next connection's forward, for user only (RD-4.6):
+// each user's has the user's name, so that on a server several people use,
+// each has one (RD-4.7). Every supported distribution's sshd_config includes
+// this folder. The one file setup used for everyone before, 90-redit.conf,
+// still counts for the user its Match line names.
+func UnlinkDropIn(user string) string {
+	return unlinkDropInDir + "/90-redit-" + user + ".conf"
+}
 
 // unlinkDropInDir is the folder sshd_config includes its drop-ins from.
 const unlinkDropInDir = "/etc/ssh/sshd_config.d"
@@ -57,14 +62,23 @@ const (
 )
 
 // unlinkProbe is the probe's part on StreamLocalBindUnlink: the user's name,
-// whether the drop-in is there, which is all a user can learn without root,
-// and whether the server has sudo to add it.
-const unlinkProbe = `printf 'user=%s\n' "$(id -un)"
-if [ ! -x ` + unlinkDropInDir + ` ]; then echo unlink=` + UnlinkUnknown + `
-elif [ -e ` + UnlinkDropIn + ` ]; then echo unlink=` + UnlinkYes + `
+// whether the user's drop-in is there, or the earlier one with the user's
+// Match line, read as plain text, which is all a user can learn without
+// root, and not known for a user ID without a name; and whether the server
+// has sudo to add it.
+var unlinkProbe = unlinkProbeIn(unlinkDropInDir)
+
+// unlinkProbeIn is unlinkProbe for the drop-ins in dir, which tests replace.
+func unlinkProbeIn(dir string) string {
+	d := ShellQuote(dir)
+	return `u=$(id -un 2>/dev/null); printf 'user=%s\n' "$u"
+if [ -z "$u" ] || [ ! -x ` + d + ` ]; then echo unlink=` + UnlinkUnknown + `
+elif [ -e ` + d + `/"90-redit-$u.conf" ]; then echo unlink=` + UnlinkYes + `
+elif grep -qxF "Match User $u" ` + d + `/90-redit.conf 2>/dev/null; then echo unlink=` + UnlinkYes + `
 else echo unlink=` + UnlinkNo + `; fi
 if command -v sudo >/dev/null 2>&1; then echo sudo=yes; else echo sudo=no; fi
 `
+}
 
 // The words the root script prints on a line of its own after unlinkMark,
 // which setup reads among sudo's own lines.
@@ -96,7 +110,7 @@ type UnlinkStep struct {
 func UnlinkStepFor(user, nonce, okFile string, wait int) UnlinkStep {
 	return UnlinkStep{
 		User: user, Nonce: nonce, OKFile: okFile, Wait: wait,
-		DropIn: UnlinkDropIn, MainConfig: "/etc/ssh/sshd_config", Sshd: "/usr/sbin/sshd",
+		DropIn: UnlinkDropIn(user), MainConfig: "/etc/ssh/sshd_config", Sshd: "/usr/sbin/sshd",
 		Systemd: "/run/systemd/system", Path: "/usr/sbin:/usr/bin:/sbin:/bin",
 	}
 }

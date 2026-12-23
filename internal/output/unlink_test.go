@@ -11,7 +11,7 @@ import (
 func TestUnlinkLines(t *testing.T) {
 	t.Parallel()
 	lines := "Match User bob, then StreamLocalBindUnlink yes, then Match all"
-	file := "/etc/ssh/sshd_config.d/90-redit.conf"
+	file := "/etc/ssh/sshd_config.d/90-redit-bob.conf"
 	byHand := "To make it by hand, as root on web1, put these lines in " + file + ": " + lines +
 		"; then run sshd -t, and if it says nothing, reload sshd."
 	letting := "Skipped: letting sshd on web1 replace a socket file an earlier connection left"
@@ -106,20 +106,19 @@ func TestUnlinkLines(t *testing.T) {
 		},
 		{
 			"doctor, there",
-			DoctorUnlink("web1", core.UnlinkYes),
-			"OK: setup's change that lets sshd on web1 " +
-				"replace a socket file an earlier connection left is there, in " + file + ".",
+			DoctorUnlink("web1", "bob", core.UnlinkYes),
+			"OK: setup's change that lets sshd on web1 replace a socket file an earlier connection left is there for bob.",
 		},
 		{
 			"doctor, not there",
-			DoctorUnlink("web1", core.UnlinkNo),
-			"Default: setup's change that lets sshd on " +
-				"web1 replace a socket file an earlier connection left is not there, so a plain ssh connection can " +
-				"lose its forward; redit-local setup web1 offers it, and redit-local ssh web1 avoids the problem.",
+			DoctorUnlink("web1", "bob", core.UnlinkNo),
+			"Default: setup's change that lets sshd on web1 replace a socket file an earlier connection left is not " +
+				"there for bob, so a plain ssh connection can lose its forward; redit-local setup web1 offers it, and " +
+				"redit-local ssh web1 avoids the problem.",
 		},
 		{
 			"doctor, unseen",
-			DoctorUnlink("web1", core.UnlinkUnknown),
+			DoctorUnlink("web1", "bob", core.UnlinkUnknown),
 			"Default: whether sshd on web1 replaces a " +
 				"socket file an earlier connection left cannot be seen without root there; redit-local setup web1 " +
 				"offers to check and change it.",

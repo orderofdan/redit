@@ -29,7 +29,9 @@ func unlinkLines(user string) string {
 func UnlinkQuestion(host, user string) string {
 	return "Change: let sshd on " + host + " replace a socket file an earlier connection left, so a plain ssh " +
 		"connection always gets its forward to redit-local, for " + user + " only, by adding these lines to " +
-		core.UnlinkDropIn + " as root through sudo: " + unlinkLines(
+		core.UnlinkDropIn(
+			user,
+		) + " as root through sudo: " + unlinkLines(
 		user,
 	) + ". sudo may ask for your password on " +
 		host + "; setup checks the change with sshd, reloads sshd, and takes it out again unless a new login " +
@@ -40,7 +42,9 @@ func UnlinkQuestion(host, user string) string {
 // UnlinkByHand gives the commands that make the change as root, for where
 // setup cannot.
 func UnlinkByHand(host, user string) string {
-	return "To make it by hand, as root on " + host + ", put these lines in " + core.UnlinkDropIn + ": " +
+	return "To make it by hand, as root on " + host + ", put these lines in " + core.UnlinkDropIn(
+		user,
+	) + ": " +
 		unlinkLines(
 			user,
 		) + "; then run sshd -t, and if it says nothing, reload sshd."
@@ -79,13 +83,11 @@ func UnlinkResult(host, user, word string, wait int) string {
 		return "Unchanged: sshd on " + host + " already replaces a socket file an earlier connection left."
 	case core.UnlinkDone:
 		return "Done: sshd on " + host + " now replaces a socket file an earlier connection left, for " + user +
-			", through " + core.UnlinkDropIn + "."
+			", through " + core.UnlinkDropIn(
+			user,
+		) + "."
 	case core.UnlinkOverridden:
-		return problem(
-			"sshd on "+host+" did not take the change: a file is already at "+core.UnlinkDropIn+
-				", or another setting decides it, so setup kept nothing",
-			"Ask the server's administrator, or connect with redit-local ssh "+host+", which needs no change.",
-		)
+		return unlinkOverridden(host, user)
 	case core.UnlinkNoDir:
 		return unlinkNoDir(host, user)
 	case core.UnlinkNoSystemd:
@@ -113,6 +115,16 @@ func UnlinkResult(host, user, word string, wait int) string {
 	}
 	return problem("setup could not finish the change on "+host+", and took it out again",
 		"Run setup again. "+UnlinkByHand(host, user))
+}
+
+// unlinkOverridden says sshd did not take the change, as a file was in the
+// drop-in's place or another setting decided it.
+func unlinkOverridden(host, user string) string {
+	return problem(
+		"sshd on "+host+" did not take the change: a file is already at "+core.UnlinkDropIn(user)+
+			", or another setting decides it, so setup kept nothing",
+		"Ask the server's administrator, or connect with redit-local ssh "+host+", which needs no change.",
+	)
 }
 
 // unlinkNoDir says sshd does not read the drop-in folder, and how to make
@@ -146,17 +158,18 @@ func UnlinkNotRun(host string) string {
 	)
 }
 
-// DoctorUnlink says what the probe saw of setup's drop-in on the server: it
-// is there, it is not, or a user cannot see.
-func DoctorUnlink(host, seen string) string {
+// DoctorUnlink says what the probe saw of setup's drop-in for user on the
+// server: it is there, in the user's own file or the one setup used for
+// everyone before; it is not; or a user cannot see.
+func DoctorUnlink(host, user, seen string) string {
 	switch seen {
 	case core.UnlinkYes:
 		return "OK: setup's change that lets sshd on " + host + " replace a socket file an earlier connection " +
-			"left is there, in " + core.UnlinkDropIn + "."
+			"left is there for " + user + "."
 	case core.UnlinkNo:
 		return "Default: setup's change that lets sshd on " + host + " replace a socket file an earlier " +
-			"connection left is not there, so a plain ssh connection can lose its forward; redit-local setup " +
-			host + " offers it, and redit-local ssh " + host + " avoids the problem."
+			"connection left is not there for " + user + ", so a plain ssh connection can lose its forward; " +
+			"redit-local setup " + host + " offers it, and redit-local ssh " + host + " avoids the problem."
 	}
 	return "Default: whether sshd on " + host + " replaces a socket file an earlier connection left cannot be " +
 		"seen without root there; redit-local setup " + host + " offers to check and change it."

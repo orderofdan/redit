@@ -7,7 +7,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 ### Added
 
 - On Windows, redit-local has Visual Studio Code as a built-in editor, `editor = "vscode"`, and closing the file's tab applies the edit.
-- redit-local setup offers to let the server's sshd replace a socket an earlier connection left, for you only, so plain ssh always reaches redit-local; it makes the change as root through sudo, which asks for your password itself, checks it, and undoes it unless a new login works, and doctor HOST says whether it is on.
+- redit-local setup offers to let the server's sshd replace a socket an earlier connection left, for you only, so plain ssh always reaches redit-local; it makes the change as root through sudo, which asks for your password itself, checks it, and undoes it unless a new login works, in a file of your own, so each person on a shared server gets theirs, and doctor HOST says whether it is on.
 - Releases on GitHub hold redit-local for Windows, macOS and Linux, on x86_64 and arm64, with a checksum file, and the README says how to download, check and install it with a few commands on each system.
 - `redit-local version` and `redit --version` say which build you have, a release such as 0.1.0 or a development build, with the commit it was built from, and redit-local doctor says it first.
 - redit-local run lets at most 20 sessions begin in any minute, refusing more and saying so at most once a minute, so a server misusing this computer's key cannot open editor windows again and again.

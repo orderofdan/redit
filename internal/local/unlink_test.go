@@ -232,7 +232,13 @@ func TestDoctorUnlink(t *testing.T) {
 		server := &rootScripted{}
 		s := unlinkSetup(t, "", [3]string{"bob", seen, "yes"}, server)
 		s.Check = true
-		want := output.DoctorUnlink("web1", seen) + "\n" + output.DoctorServerReady("web1") + "\n"
+		want := output.DoctorUnlink(
+			"web1",
+			"bob",
+			seen,
+		) + "\n" + output.DoctorServerReady(
+			"web1",
+		) + "\n"
 		if status := s.Run(
 			t.Context(),
 		); status != exitOK || s.out.String() != want ||

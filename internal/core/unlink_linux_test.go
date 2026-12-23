@@ -21,7 +21,7 @@ import (
 // their arguments to "log".
 var unlinkFakes = map[string]string{
 	"sshd": `#!/bin/sh
-d=$(dirname "$0")/..; f="$d/sshd_config.d/90-redit.conf"
+d=$(dirname "$0")/..; f="$d/sshd_config.d/90-redit-bob.conf"
 case "$1 $3" in
 "-T user=redit-other-user"*) echo 'passwordauthentication no'; if [ -e "$f" ] && [ -e "$d/leak" ]; then echo leaked; fi ;;
 -T*) if [ -e "$d/on" ] || { [ -e "$f" ] && [ ! -e "$d/override" ]; }; then echo 'streamlocalbindunlink yes'; else echo 'streamlocalbindunlink no'; fi ;;
@@ -44,7 +44,8 @@ esac
 
 // An unlinkCase is how the root script runs: files names state files to make
 // first, among on, override, leak, invalid, inactive, reloadfails, stopfails,
-// runfails and sshd_config.d/90-redit.conf, and nodir and noinclude, which
+// runfails, sshd_config.d/90-redit-bob.conf, the user's drop-in, and
+// sshd_config.d/90-redit.conf, another user's earlier one, and nodir and noinclude, which
 // take the drop-in folder or the main config's Include away; stale leaves an
 // earlier nonce in the proof file; login writes the nonce as a new login
 // would once the script says it reloaded, and signal is sent to the script
@@ -89,15 +90,11 @@ func unlinkRun(t *testing.T, c unlinkCase) (said []string, log string) {
 		}
 	}
 	step := UnlinkStep{
-		User:   "bob",
-		Nonce:  "0123456789abcdef",
-		OKFile: filepath.Join(dir, "ok"),
-		Wait:   2,
-		DropIn: filepath.Join(
-			dir,
-			"sshd_config.d",
-			"90-redit.conf",
-		),
+		User:       "bob",
+		Nonce:      "0123456789abcdef",
+		OKFile:     filepath.Join(dir, "ok"),
+		Wait:       2,
+		DropIn:     filepath.Join(dir, "sshd_config.d", "90-redit-bob.conf"),
 		MainConfig: filepath.Join(dir, "sshd_config"),
 		Sshd:       filepath.Join(bin, "sshd"),
 		Systemd:    dir,
@@ -219,7 +216,12 @@ func TestUnlinkScript(t *testing.T) {
 		},
 		{"already on", with(normal, "on"), []string{"already"}, nil, "systemd-run"},
 		{
-			"a file in its place", with(normal, "sshd_config.d/90-redit.conf", "override"),
+			"another user's earlier file", with(normal, "sshd_config.d/90-redit.conf"),
+			[]string{reloaded, "done", "kept"},
+			nil, "",
+		},
+		{
+			"a file in its place", with(normal, "sshd_config.d/90-redit-bob.conf", "override"),
 			[]string{"overridden", "kept"},
 			nil, "systemd-run",
 		},

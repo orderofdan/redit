@@ -76,7 +76,7 @@ func TestUnlinkScriptFilled(t *testing.T) {
 	if strings.Contains(script, "@") {
 		t.Errorf("a placeholder is left:\n%s", script)
 	}
-	for _, want := range []string{"u=bob;", "f=/etc/ssh/sshd_config.d/90-redit.conf;", "--on-active=150 ", "-lt 30 ]"} {
+	for _, want := range []string{"u=bob;", "f=/etc/ssh/sshd_config.d/90-redit-bob.conf;", "--on-active=150 ", "-lt 30 ]"} {
 		if !strings.Contains(script, want) {
 			t.Errorf("no %q in the script", want)
 		}
