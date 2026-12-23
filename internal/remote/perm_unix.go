@@ -22,11 +22,12 @@ func ownedBy(info fs.FileInfo, uid int) bool {
 }
 
 // openKey opens a key file without following a link or waiting on a pipe; a
-// link is errKeyNotFile.
+// link is errKeyNotFile. Linux and macOS refuse a link with ELOOP, FreeBSD
+// with EMLINK, which an open gives for nothing else (RD-52.3).
 func openKey(file string) (*os.File, error) {
 	//nolint:gosec // G304: a key in redit's own folder, checked once open.
 	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if errors.Is(err, syscall.ELOOP) {
+	if errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.EMLINK) {
 		return nil, errKeyNotFile
 	}
 	return f, err //nolint:wrapcheck // readKey wraps it in a KeyError.
