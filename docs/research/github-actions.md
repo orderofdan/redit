@@ -61,3 +61,8 @@ Not tested: the workflow on GitHub, until the first release.
 ## Update 2026-12-22, a FreeBSD job (RD-52.3)
 
 GitHub has no FreeBSD runner, so verify.yml has a job that boots FreeBSD 14.3 in a virtual machine on ubuntu-latest with [vmactions/freebsd-vm](https://github.com/vmactions/freebsd-vm) v1.6.1 (2026-12-13), pinned to its commit like the other actions, fetches the Go of go.mod's toolchain line from go.dev, and runs the tests of redit's packages, the ones verify builds for FreeBSD; a test keeps both in step. How long the machine takes to boot is not stated by the action; the job allows 30 minutes.
+
+## Update 2026-12-23, FreeBSD tests as an ordinary user (RD-55)
+
+vmactions/freebsd-vm runs `prepare` and `run` as root in the virtual machine, so the tests that need a permission refused skipped there. The job's `prepare` now adds a user, `tester`, with `pw useradd`, and `run` makes the checked-out repo readable to all and runs the tests through `su tester -c 'sh -es'`, which keeps the working folder and gives the user's own `HOME` for Go's caches, after checking that the user is not root.
+

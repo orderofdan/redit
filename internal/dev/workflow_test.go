@@ -194,7 +194,8 @@ func TestDependabotUpdatesActions(t *testing.T) {
 }
 
 // redit's tests run on FreeBSD in a virtual machine, with the Go that go.mod
-// names and redit's packages, the ones verify builds for FreeBSD (RD-52.3).
+// names and redit's packages, the ones verify builds for FreeBSD (RD-52.3),
+// as a user other than root, so the permission tests run (RD-55).
 func TestWorkflowRunsFreeBSD(t *testing.T) {
 	gomod, err := os.ReadFile(repoFile(t, "go.mod"))
 	if err != nil {
@@ -208,5 +209,8 @@ func TestWorkflowRunsFreeBSD(t *testing.T) {
 		"      - uses: vmactions/freebsd-vm@",
 		"https://go.dev/dl/go" + string(toolchain[1]) + ".freebsd-amd64.tar.gz",
 		"go test -count=1 " + strings.Join(serverPackages, " "),
+		"pw useradd -n tester",
+		"su tester -c 'sh -es'",
+		`test "$(id -u)" != 0`,
 	})
 }
