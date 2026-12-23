@@ -52,9 +52,9 @@ jobs:
             **/go.sum
       - run: go run ./internal/dev verify
         env:
-          # The end-to-end tests run on Linux with the runner's sshd, and fail
-          # rather than skip when it is missing (RD-2.6).
-          REDIT_TEST_SSHD: ${{ runner.os == 'Linux' && '/usr/sbin/sshd' || '' }}
+          # The end-to-end tests run on Linux and macOS with the runner's sshd,
+          # and fail rather than skip when it is missing (RD-2.6, RD-57).
+          REDIT_TEST_SSHD: ${{ runner.os != 'Windows' && '/usr/sbin/sshd' || '' }}
 
   # redit runs on FreeBSD servers too (RD-52), and GitHub has no FreeBSD
   # runner, so its tests run in a FreeBSD virtual machine: redit's packages
