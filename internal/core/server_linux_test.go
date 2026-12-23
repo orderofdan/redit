@@ -82,13 +82,36 @@ func TestFolderOpenScript(t *testing.T) {
 	}
 }
 
-// The probe's part on setup's sshd drop-in, run in sh: here the folder is
-// either missing or has no drop-in, so it says no or unknown, and it names
-// the user and whether sudo is there.
+// The probe's part on setup's sshd drop-in, run in sh: it names the user and
+// says whether sudo is there; in a folder of drop-ins it says yes for the
+// user's own file, or the earlier shared file whose Match line is exactly
+// the user's, read as plain text, and no for another user's files or none.
 func TestUnlinkProbe(t *testing.T) {
 	t.Parallel()
 	got := probePart(t, unlinkProbe)
 	if !regexp.MustCompile(`^user=\S+\nunlink=(yes|no|unknown)\nsudo=(yes|no)$`).MatchString(got) {
 		t.Errorf("printed %q", got)
+	}
+	me := strings.TrimPrefix(strings.SplitN(got, "\n", 2)[0], "user=")
+	for name, files := range map[string]map[string]string{
+		"yes, the user's own":               {"90-redit-" + me + ".conf": ""},
+		"yes, the earlier one for the user": {"90-redit.conf": "Match User " + me + "\n"},
+		"no, another user's": {
+			"90-redit-someone-else.conf": "", "90-redit.conf": "Match User someone-else\n",
+		},
+		"no, a name that only begins the same": {"90-redit.conf": "Match User " + me + "x\n"},
+		"no, a pattern":                        {"90-redit.conf": "Match User " + me[:len(me)-1] + ".\n"},
+		"no, none":                             {},
+	} {
+		dir := t.TempDir()
+		for file, text := range files {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want, _, _ := strings.Cut(name, ",")
+		if got := probePart(t, unlinkProbeIn(dir)); !strings.Contains(got, "\nunlink="+want+"\n") {
+			t.Errorf("%s: printed %q", name, got)
+		}
 	}
 }

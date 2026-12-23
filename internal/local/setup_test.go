@@ -146,7 +146,7 @@ func TestSetupUnchanged(t *testing.T) {
 	t.Parallel()
 	for check, want := range map[bool]string{
 		false: output.SetupUnchanged("web1"),
-		true:  output.DoctorUnlink("web1", core.UnlinkYes) + "\n" + output.DoctorServerReady("web1"),
+		true:  output.DoctorUnlink("web1", "dan", core.UnlinkYes) + "\n" + output.DoctorServerReady("web1"),
 	} {
 		s := newSetup(t, "", &scripted{})
 		s.Check = check
@@ -691,6 +691,7 @@ func TestDoctorHostTaggedConfig(t *testing.T) {
 		status := s.Run(t.Context())
 		ready := output.DoctorUnlink(
 			"web1",
+			"dan",
 			core.UnlinkYes,
 		) + "\n" + output.DoctorServerReady(
 			"web1",

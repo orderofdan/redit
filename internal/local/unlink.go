@@ -43,7 +43,7 @@ func (s *Setup) unlink(ctx context.Context, p core.Probe) {
 	switch {
 	case s.cancelled || ctx.Err() != nil:
 	case s.Check:
-		s.say(output.DoctorUnlink(s.Host, p.Unlink))
+		s.say(output.DoctorUnlink(s.Host, p.User, p.Unlink))
 	case p.Unlink == core.UnlinkYes || !canRoot:
 	case !core.UnlinkUserOK(p.User):
 		s.say(output.UnlinkUserNotOK(s.Host))

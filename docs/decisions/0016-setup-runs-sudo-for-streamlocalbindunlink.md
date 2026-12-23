@@ -31,3 +31,7 @@ Chosen: sudo through `ssh -t HOST sudo sh -c SCRIPT`, so sudo's own prompt takes
 - Bad: the script, with its nonce, shows in the server's process list while it runs and in sudo's log; the nonce only proves a new login and is worthless afterwards.
 - Bad: a reboot before the timer fires keeps a drop-in no login has proved yet, since a transient timer does not survive a reboot; sshd -t and sshd -T have checked it by then.
 - Bad: setup still exits 0 when this extra step fails, since setup's own changes were made; the line says what happened.
+
+## Update 2026-12-22, one drop-in per user (RD-4.7)
+
+The first version used one file, `/etc/ssh/sshd_config.d/90-redit.conf`, holding one user's Match block, so on a server several people use, a second user's probe saw the file, setup never offered the change, and doctor said it was there. Each user's drop-in is now `90-redit-NAME.conf`, named for the user, whose name is checked to hold no pattern character, so it is also a plain file name. The probe counts the user's own file, or the earlier `90-redit.conf` when its Match line names the user, which servers set up the first way keep.
