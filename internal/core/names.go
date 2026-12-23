@@ -222,9 +222,10 @@ const copyLetters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456
 // paired with the last arguments in order, and named only when every pair
 // fits, which also keeps two files of the same name apart. On macOS and
 // FreeBSD, the copy of crontab -e is /tmp/crontab.XXXXXXXXXX, with ten random
-// letters or digits from mkstemp, a name no other program uses; it is
-// named crontab, as Debian's own copy is, whatever started redit, since
-// crontab there runs as root and its command line cannot be read (RD-58).
+// letters or digits from mkstemp, a name no other program uses; it is named
+// crontab, as Debian's own copy is, when neither sudoedit nor systemctl edit
+// started redit, without reading the parent's command line, which macOS
+// keeps from other users, and crontab runs as root (RD-58).
 func CopiesOf(files, parentArgs []string) []Copy {
 	copies := make([]Copy, len(files))
 	switch {
