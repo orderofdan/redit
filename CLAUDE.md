@@ -67,7 +67,7 @@ If unsure about OpenSSH, sudo, a program that calls an editor, an editor's comma
 
 ## Where things are
 
-- Design: `docs/DESIGN.md`. Protocol: `docs/PROTOCOL.md`. Decisions: `docs/decisions/` (MADR). Research: `docs/research/`. Settings: `docs/SETTINGS.md`. User-visible changes: `CHANGELOG.md` under Unreleased.
+- Design: `docs/DESIGN.md`. Protocol: `docs/PROTOCOL.md`. Decisions: `docs/decisions/` (MADR). Research: `docs/research/`. Settings: `docs/SETTINGS.md`. User-visible changes: `CHANGELOG.md` under Unreleased. What redit promises and how to report a security problem: `SECURITY.md`, kept true whenever a guarantee, a limit or the trust between servers and this computer changes; reports arrive through GitHub's private vulnerability reporting, turned on with the owner's go-ahead on 2026-12-24.
 - Review: the `code-reviewer` agent in `.claude/agents/`, run from `/finish-task`.
 - The reference for this setup: the owner's melospeak and vmkit repos (`orderofdan` on GitHub).
 

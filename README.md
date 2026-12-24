@@ -8,6 +8,8 @@ redit is made for screen reader users, who find terminal editors such as nano ha
 
 Status: three milestones are done: the first edit; the everyday editor, with several files at once, a check before writing over a change someone else made, sudo, visudo, `systemctl edit` and crontab as callers, the right computer among several, and `redit-local doctor`; and comfort, with closing the editor to apply, the system's default editor, starting at login, notifications, `redit-local stop` and `redit-local ssh`. The fourth, the first release, is under way. redit has edited files on a real server from Windows with Notepad++ and NVDA: a file the user owns, a root-owned file through `sudoedit`, and the files git and `crontab -e` open.
 
+[SECURITY.md](SECURITY.md) says what redit guarantees for the files it writes and what it cannot, what a server can and cannot do on your computer, where copies are kept and for how long, how to recover after a failure, and how to report a security problem.
+
 ## Installing
 
 Each release on GitHub holds `redit-local` for Windows, macOS and Linux, on x86_64 (named amd64) and on arm64, with the server's `redit` inside it, and a file `SHA256SUMS` to check a download against. The programs are not signed. Downloading with `curl`, as below, avoids the warnings a browser download gets; the commands fetch the latest release, and `releases/download/v0.1.0/` in place of `releases/latest/download/` fetches a given one. Put the program in a folder where it can stay: `redit-local login on` starts it from where it is.
