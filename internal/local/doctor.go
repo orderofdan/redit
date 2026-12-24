@@ -29,7 +29,7 @@ type Doctor struct {
 	// it, as in tests and on a Windows that login does not work on, that
 	// check is left out.
 	Login     func(window bool) (loginState, error)
-	Sessions  string // the sessions folder, whose kept sessions doctor counts; "" leaves that out
+	Sessions  string // the sessions folder, whose kept sessions doctor counts and beside which the stop file names a run's port; "" leaves both out
 	Out       io.Writer
 	Errors    io.Writer
 	problems  int
@@ -198,7 +198,7 @@ func (d *Doctor) helper(ctx context.Context, port int, key []byte) {
 			d.problem(startProblem(listenErr, d.SettingsFile))
 		default:
 			_ = ln.Close() // only a check
-			d.problem(output.DoctorHelperNotRunning(port))
+			d.notRunning(ctx, port, key)
 		}
 		return
 	}
@@ -214,6 +214,21 @@ func (d *Doctor) helper(ctx context.Context, port int, key []byte) {
 		d.problem(output.DoctorHelperVersion(port, version))
 	default:
 		d.problem(output.PortInUse(port, d.SettingsFile))
+	}
+}
+
+// notRunning says that nothing answers on the port setting, or, when a run
+// started before the setting changed answers on the port its stop file
+// names, that it runs there (RD-84).
+func (d *Doctor) notRunning(ctx context.Context, port int, key []byte) {
+	if d.Sessions != "" {
+		if line := runsElsewhere(ctx, d.Sessions, port, key); line != "" {
+			d.problem(line)
+			return
+		}
+	}
+	if ctx.Err() == nil { // stopped while it looked: nothing is known
+		d.problem(output.DoctorHelperNotRunning(port))
 	}
 }
 

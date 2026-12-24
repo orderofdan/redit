@@ -387,3 +387,45 @@ func TestDoctorLogin(t *testing.T) {
 		t.Error("doctor without a way to look said something")
 	}
 }
+
+// redit-local doctor says where a run answers when it started before the
+// port setting changed, rather than that it is not running; with nothing on
+// the stop file's port, or stopped while it looks, it says what it knows
+// (RD-84).
+func TestDoctorRunsElsewhere(t *testing.T) { // not parallel: startHelper sets the environment
+	running := startHelper(t)
+	setting := closedPort(t)
+	for _, tt := range []struct {
+		stopPort int
+		cancel   bool
+		want     string
+	}{
+		{running.port(t), false, output.HelperRunsElsewhere(running.port(t), setting) + "\n"},
+		{closedPort(t), false, output.DoctorHelperNotRunning(setting) + "\n"},
+		{running.port(t), true, ""},
+	} {
+		dir := t.TempDir()
+		writeFiles(t, map[string]string{
+			filepath.Join(dir, "redit-local.stop"): string(
+				stopFileText(make([]byte, proto.StopSecretSize), tt.stopPort),
+			),
+		})
+		d := doctorFor(t, setting, running.Key, "")
+		d.Sessions = filepath.Join(dir, "sessions")
+		ctx, cancel := context.WithCancel(t.Context())
+		if tt.cancel {
+			cancel()
+		}
+		d.notRunning(ctx, setting, running.Key)
+		cancel()
+		if d.errs.String() != tt.want {
+			t.Errorf(
+				"stop file's port %d, cancelled %v: said %q, want %q",
+				tt.stopPort,
+				tt.cancel,
+				d.errs.String(),
+				tt.want,
+			)
+		}
+	}
+}

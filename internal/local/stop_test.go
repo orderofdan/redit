@@ -869,17 +869,33 @@ func TestRunningElsewhere(t *testing.T) { // not parallel: startHelper sets the 
 		Key: running.Key, Sessions: filepath.Join(dir, "sessions"),
 		Settings: Settings{Port: running.port(t) + 1},
 	}
-	if got, want := second.runningElsewhere(t.Context()), output.HelperRunsElsewhere(
-		running.port(t), running.port(t)+1,
+	if got, want := runsElsewhere(
+		t.Context(),
+		second.Sessions,
+		second.Settings.Port,
+		second.Key,
+	), output.HelperRunsElsewhere(
+		running.port(t),
+		running.port(t)+1,
 	); got != want {
 		t.Errorf("said %q, want %q", got, want)
 	}
 	second.Key = make([]byte, proto.KeySize) // another key: not this computer's helper
-	if got := second.runningElsewhere(t.Context()); got != "" {
+	if got := runsElsewhere(
+		t.Context(),
+		second.Sessions,
+		second.Settings.Port,
+		second.Key,
+	); got != "" {
 		t.Errorf("with another key: %q", got)
 	}
 	second.Key, second.Settings.Port = running.Key, running.port(t)
-	if got := second.runningElsewhere(t.Context()); got != "" {
+	if got := runsElsewhere(
+		t.Context(),
+		second.Sessions,
+		second.Settings.Port,
+		second.Key,
+	); got != "" {
 		t.Errorf("on the same port, which Listen decides: %q", got)
 	}
 	writeFiles(
@@ -889,7 +905,12 @@ func TestRunningElsewhere(t *testing.T) { // not parallel: startHelper sets the 
 		},
 	)
 	second.Settings.Port = running.port(t) + 1
-	if got := second.runningElsewhere(t.Context()); got != "" {
+	if got := runsElsewhere(
+		t.Context(),
+		second.Sessions,
+		second.Settings.Port,
+		second.Key,
+	); got != "" {
 		t.Errorf("with nothing on the stop file's port: %q", got)
 	}
 }

@@ -257,8 +257,8 @@ func HelperNoServerKey(names []string, claimed string) string {
 }
 
 // HelperRunsElsewhere says a redit-local run already runs on the port it
-// started with, other than the port setting now, so this one does not start
-// (RD-65.6).
+// started with, other than the port setting now: redit-local run says it
+// rather than start beside it, and doctor says it too (RD-65.6, RD-84).
 func HelperRunsElsewhere(running, setting int) string {
 	return problem("redit-local run is already running, on port "+strconv.Itoa(running)+
 		", which it started with before the port setting became "+strconv.Itoa(setting),

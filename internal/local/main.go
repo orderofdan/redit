@@ -287,7 +287,7 @@ func Run(ctx context.Context, out, errs io.Writer) int {
 // listenAlone listens on the port setting, unless a redit-local run already
 // runs on another port, and gives the line that says why it did not.
 func (h *Helper) listenAlone(ctx context.Context) (net.Listener, string) {
-	if line := h.runningElsewhere(ctx); line != "" {
+	if line := runsElsewhere(ctx, h.Sessions, h.Settings.Port, h.Key); line != "" {
 		return nil, line
 	}
 	ln, err := Listen(ctx, h.Settings.Port)
@@ -297,19 +297,17 @@ func (h *Helper) listenAlone(ctx context.Context) (net.Listener, string) {
 	return ln, ""
 }
 
-// runningElsewhere says, when a redit-local run already answers on the port
-// its stop file names, which differs from the port setting now, that it
-// runs there, so a second one does not start beside it (RD-65.6); "" when
-// none does. The same port is the port's own business: Listen fails.
-func (h *Helper) runningElsewhere(ctx context.Context) string {
-	_, port, err := readStopFile(stopFileBeside(h.Sessions))
-	if err != nil || port == 0 || port == h.Settings.Port {
+// runsElsewhere says, when a redit-local run with key answers on the port
+// the stop file beside sessions names, other than port, that it runs there,
+// with stop and run again as the fix, or "" otherwise. A second redit-local
+// run says it rather than start beside it, and doctor says it too; the same
+// port is the port's own business, where Listen fails (RD-65.6, RD-84).
+func runsElsewhere(ctx context.Context, sessions string, port int, key []byte) string {
+	_, running, err := readStopFile(stopFileBeside(sessions))
+	if err != nil || running == 0 || running == port || !helperAnswers(ctx, running, key) {
 		return ""
 	}
-	if !helperAnswers(ctx, port, h.Key) {
-		return ""
-	}
-	return output.HelperRunsElsewhere(port, h.Settings.Port)
+	return output.HelperRunsElsewhere(running, port)
 }
 
 // defaultLine is what redit-local run says about the editor when none is
