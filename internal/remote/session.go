@@ -417,9 +417,9 @@ func readOriginal(file string) ([]byte, os.FileInfo, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	content, err := os.ReadFile(file) //nolint:gosec // G304: the file the user asked redit to edit.
+	content, info, err := readBounded(file, 0)
 	if err != nil {
-		return nil, nil, err //nolint:wrapcheck // FileProblem reads it as it is.
+		return nil, nil, err
 	}
 	return content, info, core.Editable(content)
 }

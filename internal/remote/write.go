@@ -647,6 +647,20 @@ func settle(err error, p *pending) error {
 	}
 }
 
+// readBounded reads a file through one open file, opened read-only with
+// flags and without waiting on a pipe, and readRegular, so a name swapped
+// since any check before, for a larger file, a device or a pipe, can neither
+// fill memory nor make redit wait (RD-65.3).
+func readBounded(file string, flags int) ([]byte, os.FileInfo, error) {
+	//nolint:gosec // G304: a file the user asked redit to edit, or one a record names.
+	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NONBLOCK|flags, 0)
+	if err != nil {
+		return nil, nil, err //nolint:wrapcheck // FileProblem reads it as it is.
+	}
+	defer f.Close() //nolint:errcheck // read only.
+	return readRegular(f)
+}
+
 // readRegular reads a regular file's content, up to the size redit edits, and
 // its modification time.
 func readRegular(f *os.File) ([]byte, os.FileInfo, error) {

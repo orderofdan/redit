@@ -208,13 +208,7 @@ func readUnfollowed(file string) ([]byte, os.FileInfo, error) {
 	} else if !info.Mode().IsRegular() {
 		return nil, nil, fmt.Errorf("%s %w", file, ErrNotRegular)
 	}
-	//nolint:gosec // G304: a file a record names, opened without following a link.
-	f, err := os.OpenFile(file, os.O_RDONLY|noFollow|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, nil, fmt.Errorf("open %s: %w", file, err)
-	}
-	defer f.Close() //nolint:errcheck // read only.
-	return readRegular(f)
+	return readBounded(file, noFollow)
 }
 
 // keptLook is a kept original with what its file is now.

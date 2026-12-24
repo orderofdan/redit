@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -14,7 +15,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
+	"github.com/orderofdan/redit/internal/proto"
 )
 
 // The write keeps the file itself: its inode, mode and owner, which sudoedit,
@@ -523,5 +526,40 @@ func TestWaitCreatesNothing(t *testing.T) { //nolint:paralleltest // sets afterC
 	})
 	if n := creates.Load(); n != 0 {
 		t.Errorf("the New file was made %d times while the session waited", n)
+	}
+}
+
+// The first read of a file to edit, after its checks, reads at most the
+// size redit edits and refuses a pipe at once, so a name swapped since the
+// checks can neither fill memory nor make redit wait (RD-65.3).
+func TestReadBounded(t *testing.T) {
+	t.Parallel()
+	large := writeTestFile(t, strings.Repeat("a", proto.MaxFileSize+1))
+	if _, _, err := readBounded(large, 0); !errors.Is(err, core.ErrTooLarge) {
+		t.Errorf("a file over the limit: %v, want ErrTooLarge", err)
+	}
+	pipe := filepath.Join(t.TempDir(), "pipe")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := readBounded(pipe, 0)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrNotRegular) {
+			t.Errorf("a pipe: %v, want ErrNotRegular", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("readBounded waited on the pipe")
+	}
+	if text, _, err := readBounded(
+		writeTestFile(t, "a\n"),
+		0,
+	); err != nil ||
+		string(text) != "a\n" {
+		t.Errorf("a plain file: %q, %v", text, err)
 	}
 }
