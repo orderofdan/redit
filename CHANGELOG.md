@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- Two redit-local runs started at the same moment no longer both serve your sessions folder, and redit-local sessions open no longer races the hourly removal of old sessions.
 - After a crash, the question about a file you edited through a link to its folder names the real file.
 - redit refuses a file put in place of the one you edit in a folder that was itself swapped meanwhile, and no longer copies such a file before refusing it.
 - After you answer R or D about every file of an interrupted write that held the edit, redit also clears the kept copies of that write's untouched files in the same run, rather than leaving them for a later one.

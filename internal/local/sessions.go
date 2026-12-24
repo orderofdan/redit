@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -353,11 +354,24 @@ func RemoveOld(root string, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	folders = slices.DeleteFunc(
+		folders,
+		func(f sessionFolder) bool { return now.Sub(f.made) <= sessionAge },
+	)
+	if len(folders) == 0 {
+		return nil // nothing old, so nothing to lock
+	}
+	// So redit-local sessions does not open one again as it goes (RD-93).
+	release, err := lockSessions(root, changeLock, true)
+	if err != nil {
+		return err
+	}
+	defer release()
 	var problems []error
 	for _, f := range folders {
 		dir := filepath.Join(root, f.name)
-		if now.Sub(f.made) <= sessionAge || now.Sub(lastUsed(dir, f.made)) <= sessionAge {
-			continue // not old yet, or opened again lately
+		if now.Sub(lastUsed(dir, f.made)) <= sessionAge {
+			continue // opened again lately
 		}
 		if err := os.RemoveAll(dir); err != nil {
 			problems = append(problems, fmt.Errorf("remove an old session folder: %w", err))

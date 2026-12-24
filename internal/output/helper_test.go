@@ -201,6 +201,18 @@ func TestHelper(t *testing.T) {
 				"its settings and copies: $HOME is not defined. Check that your user has a home folder, then try again.",
 		},
 		{
+			"sessions lock failed",
+			SessionsLockFailed(`C:\s\.run.lock`, `C:\s`, errors.New("access is denied")),
+			`Problem: redit-local could not lock C:\s\.run.lock (access is denied). Check that you can change ` +
+				`C:\s, then start redit-local run again.`,
+		},
+		{
+			"folder taken",
+			HelperFolderTaken(`C:\s`),
+			`Problem: another redit-local run already serves C:\s. Stop it with redit-local stop, then start ` +
+				"redit-local run again.",
+		},
+		{
 			"kept after cancel",
 			HelperKept(hosts, []string{dir + `\1\hosts`}, KeptCancelled),
 			"Kept: hosts at " + dir +

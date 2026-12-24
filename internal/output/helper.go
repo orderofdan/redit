@@ -256,6 +256,20 @@ func HelperNoServerKey(names []string, claimed string) string {
 	)
 }
 
+// SessionsLockFailed says redit-local could not take a lock file in its
+// sessions folder, for another reason than another run holding it (RD-93).
+func SessionsLockFailed(file, folder string, err error) string {
+	return problem("redit-local could not lock "+file+" ("+reason(err)+")",
+		"Check that you can change "+folder+", then start redit-local run again.")
+}
+
+// HelperFolderTaken says another redit-local run already serves the
+// sessions folder, so this one does not start (RD-93).
+func HelperFolderTaken(folder string) string {
+	return problem("another redit-local run already serves "+folder,
+		"Stop it with redit-local stop, then start redit-local run again.")
+}
+
 // HelperRunsElsewhere says a redit-local run already runs on the port it
 // started with, other than the port setting now: redit-local run says it
 // rather than start beside it, and doctor says it too (RD-65.6, RD-84).

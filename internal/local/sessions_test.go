@@ -158,6 +158,7 @@ func TestRemoveOld(t *testing.T) {
 		names = append(names, entry.Name())
 	}
 	if want := []string{
+		changeLock, // taken while old folders were removed (RD-93)
 		"20261101-x",
 		"20261120-120000-eeeeeeee",
 		"20261122-120000-gggggggg",
@@ -172,6 +173,9 @@ func TestRemoveOld(t *testing.T) {
 	}
 	if err := RemoveOld(filepath.Join(root, "missing"), now); err != nil {
 		t.Errorf("a missing sessions folder: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "missing")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a missing sessions folder was made, or its lock: %v", err)
 	}
 }
 

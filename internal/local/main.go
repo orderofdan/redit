@@ -258,18 +258,17 @@ func Run(ctx context.Context, out, errs io.Writer) int {
 		h.problemLine(startProblem(err, h.SettingsFile))
 		return exitFailed
 	}
-	ln, line := h.listenAlone(ctx)
+	ln, release, line := h.listenAlone(ctx)
 	if line != "" {
 		h.problemLine(line)
 		return exitFailed
 	}
-	// Holding the port, with no run answering on the port its stop file
-	// names (listenAlone), makes this the only redit-local run, so no session is
-	// open yet and none of the old folders can be in use.
-	if oldErr := RemoveOld(h.Sessions, time.Now()); oldErr != nil {
-		h.problemLine(output.OldNotRemoved(h.Sessions, oldErr))
-	}
-	clearOpen(h.Sessions) // none is open yet
+	defer release()
+	// Holding the port and the sessions folder's run lock, with no run
+	// answering on the port its stop file names (listenAlone), makes this the
+	// only redit-local run, so no session is open yet and none of the old
+	// folders can be in use.
+	h.tidySessions()
 	// Before Serve: redit-local stop reads the stop file once its handshake
 	// passed, which only Serve lets happen (RD-72).
 	removeSecret := h.keepStopSecret(stopFileBeside(h.Sessions))
@@ -284,17 +283,47 @@ func Run(ctx context.Context, out, errs io.Writer) int {
 	return exitOK
 }
 
+// lockProblem says why a lock file in the sessions folder could not be
+// taken, naming it when it can (RD-93).
+func lockProblem(err error, sessions string) string {
+	if le, ok := errors.AsType[*lockError](err); ok {
+		return output.SessionsLockFailed(le.file, sessions, le.err)
+	}
+	return output.SessionsLockFailed(sessions, sessions, err)
+}
+
+// tidySessions removes the old session folders and says of the others that
+// none is open, as none is at a run's start.
+func (h *Helper) tidySessions() {
+	if err := RemoveOld(h.Sessions, time.Now()); err != nil {
+		h.problemLine(output.OldNotRemoved(h.Sessions, err))
+	}
+	clearOpen(h.Sessions)
+}
+
 // listenAlone listens on the port setting, unless a redit-local run already
-// runs on another port, and gives the line that says why it did not.
-func (h *Helper) listenAlone(ctx context.Context) (net.Listener, string) {
+// runs on another port, and takes the sessions folder's run lock, so only
+// one run serves it, even two started at the same moment on different ports
+// (RD-93); it gives the listener, the lock's release, and the line that says
+// why it did not.
+func (h *Helper) listenAlone(ctx context.Context) (net.Listener, func(), string) {
 	if line := runsElsewhere(ctx, h.Sessions, h.Settings.Port, h.Key); line != "" {
-		return nil, line
+		return nil, nil, line
 	}
 	ln, err := Listen(ctx, h.Settings.Port)
 	if err != nil {
-		return nil, startProblem(err, h.SettingsFile)
+		return nil, nil, startProblem(err, h.SettingsFile)
 	}
-	return ln, ""
+	release, err := lockSessions(h.Sessions, runLock, false)
+	switch {
+	case errors.Is(err, errLockHeld):
+		_ = ln.Close()
+		return nil, nil, output.HelperFolderTaken(h.Sessions)
+	case err != nil:
+		_ = ln.Close()
+		return nil, nil, lockProblem(err, h.Sessions)
+	}
+	return ln, release, ""
 }
 
 // runsElsewhere says, when a redit-local run with key answers on the port

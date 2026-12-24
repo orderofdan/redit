@@ -10,6 +10,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/orderofdan/redit/internal/locks"
 )
 
 // lockFile takes the lock on a record: waiting for it, for a record redit
@@ -46,25 +48,21 @@ func lockFile(f *os.File, wait bool) error {
 // systems give.
 var flock = unix.Flock
 
-// lockResult says what a flock error means (docs/research/flock-errors.md):
-// errLocked for a lock another holds; errLocked wrapping the error for one
-// that may be held, which SMB reports as EACCES or, on FreeBSD, EDEADLK, and
-// for a signal that ended the wait, so a lasting one is said with its reason;
-// errNoLocks for a file system that takes no locks, ENOLCK, ENOTSUP,
-// EOPNOTSUPP or ENOSYS; nil for none; and any other error as it is, a real
-// failure (RD-77).
+// lockResult says what a flock error means (locks.Classify): errLocked for a
+// lock another holds; errLocked wrapping the error for one that may be held,
+// so a lasting one is said with its reason; errNoLocks for a file system that
+// takes no locks; nil for none; and any other error as it is (RD-77).
 func lockResult(err error) error {
-	switch {
-	case err == nil:
+	switch locks.Classify(err) {
+	case locks.None:
 		return nil
-	case errors.Is(err, syscall.EWOULDBLOCK):
+	case locks.Held:
 		return errLocked
-	case errors.Is(err, syscall.EACCES),
-		errors.Is(err, syscall.EDEADLK),
-		errors.Is(err, syscall.EINTR):
+	case locks.MaybeHeld:
 		return fmt.Errorf("%w (%w)", errLocked, err)
-	case errors.Is(err, errors.ErrUnsupported), errors.Is(err, syscall.ENOLCK):
+	case locks.NoLocks:
 		return errNoLocks
+	case locks.Failed:
 	}
 	return err
 }

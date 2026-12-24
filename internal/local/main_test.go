@@ -212,6 +212,32 @@ func TestRunSecond(t *testing.T) {
 	}
 }
 
+// A redit-local run that finds another holding the sessions folder, as one
+// started at the same moment on another port would, stops before it touches
+// the folder (RD-93).
+func TestRunFolderTaken(t *testing.T) {
+	placesIn(t)
+	writeSetup(t, closedPort(t))
+	root, _ := SessionsRoot()
+	old := filepath.Join(root, "20200101-000000-aaaaaaaa")
+	writeFiles(t, map[string]string{filepath.Join(old, "1", "hosts"): "edited\n"})
+	release, err := lockSessions(root, runLock, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	errs := make(lines, 10)
+	if Run(t.Context(), io.Discard, errs) != exitFailed {
+		t.Error("a second helper ran")
+	}
+	if line := errs.next(t); line != output.HelperFolderTaken(root) {
+		t.Errorf("said %q", line)
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Errorf("the running helper's old folder was removed: %v", err)
+	}
+}
+
 func TestKeyFile(t *testing.T) {
 	placesIn(t)
 	root, _ := SessionsRoot()

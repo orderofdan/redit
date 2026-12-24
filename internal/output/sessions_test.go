@@ -50,6 +50,12 @@ func TestSessionsLines(t *testing.T) {
 				"need into a file you open with redit. They are now kept for 14 more days.",
 		},
 		{
+			"gone",
+			SessionGone(2),
+			"Problem: session 2 is gone; its folder was removed after the list was read. Run redit-local sessions " +
+				"to list the others.",
+		},
+		{
 			"not marked",
 			SessionNotMarked(2, `C:\s\20261224-163200-aaaaaaaa`, errors.New("access is denied")),
 			`Problem: session 2 was not opened, because redit-local could not write in ` +

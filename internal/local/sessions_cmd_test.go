@@ -354,3 +354,32 @@ func TestClearOpen(t *testing.T) {
 		t.Errorf("the rest of what it says changed: %+v", a)
 	}
 }
+
+// A session whose folder is removed after the list was read, as redit-local
+// run's cleanup may, is said to be gone when it is opened (RD-93).
+func TestSessionsOpenGone(t *testing.T) {
+	t.Parallel()
+	root, made := keptFixture(t)
+	settings := filepath.Join(t.TempDir(), "settings.toml")
+	writeFiles(
+		t,
+		map[string]string{
+			settings: "editor_command = ['" + strings.ReplaceAll(os.Args[0], `'`, `''`) + "']\n",
+		},
+	)
+	c, out, errs := sessionsFor(t, root, settings, "")
+	kept, err := keptFolders(root, listedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(made[1].Dir); err != nil {
+		t.Fatal(err)
+	}
+	if status := c.open(
+		2,
+		kept[1],
+	); status != exitFailed || errs.String() != output.SessionGone(2)+"\n" ||
+		out.Len() != 0 {
+		t.Errorf("status %d, said %q, %q", status, out, errs)
+	}
+}

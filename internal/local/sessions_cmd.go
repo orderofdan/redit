@@ -109,7 +109,10 @@ func (c sessionsCmd) open(n int, k keptFolder) int {
 	if err != nil {
 		return sayProblem(c.errs, startProblem(err, c.settingsFile))
 	}
-	if err := reopen(k, c.now); err != nil {
+	switch err := reopen(k, c.now); {
+	case errors.Is(err, fs.ErrNotExist):
+		return sayProblem(c.errs, output.SessionGone(n))
+	case err != nil:
 		return sayProblem(c.errs, output.SessionNotMarked(n, k.dir, err))
 	}
 	rule := settings.ChosenEditor()
@@ -123,6 +126,12 @@ func (c sessionsCmd) open(n int, k keptFolder) int {
 // so the cleanup keeps them 14 more days (RD-73). A folder from before RD-70
 // gets an about file that says only that, and that its copies are guessed.
 func reopen(k keptFolder, now time.Time) error {
+	// So the cleanup does not remove it meanwhile, as old (RD-93).
+	release, err := lockSessions(filepath.Dir(k.dir), changeLock, true)
+	if err != nil {
+		return err
+	}
+	defer release()
 	r, err := os.OpenRoot(k.dir)
 	if err != nil {
 		return fmt.Errorf("open the session's folder: %w", err)
@@ -137,6 +146,15 @@ func (c sessionsCmd) remove(ctx context.Context, n int, k keptFolder) int {
 	if status, ok := c.agree(ctx, output.ChangeRemoveSession(n, k.shown)); !ok {
 		return status
 	}
+	release, err := lockSessions(
+		c.root,
+		changeLock,
+		true,
+	) // not at the same moment as the cleanup (RD-93)
+	if err != nil {
+		return sayProblem(c.errs, output.SessionsNotRemoved(k.dir, err))
+	}
+	defer release()
 	if err := os.RemoveAll(k.dir); err != nil {
 		return sayProblem(c.errs, output.SessionsNotRemoved(k.dir, err))
 	}
@@ -154,6 +172,15 @@ func (c sessionsCmd) removeAll(ctx context.Context, kept []keptFolder) int {
 	if status, ok := c.agree(ctx, output.ChangeRemoveAllSessions(len(closed))); !ok {
 		return status
 	}
+	release, err := lockSessions(
+		c.root,
+		changeLock,
+		true,
+	) // not at the same moment as the cleanup (RD-93)
+	if err != nil {
+		return sayProblem(c.errs, output.SessionsNotRemoved(c.root, err))
+	}
+	defer release()
 	removed := 0
 	for i := range closed {
 		if err := os.RemoveAll(closed[i].dir); err != nil {

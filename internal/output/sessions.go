@@ -79,6 +79,15 @@ func SessionOpened(names []string, editor string) string {
 		"so copy what you need into a file you open with redit. They are now kept for 14 more days."
 }
 
+// SessionGone says a session's folder went after redit-local sessions read
+// the list, as when redit-local run removes an old one (RD-93).
+func SessionGone(number int) string {
+	return problem(
+		"session "+strconv.Itoa(number)+" is gone; its folder was removed after the list was read",
+		"Run redit-local sessions to list the others.",
+	)
+}
+
 // SessionNotMarked says a session's copies were not opened, because its
 // folder could not note that they were opened again.
 func SessionNotMarked(number int, dir string, err error) string {
