@@ -304,6 +304,13 @@ func linkInPlace(t *testing.T, name string) string {
 	return other
 }
 
+// newTestFile is a name in a folder of its own where nothing is yet; the
+// tests of files redit creates run on unix only.
+func newTestFile(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "new.conf")
+}
+
 func mustHost(t *testing.T) string {
 	t.Helper()
 	host, err := os.Hostname()
@@ -381,18 +388,24 @@ func TestWriteRecordsFails(t *testing.T) {
 
 // keptBatch leaves what a session's write of "new\n" over each of files,
 // holding "old\n", leaves when it is cut off, each then holding what holds
-// gives, and gives the kept originals.
+// gives, and gives the kept originals. A file that does not exist is one the
+// write creates (RD-61), and gone in holds removes it again.
 func keptBatch(t *testing.T, copies string, files, holds []string) []string {
 	t.Helper()
 	opened := make([]*pending, len(files))
 	changes := make([]Change, len(files))
 	for i, file := range files {
-		writeOver(t, file, "old\n")
-		p, err := prepare(file, copies, 0)
+		changes[i] = Change{File: file, Content: []byte("new\n"), Original: []byte("old\n")}
+		if _, err := os.Lstat(file); errors.Is(err, fs.ErrNotExist) {
+			changes[i].New, changes[i].Original = true, nil
+		} else {
+			writeOver(t, file, "old\n")
+		}
+		p, err := prepareChange(changes[i], copies)
 		if err != nil {
 			t.Fatal(err)
 		}
-		opened[i], changes[i] = p, Change{File: file, Content: []byte("new\n")}
+		opened[i] = p
 	}
 	if err := writeRecords(opened, changes); err != nil {
 		t.Fatal(err)
@@ -400,10 +413,113 @@ func keptBatch(t *testing.T, copies string, files, holds []string) []string {
 	closeAll(opened)
 	kept := make([]string, len(files))
 	for i, file := range files {
-		writeOver(t, file, holds[i])
+		if holds[i] == gone {
+			_ = os.Remove(file)
+		} else {
+			writeOver(t, file, holds[i])
+		}
 		kept[i] = opened[i].kept
 	}
 	return kept
+}
+
+// gone in keptBatch's holds is a file removed after the write.
+const gone = "\x00gone"
+
+// A file a session's write created is recorded as made, with an empty copy,
+// and looked at as such (RD-61): one gone holds its original, which is no
+// file, and is settled, while one that holds the edit holds the session's
+// other files, which hold their originals, so none is settled without a word
+// and the created file is asked about with R removing it; an empty one, as
+// made, is cut. One replaced since is in TestLookAllMadeReplaced.
+func TestLookAllMade(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		holds []string
+		want  []keptState
+	}{
+		{
+			"created, the other not begun",
+			[]string{"new\n", "old\n"},
+			[]keptState{keptPartial, keptHeld},
+		},
+		{"created, the other cut", []string{"new\n", "ne"}, []keptState{keptPartial, keptCut}},
+		{"cut while created", []string{"ne", "new\n"}, []keptState{keptCut, keptPartial}},
+		{"empty as made", []string{"", "old\n"}, []keptState{keptCut, keptSettled}},
+		{"finished", []string{"new\n", "new\n"}, []keptState{keptFinished, keptFinished}},
+		{"removed again", []string{gone, "old\n"}, []keptState{keptSettled, keptSettled}},
+		{
+			"removed again, the other written",
+			[]string{gone, "new\n"},
+			[]keptState{keptHeld, keptPartial},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			copies := filepath.Join(t.TempDir(), "copies")
+			files := []string{newTestFile(t), writeTestFile(t, "")}
+			kept := keptBatch(t, copies, files, tt.holds)
+			got := map[string]keptState{}
+			for _, l := range lookAll(keptWrites(copies)) {
+				got[l.kept] = l.state
+				if l.kept == kept[0] && !l.record.New {
+					t.Error("the created file's record does not say it was made")
+				}
+				_ = l.lock.Close()
+			}
+			for i := range files {
+				if got[kept[i]] != tt.want[i] {
+					t.Errorf("file %d: %v, want %v", i, got[kept[i]], tt.want[i])
+				}
+			}
+		})
+	}
+}
+
+// A created file replaced since by another, or by a link, is asked about
+// with D and Enter only, as a file that existed is (RD-61), and its question
+// says so; the other states' questions say redit created it.
+func TestLookAllMadeReplaced(t *testing.T) {
+	t.Parallel()
+	for _, link := range []bool{false, true} {
+		copies := filepath.Join(t.TempDir(), "copies")
+		file := newTestFile(t)
+		kept := keptBatch(t, copies, []string{file}, []string{"ne"})
+		if link {
+			linkInPlace(t, file)
+		} else if err := os.Rename(writeTestFile(t, "theirs"), file); err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range lookAll(keptWrites(copies)) {
+			if l.kept == kept[0] && l.state != keptChanged {
+				t.Errorf("link %v: %v, want changed", link, l.state)
+			}
+			if got := keptQuestion(l); got != output.InterruptedMadeChanged(file) {
+				t.Errorf("link %v: asked %q", link, got)
+			}
+			_ = l.lock.Close()
+		}
+	}
+}
+
+// A created file's question in each state says that redit created it.
+func TestKeptQuestionMade(t *testing.T) {
+	t.Parallel()
+	r := core.KeptRecord{File: "/etc/new.conf", Shown: "/etc/new.conf", New: true}
+	for state, want := range map[keptState]string{
+		keptCut:      output.InterruptedMade(r.File),
+		keptPartial:  output.InterruptedMadePartial(r.File),
+		keptFinished: output.InterruptedMadeFinished(r.File),
+		keptChanged:  output.InterruptedMadeChanged(r.File),
+	} {
+		l := &keptLook{state: state}
+		l.record = r
+		if got := keptQuestion(l); got != want {
+			t.Errorf("state %v: %q, want %q", state, got, want)
+		}
+	}
 }
 
 // In a session's write cut off partway, a file that holds its edit is
@@ -648,5 +764,57 @@ func leave(t *testing.T, file, content string) {
 	t.Helper()
 	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// removeIfSame removes a file only while it is the file the question looked
+// at, holding what it held then, and never through a link; one gone is as
+// good as removed (RD-61).
+func TestRemoveIfSame(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		change func(t *testing.T, file string)
+		want   error
+		stays  bool
+	}{
+		{"as seen", nil, nil, false},
+		{"gone", func(t *testing.T, file string) {
+			t.Helper()
+			_ = os.Remove(file)
+		}, nil, false},
+		{"changed", func(t *testing.T, file string) {
+			t.Helper()
+			writeOver(t, file, "theirs")
+		}, ErrReplaced, true},
+		{"replaced", func(t *testing.T, file string) {
+			t.Helper()
+			if err := os.Rename(writeTestFile(t, "ne"), file); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrReplaced, true},
+		{"a link", func(t *testing.T, file string) {
+			t.Helper()
+			linkInPlace(t, file)
+		}, ErrReplaced, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			file := writeTestFile(t, "ne")
+			seen, err := os.Lstat(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.change != nil {
+				tt.change(t, file)
+			}
+			if err := removeIfSame(file, []byte("ne"), seen); !errors.Is(err, tt.want) {
+				t.Errorf("error %v, want %v", err, tt.want)
+			}
+			if _, err := os.Lstat(file); (err == nil) != tt.stays {
+				t.Errorf("the name is there: %v, want %v", err == nil, tt.stays)
+			}
+		})
 	}
 }

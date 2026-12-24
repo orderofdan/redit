@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -74,7 +75,7 @@ func openKept(kept, host string) (keptWrite, bool) {
 	case !ok, r.Host != host: // in progress, replaced, or not this one's
 		_ = f.Close()
 		return keptWrite{}, false
-	case !isRegular(kept): // its copy is gone, so there is nothing to offer
+	case !r.New && !isRegular(kept): // its copy is gone, so there is nothing to offer; a made file's is empty
 		_ = os.Remove(name)
 		_ = f.Close()
 		return keptWrite{}, false
@@ -147,10 +148,28 @@ const changedAfter = time.Minute
 // real file.
 func (kw keptWrite) look() (keptState, []byte, os.FileInfo) {
 	state, now, info := kw.lookAtFile()
-	if kw.record.Shown != kw.record.File && state != keptSettled {
+	switch {
+	case kw.record.New: // never a caller's copy, which exists
+		return madeState(state), now, info
+	case kw.record.Shown != kw.record.File && state != keptSettled:
 		return keptCopyOnly, nil, nil
 	}
 	return state, now, info
+}
+
+// madeState is the state of a file the write created (RD-61), whose original
+// is no file: gone, it holds its original; empty, as made, the write never
+// reached it, and R removes it; changed or replaced since, it is asked about
+// with D and Enter only, as a file that existed is.
+func madeState(state keptState) keptState {
+	switch state {
+	case keptGone:
+		return keptSettled
+	case keptSettled:
+		return keptCut
+	default:
+		return state
+	}
 }
 
 // lookAtFile reads the file a record names, without following a link and
@@ -158,19 +177,11 @@ func (kw keptWrite) look() (keptState, []byte, os.FileInfo) {
 // write, within changedAfter of its beginning.
 func (kw keptWrite) lookAtFile() (keptState, []byte, os.FileInfo) {
 	r := kw.record
-	switch info, err := os.Lstat(r.File); {
+	now, info, err := readUnfollowed(r.File)
+	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return keptGone, nil, nil
-	case err != nil || !info.Mode().IsRegular():
-		return keptChanged, nil, nil
-	}
-	f, err := os.OpenFile(r.File, os.O_RDONLY|noFollow|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return keptChanged, nil, nil
-	}
-	defer f.Close() //nolint:errcheck // read only.
-	now, info, err := readRegular(f)
-	if err != nil {
+	case err != nil:
 		return keptChanged, nil, nil
 	}
 	dev, inode := fileID(info)
@@ -180,12 +191,30 @@ func (kw keptWrite) lookAtFile() (keptState, []byte, os.FileInfo) {
 	}
 	switch core.Sum(now) {
 	case r.Original:
-		return keptSettled, nil, nil
+		return keptSettled, now, info // a created file's R removes it, while it is this
 	case r.Content:
 		return keptFinished, now, info // partial when another of its session's files is not
 	default:
 		return keptCut, now, info
 	}
+}
+
+// readUnfollowed reads a regular file through its name, not following a
+// link, and without waiting on a pipe; anything else is refused before it is
+// opened, as opening some devices has effects of its own.
+func readUnfollowed(file string) ([]byte, os.FileInfo, error) {
+	if info, err := os.Lstat(file); err != nil {
+		return nil, nil, fmt.Errorf("look at %s: %w", file, err)
+	} else if !info.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("%s %w", file, ErrNotRegular)
+	}
+	//nolint:gosec // G304: a file a record names, opened without following a link.
+	f, err := os.OpenFile(file, os.O_RDONLY|noFollow|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open %s: %w", file, err)
+	}
+	defer f.Close() //nolint:errcheck // read only.
+	return readRegular(f)
 }
 
 // keptLook is a kept original with what its file is now.
@@ -222,7 +251,7 @@ func lookAll(found []keptWrite) []*keptLook {
 		case l.state == keptSettled && edited[l.record.Batch]:
 			l.state = keptHeld
 		}
-		if offersRestore(l.state) && !keptIntact(l.kept, l.record.Original) {
+		if offersRestore(l.state) && !l.record.New && !keptIntact(l.kept, l.record.Original) {
 			l.state = keptDamaged
 		}
 	}
@@ -281,6 +310,8 @@ func (ed Editor) askKept(ctx context.Context, l *keptLook) {
 	case err != nil:
 		ed.problem(output.Problem("", err))
 		_ = l.lock.Close()
+	case l.record.New:
+		ed.answerMade(l, answer)
 	case answer == core.Apply:
 		ed.restore(ctx, l)
 	case answer == core.Delete:
@@ -292,9 +323,38 @@ func (ed Editor) askKept(ctx context.Context, l *keptLook) {
 	}
 }
 
+// answerMade does what the user answered about a file a write created
+// (RD-61): R removes it, D keeps it and forgets the record, and Enter leaves
+// both.
+func (ed Editor) answerMade(l *keptLook, answer core.Answer) {
+	file := l.record.File
+	switch answer {
+	case core.Apply:
+		ed.removeMade(l)
+	case core.Delete:
+		l.forget()
+		ed.say(output.MadeForgotten(file))
+	default:
+		_ = l.lock.Close()
+		ed.say(output.MadeLeft(file))
+	}
+}
+
 // keptQuestion is the question about a kept original in its state.
 func keptQuestion(l *keptLook) string {
 	r := l.record
+	if r.New {
+		switch l.state {
+		case keptChanged:
+			return output.InterruptedMadeChanged(r.File)
+		case keptPartial:
+			return output.InterruptedMadePartial(r.File)
+		case keptFinished:
+			return output.InterruptedMadeFinished(r.File)
+		default:
+			return output.InterruptedMade(r.File)
+		}
+	}
 	switch l.state {
 	case keptGone:
 		return output.InterruptedGone(r.File, l.kept)
@@ -349,6 +409,47 @@ func (ed Editor) restore(ctx context.Context, l *keptLook) {
 		_ = l.lock.Close()
 		ed.problem(restoreProblem(file, l.kept, err))
 	}
+}
+
+// removeMade removes a file a write that did not finish created, putting it
+// back as it was before, no file (RD-61), and forgets it.
+func (ed Editor) removeMade(l *keptLook) {
+	file := l.record.File
+	err := removeIfSame(file, l.now, l.info)
+	switch {
+	case err == nil:
+		l.forget()
+		ed.say(output.Removed(file))
+	case errors.Is(err, ErrReplaced):
+		_ = l.lock.Close()
+		ed.problem(output.RemoveChanged(file))
+	default:
+		_ = l.lock.Close()
+		ed.problem(output.RemoveFailed(file, err))
+	}
+}
+
+// removeIfSame removes a file only while its name leads to the file the
+// question looked at, not a link, holding what it held then, so nothing the
+// user did not see is removed; one already gone is as good as removed. The
+// name is looked at again after reading; between that and the removal no
+// check is possible.
+func removeIfSame(file string, held []byte, seen os.FileInfo) error {
+	now, info, err := readUnfollowed(file)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case isLink(file), errors.Is(err, ErrNotRegular), errors.Is(err, core.ErrTooLarge):
+		return ErrReplaced
+	case err != nil:
+		return err
+	}
+	named, err := os.Lstat(file)
+	if err != nil || !os.SameFile(info, seen) || !os.SameFile(named, info) ||
+		!bytes.Equal(now, held) {
+		return ErrReplaced
+	}
+	return os.Remove(file) //nolint:wrapcheck // the caller names the file.
 }
 
 // errDamaged is a kept copy that is not the original its record names.

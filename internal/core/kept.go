@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 )
@@ -19,6 +20,7 @@ type KeptRecord struct {
 	Content  string // the SHA-256 of what redit was writing
 	Batch    string // the session's write, the same for each of its files
 	Written  int64  // when the write began, in Unix seconds, by this server's clock
+	New      bool   // the write created the file, so its original is no file at all (RD-61)
 }
 
 // recordKeys are the record's lines, in order.
@@ -32,6 +34,7 @@ var recordKeys = []string{
 	"content",
 	"batch",
 	"written",
+	"new",
 }
 
 // Format gives the record as lines of key=value, each value quoted, so a
@@ -51,6 +54,7 @@ func (r KeptRecord) values() map[string]string {
 		"dev": strconv.FormatUint(r.Dev, 10), "inode": strconv.FormatUint(r.Inode, 10),
 		"original": r.Original, "content": r.Content, "batch": r.Batch,
 		"written": strconv.FormatInt(r.Written, 10),
+		"new":     strconv.FormatBool(r.New),
 	}
 }
 
@@ -69,6 +73,7 @@ func ParseKeptRecord(text string) (KeptRecord, bool) {
 	dev, devErr := strconv.ParseUint(values["dev"], 10, 64)
 	inode, inodeErr := strconv.ParseUint(values["inode"], 10, 64)
 	written, writtenErr := strconv.ParseInt(values["written"], 10, 64)
+	isNew, newErr := strconv.ParseBool(cmp.Or(values["new"], "false")) // none before RD-61
 	r := KeptRecord{
 		File:     values["file"],
 		Shown:    values["shown"],
@@ -79,8 +84,10 @@ func ParseKeptRecord(text string) (KeptRecord, bool) {
 		Content:  values["content"],
 		Batch:    values["batch"],
 		Written:  written,
+		New:      isNew,
 	}
-	if devErr != nil || inodeErr != nil || writtenErr != nil || !strings.HasPrefix(r.File, "/") ||
+	if devErr != nil || inodeErr != nil || writtenErr != nil || newErr != nil ||
+		!strings.HasPrefix(r.File, "/") ||
 		r.Shown == "" ||
 		r.Host == "" ||
 		r.Batch == "" ||

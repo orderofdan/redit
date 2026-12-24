@@ -24,7 +24,8 @@ const newRecord = ".new"
 // writeRecords writes the record of each original WriteAll keeps, once no
 // file is a conflict and before any is written: the file, the real file
 // behind a caller's copy, this server, which file it is, the checksums of the
-// original and of the new content, and the session's write, so a later run
+// original and of the new content, the session's write, and whether the write
+// created the file (RD-61), so a later run
 // can tell a write that was cut off from one that finished, also partway
 // through several files. Each stays locked while WriteAll runs, so a run at
 // the same time sees a write in progress, and the kernel ends the lock with a
@@ -58,6 +59,7 @@ func writeRecords(opened []*pending, changes []Change) error {
 				Content: core.Sum(c.Content),
 				Batch:   hex.EncodeToString(batch),
 				Written: time.Now().Unix(),
+				New:     p.created,
 			}
 			p.record, err = createRecord(p.kept+keptRecord, r)
 		}

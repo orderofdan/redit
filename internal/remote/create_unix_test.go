@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -51,7 +50,7 @@ func TestEditCreates(t *testing.T) {
 			t.Parallel()
 			h := newFakeHelper(make([]byte, proto.KeySize), tt.reply)
 			e := newEditTest(t, h)
-			file := filepath.Join(t.TempDir(), "new.conf")
+			file := newTestFile(t)
 			e.start(file)
 			e.waitForScreen(t, output.NewFiles([]string{"new.conf"}))
 			e.waitForScreen(t, output.Opened([]string{"new.conf"}, "Fake", "", nil, false))
@@ -93,7 +92,7 @@ func TestEditCreateConflict(t *testing.T) {
 			t.Parallel()
 			h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
 			e := newEditTest(t, h)
-			file := filepath.Join(t.TempDir(), "new.conf")
+			file := newTestFile(t)
 			e.start(file)
 			e.waitForScreen(t, output.Opened([]string{"new.conf"}, "Fake", "", nil, false))
 			if err := os.WriteFile(file, []byte("theirs\n"), 0o600); err != nil {
@@ -133,7 +132,7 @@ func TestEditCreateAsks(t *testing.T) {
 			h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
 			e := newEditTest(t, h)
 			e.ed.CreateAsks = true
-			file := filepath.Join(t.TempDir(), "new.conf")
+			file := newTestFile(t)
 			e.start(e.file, file)
 			e.waitForScreen(t, output.CreateAsk([]string{"new.conf"}))
 			e.answer(t, key)
@@ -192,7 +191,7 @@ func TestEditCreateAmongOthers(t *testing.T) {
 			h := newFakeHelper(make([]byte, proto.KeySize))
 			h.replies = [][]string{tt.replies}
 			e := newEditTest(t, h)
-			file := filepath.Join(t.TempDir(), "new.conf")
+			file := newTestFile(t)
 			e.start(e.file, file)
 			e.waitForScreen(t, output.Opened([]string{"hosts", "new.conf"}, "Fake", "", nil, false))
 			for i, key := range tt.keys {

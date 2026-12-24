@@ -495,9 +495,16 @@ func TestWriteAllNew(t *testing.T) {
 			if !tt.secondMissing {
 				writeDated(t, changes[1].File, "b\n", time.Now())
 			}
-			err := WriteAll(changes, filepath.Join(t.TempDir(), "copies"), tt.stop)
+			copies := filepath.Join(t.TempDir(), "copies")
+			err := WriteAll(changes, copies, tt.stop)
 			if (err == nil) != tt.created {
 				t.Fatalf("error %v", err)
+			}
+			if left, _ := os.ReadDir(copies); len(left) > 0 {
+				t.Errorf(
+					"left in the copies folder, a created file's copy or record among them: %v",
+					left,
+				)
 			}
 			_, statErr := os.Stat(changes[0].File)
 			switch {

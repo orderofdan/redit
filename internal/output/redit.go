@@ -370,8 +370,7 @@ func InterruptedDamaged(file, kept string) string {
 // files did not get theirs, and offers its original, so all or none hold it
 // again (decision 0004, Update 2026-12-20).
 func InterruptedPartial(file, kept string) string {
-	return "Kept: " + file + " holds your edit, but a write of the other files edited with it did not finish; " +
-		"its original is kept at " + kept + ". " + undoOrKeep
+	return heldEdit(file) + "its original is kept at " + kept + ". " + undoOrKeep
 }
 
 // InterruptedFinished says a write finished but redit stopped before it
@@ -399,6 +398,87 @@ func KeptDeleted(file string) string {
 // KeptLeft says the kept original of a file stays, to be offered again.
 func KeptLeft(file string) string {
 	return "Left: the kept original of " + file + "; redit asks again next time."
+}
+
+// InterruptedMade says a write that created a file did not finish, so the
+// file may be incomplete, and offers to remove it, as it was before (RD-61).
+func InterruptedMade(file string) string {
+	return didNotFinish(
+		file,
+	) + ", so it may be incomplete; redit created it in that write. " + removeOrKeep
+}
+
+// InterruptedMadePartial says a file a session created holds its edit, but
+// the session's other files did not get theirs, and offers to remove it, so
+// all or none hold the edit again.
+func InterruptedMadePartial(file string) string {
+	return heldEdit(file) + "redit created it in that write. " + removeOrKeepEdit
+}
+
+// InterruptedMadeFinished says a file a write created holds the edit, as
+// every file of its session does, but its record is still there, and offers
+// to remove the file, as a run cannot tell this from a session's other files
+// that were lost, or from a file redit could not remove again.
+func InterruptedMadeFinished(file string) string {
+	return "Kept: " + file + ", which redit created, holds your edit, but redit did not remove its record of " +
+		"that write. " + removeOrKeepEdit
+}
+
+// InterruptedMadeChanged says a file that a write that did not finish
+// created was changed or replaced since, so redit does not remove it, and
+// offers only D and Enter.
+func InterruptedMadeChanged(file string) string {
+	return didNotFinish(
+		file,
+	) + "; redit created it in that write, and it was changed or replaced since, " +
+		"so redit does not remove it. Press " + keepMade
+}
+
+// heldEdit starts the questions about a file that holds the edit of a
+// session whose other files did not get theirs.
+func heldEdit(file string) string {
+	return "Kept: " + file + " holds your edit, but a write of the other files edited with it did not finish; "
+}
+
+// keepMade ends the questions about a file a write created: D and Enter.
+const keepMade = "D to keep it and stop asking, or Enter to leave it for now."
+
+// removeOrKeep ends the questions about a file a write created.
+const removeOrKeep = "Press R to remove it, " + keepMade
+
+// removeOrKeepEdit ends the questions about a file a write created that
+// holds the user's edit.
+const removeOrKeepEdit = "Press R to remove it, undoing your edit there, " + keepMade
+
+// Removed says a file a write created that did not finish was removed.
+func Removed(file string) string {
+	return "Removed: " + file + ", which redit had created."
+}
+
+// MadeForgotten says redit no longer asks about a file a write created, which
+// stays as it is.
+func MadeForgotten(file string) string {
+	return "Done: " + file + " stays as it is, and redit does not ask about it again."
+}
+
+// MadeLeft says a file a write created stays, to be asked about again.
+func MadeLeft(file string) string {
+	return "Left: " + file + " as it is; redit asks again next time."
+}
+
+// RemoveFailed says redit could not remove a file a write created.
+func RemoveFailed(file string, err error) string {
+	return problem("redit could not remove "+file+" ("+reason(err)+")", putBackStep(file, ""),
+		"redit asks again next time.")
+}
+
+// RemoveChanged says a file a write created was changed or replaced while
+// redit asked whether to remove it, so redit left it.
+func RemoveChanged(file string) string {
+	return problem(
+		"redit did not remove "+file+", because it was changed or replaced while redit asked",
+		"redit asks again next time.",
+	)
 }
 
 // RestoreFailed says redit could not put a kept original back.

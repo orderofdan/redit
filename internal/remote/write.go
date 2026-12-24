@@ -176,8 +176,9 @@ func (e *BatchError) Unwrap() error {
 //
 // A New file is created when every file is opened, only if nothing is there
 // by then (O_EXCL, which also refuses a link), with the mode the umask leaves
-// of 0666, as editors give a new file. Every failure removes it again, and
-// so does putting the files back. A file that is there by then appeared
+// of 0666, as editors give a new file, with an empty copy and a record that
+// says it was made, so a run after a crash knows it (RD-61). Every failure
+// removes it again, and so does putting the files back. A file that is there by then appeared
 // meanwhile: a link there is refused, and anything else is opened without
 // following a link and is a conflict, even when empty, until the change is
 // Agreed to write over what it holds (prepareChange).
@@ -259,8 +260,16 @@ func prepareChange(c Change, copies string) (*pending, error) {
 		return prepare(c.File, copies, 0)
 	}
 	p, err := create(c.File)
+	if err == nil {
+		// An empty copy, so its record has one as every record does (RD-61).
+		if p.kept, err = keepCopy(copies, c.File, nil); err != nil {
+			_ = p.uncreate() // just made, empty
+			return nil, err
+		}
+		return p, nil
+	}
 	if !errors.Is(err, fs.ErrExist) {
-		return p, err
+		return nil, err
 	}
 	if isLink(c.File) {
 		return nil, fmt.Errorf("%s: %w", c.File, ErrLinkAppeared)
@@ -317,7 +326,7 @@ func create(file string) (*pending, error) {
 		_ = os.Remove(file) // just made, empty, and not yet known by anyone
 		return nil, fmt.Errorf("create %s: %w", file, err)
 	}
-	return &pending{file: file, f: f, created: true, made: info}, nil
+	return &pending{file: file, f: f, created: true, made: info, info: info}, nil
 }
 
 // closeAll closes the files. The data is synced or the error is decided; a
@@ -335,8 +344,8 @@ func closeAll(opened []*pending) {
 // pending is a file opened for writing: its original content and
 // modification time, the private copy of that content, whether it already
 // holds its new content, so it is not written, and whether WriteAll created
-// it, so it has no copy and is removed rather than put back, with the file it
-// made, or whether a New file appeared at the name meanwhile.
+// it, so its copy is empty and it is removed rather than put back, with the
+// file it made, or whether a New file appeared at the name meanwhile.
 type pending struct {
 	file     string
 	f        openFile
@@ -407,7 +416,7 @@ func putBack(written []*pending) []*WriteError {
 			continue
 		}
 		if p.created {
-			if err := p.uncreate(); err != nil {
+			if err := p.unmake(); err != nil {
 				failed = append(failed, &WriteError{File: p.file, Err: err})
 			}
 			continue
@@ -445,6 +454,19 @@ func (p *pending) uncreate() error {
 	return os.Remove(p.file) //nolint:wrapcheck // as above.
 }
 
+// unmake removes a file WriteAll created, then its empty copy and record. When
+// removing fails, the record stays, so the next run asks about the file
+// (RD-61), unless another file is at its name by then, which the user is told
+// about at once and which the record does not concern, or no record was
+// written yet.
+func (p *pending) unmake() error {
+	err := p.uncreate()
+	if err == nil || errors.Is(err, ErrNotMade) || p.record == nil {
+		p.dropKept()
+	}
+	return err
+}
+
 // ErrNotMade is a created file's name that leads to another file by now,
 // which redit leaves alone.
 var ErrNotMade = errors.New("another file is at the name now")
@@ -459,14 +481,16 @@ func discard(untouched []*pending) {
 }
 
 // abandon is discard for files a failure leaves unwritten, and also removes
-// the empty ones WriteAll created for them.
+// the empty ones WriteAll created for them, each before its copy and record,
+// so a crash between leaves the record of a file still there. One that
+// cannot be removed keeps its record, so the next run asks about it (RD-61).
 func abandon(untouched []*pending) {
-	discard(untouched)
 	for _, p := range untouched {
 		if p.created {
-			// Nothing was written to it; one left behind is empty.
-			_ = p.uncreate()
+			_ = p.unmake() // nothing was written to it; one left behind is empty
+			continue
 		}
+		discard([]*pending{p})
 	}
 }
 
@@ -481,7 +505,7 @@ func settle(err error, p *pending) error {
 		if errors.As(err, &undone) {
 			cause = undone.Err
 		}
-		if removeErr := p.uncreate(); removeErr != nil {
+		if removeErr := p.unmake(); removeErr != nil {
 			return &WriteError{
 				File: p.file,
 				Err:  fmt.Errorf("%w, and removing it failed too: %w", cause, removeErr),

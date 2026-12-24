@@ -287,6 +287,56 @@ func TestRedit(t *testing.T) {
 			"Left: the kept original of /etc/hosts; redit asks again next time.",
 		},
 		{
+			"interrupted, created",
+			InterruptedMade("/etc/sudoers.d/new"),
+			"Kept: a write of /etc/sudoers.d/new did not finish, so it may be incomplete; redit created it in " +
+				"that write. Press R to remove it, D to keep it and stop asking, or Enter to leave it for now.",
+		},
+		{
+			"interrupted, created, part of a session",
+			InterruptedMadePartial("/etc/b.conf"),
+			"Kept: /etc/b.conf holds your edit, but a write of the other files edited with it did not finish; " +
+				"redit created it in that write. Press R to remove it, undoing your edit there, " +
+				"D to keep it and stop asking, or Enter to leave it for now.",
+		},
+		{
+			"interrupted, created, finished",
+			InterruptedMadeFinished("/etc/b.conf"),
+			"Kept: /etc/b.conf, which redit created, holds your edit, but redit did not remove its record of that " +
+				"write. Press R to remove it, undoing your edit there, D to keep it and stop asking, " +
+				"or Enter to leave it for now.",
+		},
+		{
+			"interrupted, created, changed",
+			InterruptedMadeChanged("/etc/b.conf"),
+			"Kept: a write of /etc/b.conf did not finish; redit created it in that write, and it was changed or " +
+				"replaced since, so redit does not remove it. Press D to keep it and stop asking, " +
+				"or Enter to leave it for now.",
+		},
+		{"removed", Removed("/etc/b.conf"), "Removed: /etc/b.conf, which redit had created."},
+		{
+			"made forgotten",
+			MadeForgotten("/etc/b.conf"),
+			"Done: /etc/b.conf stays as it is, and redit does not ask about it again.",
+		},
+		{
+			"made left",
+			MadeLeft("/etc/b.conf"),
+			"Left: /etc/b.conf as it is; redit asks again next time.",
+		},
+		{
+			"remove failed",
+			RemoveFailed("/etc/b.conf", diskFull),
+			"Problem: redit could not remove /etc/b.conf (no space left on device). redit asks again next time. " +
+				"Remove it with: rm /etc/b.conf",
+		},
+		{
+			"remove changed",
+			RemoveChanged("/etc/b.conf"),
+			"Problem: redit did not remove /etc/b.conf, because it was changed or replaced while redit asked. " +
+				"redit asks again next time.",
+		},
+		{
 			"restore failed",
 			RestoreFailed("/etc/hosts", "/root/.redit/copies/hosts.123", diskFull),
 			"Problem: redit could not put the original of /etc/hosts back (no space left on device). " +

@@ -194,3 +194,80 @@ func TestNoFollowOnlyForNew(t *testing.T) {
 		)
 	}
 }
+
+// A New file whose copy cannot be kept is not left behind: the copies folder
+// that is a file stops the write before anything is written, and the empty
+// file just made is removed (RD-61).
+func TestWriteAllNewCopyFails(t *testing.T) {
+	t.Parallel()
+	file := newTestFile(t)
+	copies := writeTestFile(t, "not a folder")
+	err := WriteAll([]Change{{File: file, Content: []byte("N\n"), New: true}}, copies, nil)
+	if _, ok := errors.AsType[*CopyError](err); !ok {
+		t.Errorf("error %v, want a CopyError", err)
+	}
+	if _, err := os.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the new file was left behind: %v", err)
+	}
+}
+
+// A created file that putBack, abandon or settle removes takes its copy and
+// record with it, and so does one whose name leads to another file by then,
+// which the user is told about at once; one that cannot be removed keeps its
+// record, so the next run asks about it (RD-61).
+func TestUnmakeRecord(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root may remove a file from a folder it may not write")
+	}
+	ways := map[string]func(p *pending){
+		"putBack": func(p *pending) { putBack([]*pending{p}) },
+		"abandon": func(p *pending) { abandon([]*pending{p}) },
+		"settle":  func(p *pending) { _ = settle(&UndoneError{Err: errors.New("disk full")}, p) },
+	}
+	for name, way := range ways {
+		for _, tt := range []struct {
+			name  string
+			stays bool
+		}{{"removed", false}, {"another file there", false}, {"cannot be removed", true}} {
+			t.Run(name+", "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				copies := filepath.Join(t.TempDir(), "copies")
+				file := newTestFile(t)
+				change := Change{File: file, Content: []byte("N\n"), New: true}
+				p, err := prepareChange(change, copies)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := writeRecords([]*pending{p}, []Change{change}); err != nil {
+					t.Fatal(err)
+				}
+				switch tt.name {
+				case "another file there":
+					if err := os.Rename(writeTestFile(t, "theirs"), file); err != nil {
+						t.Fatal(err)
+					}
+				case "cannot be removed":
+					lockFolder(t, filepath.Dir(file))
+				}
+				way(p)
+				closeAll([]*pending{p})
+				if _, err := os.Stat(p.kept + keptRecord); (err == nil) != tt.stays {
+					t.Errorf("the record is there: %v, want %v", err == nil, tt.stays)
+				}
+			})
+		}
+	}
+}
+
+// lockFolder makes a folder one may look into but not change until the test
+// ends.
+func lockFolder(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // G302: a test's own folder.
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chmod(dir, 0o700) //nolint:gosec // G302: so the test's folder can be removed.
+	})
+}

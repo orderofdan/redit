@@ -76,7 +76,7 @@ func TestEditOffersKeptInTurn(t *testing.T) {
 	first, second := writeTestFile(t, ""), writeTestFile(t, "")
 	keptFirst := keptFor(t, e.ed.Places.Copies, first, "", "ne")
 	keptSecond := keptFor(t, e.ed.Places.Copies, second, "", "ne")
-	fresh := filepath.Join(t.TempDir(), "new.conf")
+	fresh := newTestFile(t)
 	e.start(fresh)
 	// The folder is read in name order, which the random part of each name decides.
 	order := []struct{ file, kept string }{{first, keptFirst}, {second, keptSecond}}
@@ -207,6 +207,85 @@ func TestEditRestoresThroughALink(t *testing.T) {
 			}
 		},
 		)
+	}
+}
+
+// A session cut off after it created a file and before it wrote the other
+// asks about the created file, whose R removes it, while the other file,
+// which holds its original, is not settled before it (RD-61); D keeps the
+// created file and forgets it, and Enter leaves both for the next run. A
+// created file still empty, as a crash before its write leaves it, is cut,
+// and R removes it too.
+func TestEditRemovesMade(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, holds, keys, last string }{
+		{"r", "new\n", "r", "removed"},
+		{"d", "new\n", "d", "forgotten"},
+		{"Enter", "new\n", "\r", "left"},
+		{"r on an empty one", "", "r", "removed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEditTest(t, nil)
+			made, other := newTestFile(t), writeTestFile(t, "")
+			kept := keptBatch(
+				t,
+				e.ed.Places.Copies,
+				[]string{made, other},
+				[]string{tt.holds, "old\n"},
+			)
+			e.start(e.file)
+			question := output.InterruptedMadePartial(made)
+			if tt.holds == "" {
+				question = output.InterruptedMade(made)
+			}
+			e.waitForScreen(t, question)
+			e.answer(t, tt.keys)
+			e.waitForScreen(t, map[string]string{
+				"removed": output.Removed(made), "forgotten": output.MadeForgotten(made), "left": output.MadeLeft(made),
+			}[tt.last])
+			e.finish(t)
+			_, err := os.Lstat(made)
+			if (err == nil) != (tt.last != "removed") {
+				t.Errorf("the created file is there: %v", err == nil)
+			}
+			_, recordErr := os.Stat(kept[0] + keptRecord)
+			if (recordErr == nil) != (tt.last == "left") {
+				t.Errorf("its record is there: %v", recordErr == nil)
+			}
+			if _, err := os.Stat(kept[1] + keptRecord); (err == nil) != (tt.holds != "") {
+				t.Errorf(
+					"the other file's record is there: %v, want it while the created file held the edit",
+					err == nil,
+				)
+			}
+		})
+	}
+}
+
+// R on a created file changed while the question waited removes nothing and
+// says so, and the next run asks about it with D and Enter only (RD-61).
+func TestEditRemoveRefused(t *testing.T) {
+	t.Parallel()
+	e := newEditTest(t, nil)
+	made := newTestFile(t)
+	kept := keptBatch(t, e.ed.Places.Copies, []string{made}, []string{"ne"})
+	backdate(t, made, kept[0])
+	e.start(e.file)
+	e.waitForScreen(t, output.InterruptedMade(made))
+	writeOver(t, made, "someone's fix\n")
+	e.answer(t, "r")
+	e.waitForProblem(t, output.RemoveChanged(made))
+	e.finish(t)
+	if got := readTestFile(t, made); got != "someone's fix\n" {
+		t.Errorf("the file holds %q", got)
+	}
+	looks := lookAll(keptWrites(e.ed.Places.Copies))
+	if len(looks) != 1 || looks[0].state != keptChanged {
+		t.Errorf("the next run sees %v, want the file changed since", looks)
+	}
+	for _, l := range looks {
+		_ = l.lock.Close()
 	}
 }
 

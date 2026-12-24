@@ -680,7 +680,7 @@ func TestEditFallsBack(t *testing.T) {
 	t.Run("files redit would refuse", func(t *testing.T) {
 		t.Parallel()
 		e := newEditTest(t, nil)
-		missing := filepath.Join(t.TempDir(), "new.conf")
+		missing := newTestFile(t)
 		e.start(e.file, missing)
 		if status := e.finish(t); status != 1 || e.errs.String() != noHelper+"\n" {
 			t.Errorf("status %d, problems %q", status, e.errs.String())
@@ -1539,7 +1539,7 @@ func TestEditChoosesComputer(t *testing.T) {
 			e.ed.mine = func(net.Conn) bool { return false }
 			// A new file too: a cancel before the files are read says it was
 			// not created.
-			e.start(e.file, filepath.Join(t.TempDir(), "new.conf"))
+			e.start(e.file, newTestFile(t))
 			for _, line := range output.ChooseComputer([]string{"laptop", "pc"}) {
 				e.waitForScreen(t, line)
 			}
