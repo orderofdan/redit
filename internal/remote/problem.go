@@ -192,9 +192,15 @@ func SessionProblem(names []string, err error) string {
 }
 
 // connectionLost says whether the other end closed or reset the connection.
+// On macOS a write to a socket whose other end went before it, as when
+// sshd's forward finds no helper and closes, can fail with ENOTCONN rather
+// than EPIPE, by how the two race (RD-66).
 func connectionLost(err error) bool {
 	return errors.Is(err, proto.ErrClosed) || errors.Is(err, net.ErrClosed) ||
-		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
+		errors.Is(
+			err,
+			syscall.ECONNRESET,
+		) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ENOTCONN)
 }
 
 // ConnectProblem chooses the line for an error from Connect.

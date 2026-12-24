@@ -309,7 +309,8 @@ func shake(ctx context.Context, r reached, handshake time.Duration) (*proto.Conn
 
 // isSilent says whether a socket led nowhere: it refused or was gone, closed,
 // reset or said nothing in time. A socket whose helper is not running accepts
-// and then closes with redit's hello unread, which Linux reports as a reset.
+// and then closes with redit's hello unread, which Linux reports as a reset,
+// and macOS, when the close comes first, as not connected (RD-66).
 func isSilent(err error) bool {
 	var netErr net.Error
 	return connectionLost(err) || errors.As(err, &netErr) && netErr.Timeout()

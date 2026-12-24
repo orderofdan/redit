@@ -74,3 +74,7 @@ FreeBSD 14.3's crontab, like Apple's, copies the user's crontab to `/tmp/crontab
 
 The RD-58 Update's rule, a file of crontab's form named crontab whatever its parent, no longer holds: since RD-59 the name also depends on the parent's command line, which must be crontab's, a shell's run with `-c` and the file, or unreadable, as it is for macOS's root crontab, so a file of that form opened from the user's own shell keeps its name. docs/research/editor-callers.md, "Update 2026-12-23, the names of crontab's copies", has the rule and the test on the owner's Mac.
 
+## Update 2026-12-24, a forward that found no helper (RD-66)
+
+GitHub's macOS runner (CI run 51490313835, macos-latest) showed the end-to-end test's fallback step, with no helper running, fail once: sshd's forward found nothing on the helper's port ("channel 2: open failed: connect failed: Connection refused") and closed the socket redit had connected to, and redit's first write failed with ENOTCONN, "socket is not connected", where Linux, and macOS when the write comes first, give EPIPE, a reset or a closed read. Which comes first is a race. redit now counts ENOTCONN as a socket that led nowhere too, so it falls back as on Linux. Not reproduced on demand here.
+
