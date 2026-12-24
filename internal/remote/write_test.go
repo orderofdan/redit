@@ -449,7 +449,11 @@ func TestWriteProblem(t *testing.T) {
 			output.Folder(file, output.CopyStays),
 		},
 		{"not regular", ErrNotRegular, output.NotRegular(file, output.CopyStays)},
-		{"create undone", &UndoneError{Err: full, Created: true}, output.CreateUndone(file, full)},
+		{
+			"create undone",
+			&UndoneError{Err: full, Created: true},
+			output.CreateUndone("hosts", full),
+		},
 		{
 			"folder gone",
 			&FolderGoneError{Folder: "/etc/gone", Err: fs.ErrNotExist},
@@ -475,10 +479,10 @@ func TestWriteProblem(t *testing.T) {
 		{
 			"no copy",
 			&CopyError{Folder: "/root/.redit/copies", Err: full},
-			output.CopyFailed(file, "/root/.redit/copies", full),
+			output.CopyFailed("hosts", "/root/.redit/copies", full),
 		},
-		{"undone", &UndoneError{Err: full}, output.WriteUndone(file, full)},
-		{"undone, denied", &UndoneError{Err: denied}, output.WriteUndone(file, denied)},
+		{"undone", &UndoneError{Err: full}, output.WriteUndone("hosts", full)},
+		{"undone, denied", &UndoneError{Err: denied}, output.WriteUndone("hosts", denied)},
 		{
 			"incomplete",
 			&WriteError{Kept: "/k/hosts.1", Err: full},
@@ -499,7 +503,11 @@ func TestWriteProblem(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := WriteProblem(file, tt.err); got != tt.want {
+			if got := WriteProblem(
+				file,
+				filepath.Base(file),
+				tt.err,
+			); got != tt.want { // a session says the file by its name
 				t.Errorf("got  %q\nwant %q", got, tt.want)
 			}
 		})
@@ -508,13 +516,14 @@ func TestWriteProblem(t *testing.T) {
 	// real /etc/hosts the table above uses.
 	notFolder := &fs.PathError{Op: "create", Path: under, Err: syscall.ENOTDIR}
 	if got, want := WriteProblem(
-		under,
-		notFolder,
-	), output.ParentNotFolder(
-		under,
-		plain,
-		output.CopyStays,
-	); got != want {
+		under, under,
+		notFolder),
+
+		output.ParentNotFolder(
+			under,
+			plain,
+			output.CopyStays,
+		); got != want {
 		t.Errorf("a file as a folder: %q, want %q", got, want)
 	}
 }
@@ -628,7 +637,7 @@ func TestUncreateOnlyWhatItMade(t *testing.T) {
 	if readTestFile(t, p.file) != "theirs\n" {
 		t.Error("redit removed a file it did not make")
 	}
-	if line := WriteProblem(p.file, notPutBack[0]); line != output.NotMade(p.file) {
+	if line := WriteProblem(p.file, p.file, notPutBack[0]); line != output.NotMade(p.file) {
 		t.Errorf("said %q", line)
 	}
 	_, problems, _ := notWrittenEnd(
@@ -753,5 +762,43 @@ func TestDocTimes(t *testing.T) {
 			"DESIGN.md says redit waits a minute for the editor to open, but it waits %v",
 			openTimeout,
 		)
+	}
+}
+
+// A problem line that only names the file says it by the name the session
+// knows it by, as Saved and Waiting do, never by a caller's temporary copy;
+// one that gives a command or a place to look keeps the path (RD-97).
+func TestWriteProblemNames(t *testing.T) {
+	t.Parallel()
+	const copyPath, name = "/var/tmp/hostsXYZ", "/etc/hosts"
+	targets := []target{{file: "/etc/motd", name: "motd"}, {file: copyPath, name: name}}
+	if got := nameIn(targets, copyPath); got != name {
+		t.Errorf("named %q, want %q", got, name)
+	}
+	if got := nameIn(targets, "/other"); got != "/other" {
+		t.Errorf("a file not in the session: %q", got)
+	}
+	full := errors.New("no space left on device")
+	for _, tt := range []struct {
+		err  error
+		want string
+	}{
+		{fmt.Errorf("%s %w", copyPath, ErrBusy), output.Busy(name, output.CopyStays)},
+		{&UndoneError{Err: full}, output.WriteUndone(name, full)},
+		{&UndoneError{Err: full, Created: true}, output.CreateUndone(name, full)},
+		{&CopyError{Folder: "/root/.redit/copies", Err: full}, output.CopyFailed(name, "/root/.redit/copies", full)},
+		{&WriteError{File: copyPath, Kept: "/k", Err: full}, output.WriteFailed(copyPath, "/k", full)},
+		{fmt.Errorf("%s: %w", copyPath, ErrLeadsElsewhere), output.LeadsElsewhere(copyPath, output.CopyStays)},
+		{ErrNotMade, output.NotMade(copyPath)},
+		{&FolderGoneError{Folder: "/var/tmp", Err: fs.ErrNotExist}, output.MissingFolder(copyPath, "/var/tmp", output.CopyStays)},
+		{fmt.Errorf("%s: %w", copyPath, ErrLinkAppeared), output.LinkAppeared(copyPath, output.CopyStays)},
+		{&LockError{Err: syscall.EIO}, output.LockFailed(copyPath, syscall.EIO, output.CopyStays)},
+		{&fs.PathError{Op: "open", Path: copyPath, Err: fs.ErrPermission}, output.NoPermission(copyPath, output.CopyStays)},
+		{&fs.PathError{Op: "open", Path: copyPath, Err: fs.ErrNotExist}, output.Missing(copyPath, output.CopyStays)},
+		{&fs.PathError{Op: "open", Path: copyPath, Err: syscall.EMFILE}, output.Problem(name, &fs.PathError{Op: "open", Path: copyPath, Err: syscall.EMFILE}, output.CopyStays)},
+	} {
+		if got := WriteProblem(copyPath, name, tt.err); got != tt.want {
+			t.Errorf("%v: said %q, want %q", tt.err, got, tt.want)
+		}
 	}
 }

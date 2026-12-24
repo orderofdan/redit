@@ -61,10 +61,10 @@ func AskRestore(tty *os.File, stop <-chan struct{}, restore bool) (core.Answer, 
 // AskChoice is Ask for a question with choices numbered from 1 to n
 // (core.ChoiceOf): it gives the number pressed, with Apply, or 0 with the
 // answer: Here for T, or Cancel when the user cancelled or a signal came.
-func AskChoice(tty *os.File, stop <-chan struct{}, n int) (int, core.Answer, error) {
+func AskChoice(tty *os.File, stop <-chan struct{}, n int, here bool) (int, core.Answer, error) {
 	choice := 0 // set by the reader, which askWith waits for before it returns
 	answer, err := askWith(tty, stop, nil, func(chunk []byte) core.Answer {
-		number, answer := core.ChoiceOf(chunk, n)
+		number, answer := core.ChoiceOf(chunk, n, here)
 		if answer == core.Apply {
 			choice = number
 		}

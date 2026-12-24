@@ -830,13 +830,17 @@ func ConnectionClosed(names []string) string {
 // ChooseComputer asks which computer to open the files on, when redit-local
 // answers on several and redit cannot tell which one the user is at, as
 // inside tmux, or on one when REDIT_CHOOSE_COMPUTER asks even then: a Choose
-// line, then each computer on its own line with its number first.
-func ChooseComputer(names []string) []string {
-	head := "Choose: redit-local answers on more than one computer. " +
-		"Press the number of the one you are at, " + useTerminal + ", or C to cancel."
+// line, offering T only when terminal says a terminal editor would start here
+// (RD-98), then each computer on its own line with its number first.
+func ChooseComputer(names []string, terminal bool) []string {
+	choices := ", or C to cancel."
+	if terminal {
+		choices = ", " + useTerminal + ", or C to cancel."
+	}
+	head := "Choose: redit-local answers on more than one computer. Press the number of the one you are at" + choices
 	if len(names) == 1 {
 		head = "Choose: redit-local answers on " + names[0] + ", but redit cannot tell that it is the " +
-			"computer you are at. Press 1 to open the files there, " + useTerminal + ", or C to cancel."
+			"computer you are at. Press 1 to open the files there" + choices
 	}
 	lines := []string{head}
 	for i, name := range names {

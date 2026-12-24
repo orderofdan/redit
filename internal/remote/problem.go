@@ -16,6 +16,14 @@ import (
 // before the session or at the write; after the edit, extra says the edited
 // copy is kept.
 func FileProblem(file string, err error, extra ...string) string {
+	return fileProblemAs(file, filepath.Base(file), err, extra...)
+}
+
+// fileProblemAs is FileProblem, saying the file by name where the line only
+// names it; a line about the state of the file at its path, missing, a
+// folder, special, on a read-only file system or not writable, keeps the
+// path, since under sudoedit and crontab that is the copy's state (RD-97).
+func fileProblemAs(file, name string, err error, extra ...string) string {
 	if errors.Is(err, syscall.ENOTDIR) {
 		if part := notFolderIn(file); part != "" {
 			return output.ParentNotFolder(file, part, extra...)
@@ -33,9 +41,9 @@ func FileProblem(file string, err error, extra ...string) string {
 	case errors.Is(err, syscall.EROFS):
 		return output.ReadOnly(file, extra...)
 	case errors.Is(err, ErrBusy):
-		return output.Busy(file, extra...)
+		return output.Busy(name, extra...)
 	default:
-		return output.Problem(filepath.Base(file), err, extra...)
+		return output.Problem(name, err, extra...)
 	}
 }
 
@@ -133,8 +141,11 @@ func firstPart(file string, is func(string) bool) string {
 }
 
 // WriteProblem chooses the line for a file's error from WriteAll. The write
-// comes after the edit, so every line says the edited copy is kept.
-func WriteProblem(file string, err error) string {
+// comes after the edit, so every line says the edited copy is kept. A line
+// that only names the file says it by name, as Saved and Waiting do, never
+// by a caller's temporary copy; one that gives a command or a place to look,
+// or says the state of the file at its path, keeps the path (RD-97).
+func WriteProblem(file, name string, err error) string {
 	var undone *UndoneError
 	var failed *WriteError
 	var copyErr *CopyError
@@ -156,13 +167,13 @@ func WriteProblem(file string, err error) string {
 	case errors.Is(err, ErrLeadsElsewhere):
 		return output.LeadsElsewhere(file, output.CopyStays)
 	case errors.As(err, &undone) && undone.Created:
-		return output.CreateUndone(file, undone.Err)
+		return output.CreateUndone(name, undone.Err)
 	case errors.As(err, &undone):
-		return output.WriteUndone(file, undone.Err)
+		return output.WriteUndone(name, undone.Err)
 	case errors.As(err, &copyErr):
-		return output.CopyFailed(file, copyErr.Folder, copyErr.Err)
+		return output.CopyFailed(name, copyErr.Folder, copyErr.Err)
 	default:
-		return FileProblem(file, err, output.CopyStays)
+		return fileProblemAs(file, name, err, output.CopyStays)
 	}
 }
 

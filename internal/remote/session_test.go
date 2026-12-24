@@ -72,14 +72,14 @@ func TestNotWrittenEnd(t *testing.T) {
 			"b undone",
 			BatchError{File: "/s/b.conf", Err: undone},
 			proto.OutcomeFailed,
-			[]string{output.WriteUndone("/s/b.conf", full)},
+			[]string{output.WriteUndone("b.conf", full)},
 			output.NoneWritten([]string{"a.conf", "c.conf"}),
 		},
 		{
 			"b undone, a not put back",
 			BatchError{File: "/s/b.conf", Err: undone, NotPutBack: notBack},
 			proto.OutcomeFailed,
-			[]string{output.WriteUndone("/s/b.conf", full), putBackLine},
+			[]string{output.WriteUndone("b.conf", full), putBackLine},
 			output.NoneWritten([]string{"c.conf"}),
 		},
 	}

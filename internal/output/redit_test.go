@@ -545,7 +545,7 @@ func TestRedit(t *testing.T) {
 		},
 		{
 			"choose one computer",
-			ChooseComputer([]string{"laptop"})[0],
+			ChooseComputer([]string{"laptop"}, true)[0],
 			"Choose: redit-local answers on laptop, but redit cannot tell that it is the computer you are at. " +
 				"Press 1 to open the files there, T to use a terminal editor on this server, or C to cancel.",
 		},
@@ -593,18 +593,30 @@ func TestRedit(t *testing.T) {
 		},
 		{
 			"choose computer, head",
-			ChooseComputer([]string{"desktop-ab12", "laptop"})[0],
+			ChooseComputer([]string{"desktop-ab12", "laptop"}, true)[0],
 			"Choose: redit-local answers on more than one computer. Press the number of the one you are at, " +
 				"T to use a terminal editor on this server, or C to cancel.",
 		},
 		{
+			"choose one computer, no terminal editor",
+			ChooseComputer([]string{"laptop"}, false)[0],
+			"Choose: redit-local answers on laptop, but redit cannot tell that it is the computer you are at. " +
+				"Press 1 to open the files there, or C to cancel.",
+		},
+		{
+			"choose computer, no terminal editor",
+			ChooseComputer([]string{"desktop-ab12", "laptop"}, false)[0],
+			"Choose: redit-local answers on more than one computer. Press the number of the one you are at, " +
+				"or C to cancel.",
+		},
+		{
 			"choose computer, first",
-			ChooseComputer([]string{"desktop-ab12", "laptop"})[1],
+			ChooseComputer([]string{"desktop-ab12", "laptop"}, true)[1],
 			"1, desktop-ab12.",
 		},
 		{
 			"choose computer, second",
-			ChooseComputer([]string{"desktop-ab12", "laptop"})[2],
+			ChooseComputer([]string{"desktop-ab12", "laptop"}, true)[2],
 			"2, laptop.",
 		},
 		{

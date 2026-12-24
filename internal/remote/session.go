@@ -211,10 +211,13 @@ func (ed Editor) connect(ctx context.Context) (Connection, error) {
 	for i, choice := range choices {
 		computers[i] = choice.Computer
 	}
-	for _, line := range output.ChooseComputer(computers) {
+	// T only when a terminal editor would start here (RD-98).
+	_, fallbackErr := ed.FindFallback()
+	terminal := fallbackErr == nil
+	for _, line := range output.ChooseComputer(computers, terminal) {
 		ed.say(line)
 	}
-	number, answer, err := AskChoice(ed.TTY, ctx.Done(), len(choices))
+	number, answer, err := AskChoice(ed.TTY, ctx.Done(), len(choices), terminal)
 	switch {
 	case err != nil:
 		return Connection{}, err
@@ -268,8 +271,9 @@ type naming struct {
 
 // nameFiles names the files, taking the real files of a caller's copies from
 // their paths and the command line of the program that started redit
-// (core.CopiesOf). Problem lines and the commands in them keep the path of
-// the copy, the file redit writes.
+// (core.CopiesOf). Problem lines that give a command or a place to look, or
+// say the state of the file at its path, keep the path of the copy, the file
+// redit writes; the others say the name (RD-97).
 func nameFiles(files, parent []string) naming {
 	n := naming{shown: slices.Clone(files)}
 	abs := slices.Clone(files)
@@ -733,12 +737,7 @@ func (s *session) writeAll(changes []Change) (int, bool) {
 // sayWaiting says that redit waits for another program's lock on a file of
 // the session, by the name the user knows it by (RD-80).
 func (s *session) sayWaiting(file string) {
-	for _, t := range s.targets {
-		if t.file == file {
-			s.ed.say(waitingLine(t.name))
-			return
-		}
-	}
+	s.ed.say(waitingLine(nameIn(s.targets, file)))
 }
 
 // askOverwrite says which files changed on the server since redit sent them
@@ -780,6 +779,17 @@ func (s *session) notWritten(err error) int {
 	return exitFailed
 }
 
+// nameIn is the name a session's file is said by, as Saved and Waiting say
+// it, or the path itself for a file not among targets.
+func nameIn(targets []target, file string) string {
+	for i := range targets {
+		if targets[i].file == file {
+			return targets[i].name
+		}
+	}
+	return file
+}
+
 // notWrittenEnd is how a session ends when WriteAll wrote none of its files:
 // the outcome for the helper; the problem lines, first the file that failed
 // unless a signal stopped the write, then each file that could not be put
@@ -798,7 +808,9 @@ func notWrittenEnd(targets []target, batch *BatchError) (proto.Outcome, []string
 	}
 	outcome, problems := proto.OutcomeCancelled, []string(nil)
 	if !stopped {
-		outcome, problems = proto.OutcomeFailed, []string{WriteProblem(batch.File, batch.Err)}
+		outcome, problems = proto.OutcomeFailed, []string{
+			WriteProblem(batch.File, nameIn(targets, batch.File), batch.Err),
+		}
 	}
 	for _, w := range batch.NotPutBack {
 		if errors.Is(w.Err, ErrNotMade) {

@@ -1640,7 +1640,7 @@ func TestEditChoosesComputer(t *testing.T) {
 			// A new file too: a cancel before the files are read says it was
 			// not created.
 			e.start(e.file, newTestFile(t))
-			for _, line := range output.ChooseComputer([]string{"laptop", "pc"}) {
+			for _, line := range output.ChooseComputer([]string{"laptop", "pc"}, true) {
 				e.waitForScreen(t, line)
 			}
 			if key == "signal" {
@@ -1691,7 +1691,7 @@ func TestEditChoosesTerminalEditor(t *testing.T) {
 	laptop.listen(t, e.ed.Places.SocketDirs[0], "laptop")
 	e.ed.mine = func(net.Conn) bool { return false }
 	e.start(e.file)
-	for _, line := range output.ChooseComputer([]string{"laptop", "pc"}) {
+	for _, line := range output.ChooseComputer([]string{"laptop", "pc"}, true) {
 		e.waitForScreen(t, line)
 	}
 	e.answer(t, "t")
@@ -1713,6 +1713,28 @@ func TestEditChoosesTerminalEditor(t *testing.T) {
 		default:
 		}
 	}
+}
+
+// Where no terminal editor would start, the question which computer does not
+// offer T (RD-98).
+func TestEditChoosesWithoutTerminalEditor(t *testing.T) {
+	t.Parallel()
+	laptop := newFakeHelper(make([]byte, proto.KeySize))
+	pc := newFakeHelper(make([]byte, proto.KeySize))
+	e := newEditTest(t, pc)
+	keyFor(t, e.ed.Places, "laptop")
+	laptop.listen(t, e.ed.Places.SocketDirs[0], "laptop")
+	e.ed.mine = func(net.Conn) bool { return false }
+	e.ed.FindFallback = func() (string, error) { return "", errNoFallback }
+	e.start(e.file)
+	for _, line := range output.ChooseComputer([]string{"laptop", "pc"}, false) {
+		e.waitForScreen(t, line)
+	}
+	e.answer(t, "c") // T itself, not offered, does nothing: core's TestChoiceOf
+	if status := e.finish(t); status != 1 || e.fallbackRan != nil {
+		t.Errorf("status %d, the terminal editor ran with %q", status, e.fallbackRan)
+	}
+	e.waitForScreen(t, output.Cancelled([]string{"hosts"}))
 }
 
 // A computer with several live sockets, in both socket folders and one for
@@ -1786,7 +1808,7 @@ func TestEditUnprovenComputer(t *testing.T) {
 		e.ed.AskForOne = tt.ask
 		e.start(e.file)
 		if tt.asked {
-			for _, line := range output.ChooseComputer([]string{"pc"}) {
+			for _, line := range output.ChooseComputer([]string{"pc"}, true) {
 				e.waitForScreen(t, line)
 			}
 			e.answer(t, "1")

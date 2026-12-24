@@ -111,11 +111,12 @@ func letterAnswerOf(chunk []byte, letter string) Answer {
 // ChoiceOf reads one chunk of terminal input at a question with choices
 // numbered from 1 to n, at most 9: a digit in that range, also on the number
 // pad, is the choice, with Apply; T is Here, a terminal editor on this server
-// (RD-81); C, Ctrl+C and Escape cancel, as at the first question; anything
-// else, Enter too, decides nothing. A chunk of several keys decides nothing.
-func ChoiceOf(chunk []byte, n int) (int, Answer) {
+// (RD-81), when here offers it (RD-98); C, Ctrl+C and Escape cancel, as at
+// the first question; anything else, Enter too, decides nothing. A chunk of
+// several keys decides nothing.
+func ChoiceOf(chunk []byte, n int, here bool) (int, Answer) {
 	keys := splitKeys(string(chunk))
-	if len(keys) == 1 && strings.EqualFold(keys[0], "t") {
+	if here && len(keys) == 1 && strings.EqualFold(keys[0], "t") {
 		return 0, Here
 	}
 	digit := byte(0)

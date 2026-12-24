@@ -64,9 +64,10 @@ func TestWriteInPlaceNoPermission(t *testing.T) {
 		t.Error("a copy was kept although nothing was written")
 	}
 	if got, want := WriteProblem(
-		file,
-		err,
-	), output.NoPermission(file, output.CopyStays); got != want {
+		file, file,
+		err),
+
+		output.NoPermission(file, output.CopyStays); got != want {
 		t.Errorf("line %q, want %q", got, want)
 	}
 }
@@ -501,7 +502,7 @@ func TestWriteAllWaitsForALock(t *testing.T) {
 				readTestFile(t, file),
 			)
 		}
-		if got := WriteProblem(file, err); got != output.Busy(file, output.CopyStays) {
+		if got := WriteProblem(file, file, err); got != output.Busy(file, output.CopyStays) {
 			t.Errorf("said %q", got)
 		}
 	})
@@ -569,7 +570,15 @@ func TestLockFailureWritesNothing(t *testing.T) { //nolint:paralleltest // sets 
 
 	batch, ok := errors.AsType[*BatchError](err)
 	if !ok ||
-		WriteProblem(file, batch.Err) != output.LockFailed(file, syscall.EIO, output.CopyStays) {
+		WriteProblem(
+			file,
+			file,
+			batch.Err,
+		) != output.LockFailed(
+			file,
+			syscall.EIO,
+			output.CopyStays,
+		) {
 		t.Errorf("error %v", err)
 	}
 	if got := readTestFile(t, file); got != "old\n" {

@@ -129,13 +129,16 @@ func TestChoiceOf(t *testing.T) {
 		{"t", "t", 3, 0, Here},
 		{"T", "T", 3, 0, Here},
 	}
+	// Where no terminal editor would start, T is not offered, and does nothing (RD-98).
+	if got, answer := ChoiceOf([]byte("t"), 3, false); got != 0 || answer != NoAnswer {
+		t.Errorf("t without a terminal editor: %d, %v", got, answer)
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			if got, answer := ChoiceOf(
 				[]byte(tt.chunk),
-				tt.n,
-			); got != tt.want ||
+				tt.n, true); got != tt.want ||
 				answer != tt.answer {
 				t.Errorf(
 					"ChoiceOf(%q, %d) = %d, %v; want %d, %v",
