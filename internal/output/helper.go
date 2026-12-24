@@ -122,13 +122,14 @@ func HelperKept(names, files []string, why KeptBecause) string {
 	for i, name := range names {
 		places[i] = name + " at " + files[i]
 	}
-	pronoun := "It is"
+	pronoun, them := "It is", "it"
 	if len(names) > 1 {
-		pronoun = "They are"
+		pronoun, them = "They are", "them"
 	}
 	return endKept + List(
 		places,
-	) + ", because " + why.text() + ". " + pronoun + " removed after 14 days."
+	) + ", because " + why.text() + ". " + pronoun + " removed after 14 days; redit-local sessions lists " +
+		them + "."
 }
 
 // HelperNotRemoved says the copies of a finished session could not be removed.

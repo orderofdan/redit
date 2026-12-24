@@ -92,18 +92,22 @@ func sayProblem(errs io.Writer, line string) int {
 
 // usages are the lines for a command given the wrong arguments.
 var usages = map[string]func() string{
-	"login":   output.LoginUsage,
-	"log":     func() string { return output.TakesNothing("log") },
-	"history": func() string { return output.TakesNothing("history") },
-	"setup":   output.SetupUsage,
-	"doctor":  output.DoctorUsage,
+	"login":  output.LoginUsage,
+	"setup":  output.SetupUsage,
+	"doctor": output.DoctorUsage,
 }
+
+// takesNothing are the commands that take no arguments (RD-79).
+var takesNothing = []string{"run", "stop", "editor", "log", "history", "version", "--version"}
 
 // usage is the line for arguments redit-local does not take: how to use the
 // command they name, or which commands there are.
 func usage(args []string) string {
-	if len(args) > 0 && usages[args[0]] != nil {
+	switch {
+	case len(args) > 0 && usages[args[0]] != nil:
 		return usages[args[0]]()
+	case len(args) > 0 && slices.Contains(takesNothing, args[0]):
+		return output.TakesNothing(args[0])
 	}
 	return output.LocalUsage(args)
 }

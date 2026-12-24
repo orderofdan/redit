@@ -168,9 +168,9 @@ func (d *Doctor) key() ([]byte, bool) {
 	return key, true
 }
 
-// kept says how many session folders are kept, and how much they hold,
-// which redit-local run removes two weeks after each was made or last
-// opened again (RD-65.7, RD-73).
+// kept says how many sessions are kept, and how much they hold, which
+// redit-local run removes 14 days after each was made or last opened again
+// (RD-65.7, RD-73, RD-78).
 // It is never a problem: a copy kept is one to look at.
 func (d *Doctor) kept() {
 	if d.Sessions == "" {

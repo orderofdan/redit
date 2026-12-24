@@ -83,7 +83,7 @@ func TestRunHistory(t *testing.T) {
 		t.Errorf("no log: said %q, %q", out.String(), errs.String())
 	}
 	var problems []string
-	log := testLog(t, 4000, &problems)
+	log := testLog(t, 4600, &problems)
 	log.file = file
 	var ends []string
 	for i := range historyLines + 5 {

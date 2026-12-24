@@ -26,18 +26,18 @@ func TestDoctor(t *testing.T) {
 			`OK: redit-local opens files in Notepad++, at C:\Program Files\Notepad++\notepad++.exe.`,
 		},
 		{"key", DoctorKey(`C:\k\key`), `OK: this computer's key is at C:\k\key.`},
-		{"no sessions", DoctorSessions(`C:\s`, 0, 0), `OK: no session folders are in C:\s.`},
+		{"no sessions", DoctorSessions(`C:\s`, 0, 0), `OK: no sessions are kept in C:\s.`},
 		{
 			"one session",
 			DoctorSessions(`C:\s`, 1, 3),
-			`OK: 1 session folder is in C:\s, holding 3 bytes; redit-local run removes each 14 days after it was ` +
-				`made or last opened again.`,
+			`OK: 1 session is kept in C:\s, holding 3 bytes; redit-local sessions lists it, and redit-local run ` +
+				`removes it 14 days after it was made or last opened again.`,
 		},
 		{
 			"sessions",
 			DoctorSessions(`C:\s`, 12, 5<<20+300<<10),
-			`OK: 12 session folders are in C:\s, holding about 5 MiB; redit-local run removes each 14 days after ` +
-				`it was made or last opened again.`,
+			`OK: 12 sessions are kept in C:\s, holding about 5 MiB; redit-local sessions lists them, and ` +
+				`redit-local run removes each 14 days after it was made or last opened again.`,
 		},
 		{
 			"sessions unreadable",

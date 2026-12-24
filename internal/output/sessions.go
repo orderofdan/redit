@@ -25,11 +25,17 @@ func sessionCount(n int) string {
 	return strconv.Itoa(n) + " sessions"
 }
 
+// noSessions says no sessions are kept in folder, as redit-local sessions
+// and doctor say it.
+func noSessions(folder string) string {
+	return "OK: no sessions are kept in " + folder + "."
+}
+
 // Sessions lists the kept sessions, newest first, each on its own line with
 // its number first, after a line that says how to open or remove one.
 func Sessions(folder string, kept []KeptSession) []string {
 	if len(kept) == 0 {
-		return []string{"OK: no sessions are kept in " + folder + "."}
+		return []string{noSessions(folder)}
 	}
 	lines := []string{
 		"Kept: " + sessionCount(

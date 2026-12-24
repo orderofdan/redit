@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -154,6 +155,8 @@ func TestMainUsage(t *testing.T) {
 		{"log", "x"},
 		{"history", "x"},
 		{"stop", "x"},
+		{"version", "x"},
+		{"--version", "x"},
 		{"login"},
 		{"login", "x"},
 		{"login", "on", "x"},
@@ -168,10 +171,8 @@ func TestMainUsage(t *testing.T) {
 			want = output.SetupUsage()
 		case len(args) > 0 && args[0] == "doctor":
 			want = output.DoctorUsage()
-		case len(args) > 0 && args[0] == "log":
-			want = output.TakesNothing("log")
-		case len(args) > 0 && args[0] == "history":
-			want = output.TakesNothing("history")
+		case len(args) > 1 && slices.Contains([]string{"log", "history", "run", "stop", "editor", "version", "--version"}, args[0]):
+			want = output.TakesNothing(args[0])
 		case len(args) > 0 && args[0] == "login":
 			want = output.LoginUsage()
 		}

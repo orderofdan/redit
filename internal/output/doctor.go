@@ -1,8 +1,6 @@
 package output
 
 import (
-	"strconv"
-
 	"github.com/orderofdan/redit/internal/proto"
 )
 
@@ -33,19 +31,25 @@ func DoctorKey(file string) string {
 	return "OK: this computer's key is at " + file + "."
 }
 
-// DoctorSessions says how many session folders redit-local keeps, and about
-// how much they hold, which redit-local run removes 14 days after each was
-// made or last opened again (RD-65.7, RD-73).
+// DoctorSessions says how many sessions redit-local keeps, in the words
+// redit-local sessions uses, and about how much they hold, and points at
+// redit-local sessions, which lists them; redit-local run removes each 14
+// days after it was made or last opened again (RD-65.7, RD-73, RD-78).
 func DoctorSessions(folder string, count int, size int64) string {
 	if count == 0 {
-		return "OK: no session folders are in " + folder + "."
+		return noSessions(folder)
 	}
-	what := strconv.Itoa(count) + " session folders are"
+	verb, them, each := " are", "them", "each"
 	if count == 1 {
-		what = "1 session folder is"
+		verb, them, each = " is", "it", "it"
 	}
-	return "OK: " + what + " in " + folder + ", holding " + proto.SizeAbout(size) +
-		"; redit-local run removes each 14 days after it was made or last opened again."
+	return "OK: " + sessionCount(
+		count,
+	) + verb + " kept in " + folder + ", holding " + proto.SizeAbout(
+		size,
+	) +
+		"; redit-local sessions lists " + them + ", and redit-local run removes " + each +
+		" 14 days after it was made or last opened again."
 }
 
 // DoctorSessionsUnreadable says doctor could not read the sessions folder.

@@ -6,6 +6,8 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- redit-local doctor and the Kept line say that redit-local sessions lists kept copies, and doctor counts sessions as redit-local sessions does.
+- redit-local run, stop, editor and version (or --version) given something after them say they take nothing after them, rather than that the command is unknown.
 - redit writes nothing, and says so, when it cannot lock a file for a reason such as a disk error, and writes without a lock only on a file system that takes none, such as an NFS mount without its lock daemon.
 - When you press R to remove a file an unfinished write created, redit leaves it if another program holds a lock on it, says so and asks again next time; and it removes a file it created only in the folder it checked, even when a folder on the path is swapped for a link meanwhile.
 - redit asks before writing when another program put a new file in place of the one you are editing, as vim and sed -i do when they save, even when it holds the same content, and writes nothing when a link now leads to another file or the file in its place has another owner or more than one name.

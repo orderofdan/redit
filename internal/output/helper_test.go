@@ -204,30 +204,30 @@ func TestHelper(t *testing.T) {
 			"kept after cancel",
 			HelperKept(hosts, []string{dir + `\1\hosts`}, KeptCancelled),
 			"Kept: hosts at " + dir +
-				`\1\hosts, because the edit was cancelled. It is removed after 14 days.`,
+				`\1\hosts, because the edit was cancelled. It is removed after 14 days; redit-local sessions lists it.`,
 		},
 		{
 			"kept after failure",
 			HelperKept(hosts, []string{dir + `\1\hosts`}, KeptFailed),
 			"Kept: hosts at " + dir +
-				`\1\hosts, because the edit failed. It is removed after 14 days.`,
+				`\1\hosts, because the edit failed. It is removed after 14 days; redit-local sessions lists it.`,
 		},
 		{
 			"kept after a lost connection",
 			HelperKept(hosts, []string{dir + `\1\hosts`}, KeptConnectionEnded),
-			"Kept: hosts at " + dir + `\1\hosts, because the connection to redit ended. It is removed after 14 days.`,
+			"Kept: hosts at " + dir + `\1\hosts, because the connection to redit ended. It is removed after 14 days; redit-local sessions lists it.`,
 		},
 		{
 			"kept after a stop",
 			HelperKept(hosts, []string{dir + `\1\hosts`}, KeptStopped),
 			"Kept: hosts at " + dir +
-				`\1\hosts, because redit-local was stopped. It is removed after 14 days.`,
+				`\1\hosts, because redit-local was stopped. It is removed after 14 days; redit-local sessions lists it.`,
 		},
 		{
 			"kept when not every window opened",
 			HelperKept([]string{"a", "b"}, []string{dir + `\1\a`, dir + `\2\b`}, KeptNotAllOpened),
 			"Kept: a at " + dir + `\1\a and b at ` + dir + `\2\b, because not every window opened, so redit ` +
-				"writes nothing from them. They are removed after 14 days.",
+				"writes nothing from them. They are removed after 14 days; redit-local sessions lists them.",
 		},
 		{
 			"too much together",
@@ -239,7 +239,7 @@ func TestHelper(t *testing.T) {
 			"two kept",
 			HelperKept([]string{"a", "b"}, []string{dir + `\1\a`, dir + `\2\b`}, KeptCancelled),
 			"Kept: a at " + dir + `\1\a and b at ` + dir + `\2\b, because the edit was cancelled. They are removed ` +
-				"after 14 days.",
+				"after 14 days; redit-local sessions lists them.",
 		},
 		{
 			"not read",

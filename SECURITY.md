@@ -28,7 +28,7 @@ When no redit-local answers, redit runs a terminal editor instead: the program `
 
 The copy of redit that setup installs, `~/.local/bin/redit`, can be replaced by any program running as you on that server. Do not let it run as root: for `sudo visudo` and `sudo systemctl edit`, use a copy only root can change, as the README describes; setup and `redit-local doctor HOST` say when that copy is out of date or others can change it.
 
-A server that holds its key can fill your disk slowly: sessions it opens and cancels keep their copies for 14 days, up to 20 sessions a minute of up to 40 MiB each. Only folders from dropped connections are bounded. `redit-local doctor` says how many session folders there are and about how much they hold, and `redit-local sessions remove all` removes those not open.
+A server that holds its key can fill your disk slowly: sessions it opens and cancels keep their copies for 14 days, up to 20 sessions a minute of up to 40 MiB each. Only folders from dropped connections are bounded. `redit-local doctor` says how many sessions are kept and about how much they hold, and `redit-local sessions remove all` removes those not open.
 
 Releases are not signed (decision 0015). Each release has a `SHA256SUMS` file to check a download against; it shows the file was not damaged on the way, not who built it.
 
