@@ -1,9 +1,11 @@
 ---
 id: RD-65
 title: Smaller fixes from the outside review of 2026-12-23
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-24T00:22:54Z'
+updated_date: '2026-12-24T03:16:08Z'
 labels: []
 dependencies: []
 ordinal: 90000

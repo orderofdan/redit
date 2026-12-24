@@ -60,7 +60,7 @@ func TestEditOffersKept(t *testing.T) {
 			if (keptErr == nil) != stays || (recordErr == nil) != stays {
 				t.Errorf("kept %v, record %v; want both there: %v", keptErr, recordErr, stays)
 			}
-			if left, _ := os.ReadDir(e.ed.Places.Copies); !stays && len(left) > 0 {
+			if left := leftInCopies(e.ed.Places.Copies); !stays && len(left) > 0 {
 				t.Errorf("left in the copies folder: %v", left)
 			}
 		})
@@ -141,7 +141,7 @@ func TestEditOffersKeptByState(t *testing.T) {
 				if strings.Contains(e.screen.String(), "Kept:") {
 					t.Errorf("a settled write was asked about: %q", e.screen.String())
 				}
-				if left, _ := os.ReadDir(e.ed.Places.Copies); len(left) > 0 {
+				if left := leftInCopies(e.ed.Places.Copies); len(left) > 0 {
 					t.Errorf("left in the copies folder: %v", left)
 				}
 			}
@@ -287,6 +287,53 @@ func TestEditRemoveRefused(t *testing.T) {
 	for _, l := range looks {
 		_ = l.lock.Close()
 	}
+}
+
+// While another run looks at the kept originals, holding the copies folder's
+// lock, a run asks about none of them and settles none, not even one a run
+// would settle without a word, leaving them all to that run, so two runs
+// never each see part of one session (RD-65.1).
+func TestEditKeptOneRunAtATime(t *testing.T) {
+	t.Parallel()
+	e := newEditTest(t, nil)
+	partial := keptBatch(
+		t,
+		e.ed.Places.Copies,
+		[]string{writeTestFile(t, ""), writeTestFile(t, "")},
+		[]string{"new\n", "old\n"},
+	)
+	settled := keptBatch(t, e.ed.Places.Copies, []string{writeTestFile(t, "")}, []string{"old\n"})
+	other, ok := lockCopies(e.ed.Places.Copies) // the other run
+	if !ok || other == nil {
+		t.Fatal("the other run took no lock")
+	}
+	defer other.Close() //nolint:errcheck // a lock only.
+	e.start(e.file)
+	if status := e.finish(t); status != 1 || e.errs.String() != noHelper+"\n" {
+		t.Errorf(
+			"status %d, said %q; want the fallback reached, with nothing asked first",
+			status,
+			e.errs.String(),
+		)
+	}
+	for _, k := range append(partial, settled...) {
+		if _, err := os.Stat(k + keptRecord); err != nil {
+			t.Errorf("a record was settled while another run looked: %v", err)
+		}
+	}
+}
+
+// leftInCopies is what the copies folder holds but the lock a run that looks
+// at the kept originals keeps there for good.
+func leftInCopies(copies string) []string {
+	entries, _ := os.ReadDir(copies)
+	var left []string
+	for _, entry := range entries {
+		if entry.Name() != lookLock {
+			left = append(left, entry.Name())
+		}
+	}
+	return left
 }
 
 // backdate makes a kept original's write and its file an hour old.

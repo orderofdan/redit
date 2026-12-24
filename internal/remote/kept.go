@@ -279,6 +279,13 @@ func keptIntact(kept, original string) bool {
 // write another one, undo a later change, or repair nothing. A signal leaves
 // the rest.
 func (ed Editor) offerKept(ctx context.Context) {
+	folder, ok := lockCopies(ed.Places.Copies)
+	if !ok {
+		return // another run is looking at them, and asks about them itself
+	}
+	if folder != nil {
+		defer folder.Close() //nolint:errcheck // a lock only.
+	}
 	var held []*keptLook
 	defer func() {
 		for _, l := range held { // until the end, so no run meanwhile sees the session's edit alone
@@ -300,6 +307,38 @@ func (ed Editor) offerKept(ctx context.Context) {
 		ed.askKept(ctx, l)
 	}
 }
+
+// lockCopies locks the copies folder while a run looks at its kept
+// originals and asks about them, so two runs started together do not each
+// see part of one session's records and word it differently (RD-65.1); a run
+// that finds it locked offers nothing, as another run is asking. The lock is
+// on a file of its own in the folder, lookLock, as NFS locks only a file
+// opened for writing; a folder that is not the user's own, or a file system
+// without locks, takes no lock and goes on, and keptWrites reads no such
+// folder anyway.
+func lockCopies(copies string) (*os.File, bool) {
+	if info, err := os.Lstat(copies); err != nil || !info.IsDir() || !ownedByMe(info) {
+		return nil, true
+	}
+	//nolint:gosec // G304: a file in redit's own copies folder, checked above.
+	f, err := os.OpenFile(filepath.Join(copies, lookLock), os.O_RDWR|os.O_CREATE|noFollow, 0o600)
+	if err != nil {
+		return nil, true
+	}
+	switch err := lockFile(f, false); {
+	case errors.Is(err, syscall.EWOULDBLOCK):
+		_ = f.Close()
+		return nil, false
+	case err != nil: // no locks here: the run goes on without
+		_ = f.Close()
+		return nil, true
+	}
+	return f, true
+}
+
+// lookLock is the file in the copies folder whose lock a run holds while it
+// looks at the kept originals; its name is neither a copy's nor a record's.
+const lookLock = "looking.lock"
 
 // askKept asks about one kept original and does what the user answers.
 func (ed Editor) askKept(ctx context.Context, l *keptLook) {
