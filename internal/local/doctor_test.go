@@ -65,6 +65,13 @@ func TestDoctorAllOK(t *testing.T) {
 	port := h.port(t)
 	d := doctorFor(t, port, h.Key, forwardTo(port))
 	d.Login = func(bool) (loginState, error) { return loginCurrent, nil }
+	d.Sessions = t.TempDir()
+	writeFiles(
+		t,
+		map[string]string{
+			filepath.Join(d.Sessions, "20261218-120000-bbbbbbbb", "1", "hosts"): "abc",
+		},
+	)
 	if status := d.Run(t.Context()); status != exitOK || d.errs.String() != "" {
 		t.Fatalf("status %d, problems %q", status, d.errs.String())
 	}
@@ -77,6 +84,7 @@ func TestDoctorAllOK(t *testing.T) {
 		output.DoctorSettings(d.SettingsFile, true),
 		output.DoctorEditor(programName(os.Args[0]), program),
 		output.DoctorKey(d.KeyFile),
+		output.DoctorSessions(d.Sessions, 1, 3),
 		output.DoctorHelper(port),
 		output.DoctorLogin(true),
 		output.DoctorForward("web1", port),

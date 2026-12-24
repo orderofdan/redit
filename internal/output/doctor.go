@@ -1,6 +1,10 @@
 package output
 
-import "github.com/orderofdan/redit/internal/proto"
+import (
+	"strconv"
+
+	"github.com/orderofdan/redit/internal/proto"
+)
 
 // The lines redit-local doctor prints: one for each check, OK when it is
 // fine, or a problem with how to fix it.
@@ -27,6 +31,27 @@ func DoctorEditor(editor, program string) string {
 // DoctorKey says where this computer's key is.
 func DoctorKey(file string) string {
 	return "OK: this computer's key is at " + file + "."
+}
+
+// DoctorSessions says how many session folders redit-local keeps, and about
+// how much they hold, which redit-local run removes 14 days after each was
+// made (RD-65.7).
+func DoctorSessions(folder string, count int, size int64) string {
+	if count == 0 {
+		return "OK: no session folders are in " + folder + "."
+	}
+	what := strconv.Itoa(count) + " session folders are"
+	if count == 1 {
+		what = "1 session folder is"
+	}
+	return "OK: " + what + " in " + folder + ", holding " + proto.SizeAbout(size) +
+		"; redit-local run removes each 14 days after it was made."
+}
+
+// DoctorSessionsUnreadable says doctor could not read the sessions folder.
+func DoctorSessionsUnreadable(folder string, err error) string {
+	return problem("redit-local doctor could not read "+folder+" ("+reason(err)+")",
+		"Check that it is a folder of yours that you may open.")
 }
 
 // DoctorHelper says redit-local run answers with this computer's key.

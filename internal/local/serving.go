@@ -155,6 +155,15 @@ func (s *serving) finished(o *openFiles) {
 	}
 }
 
+// idle says whether no session is open and the helper still runs. A session
+// that begins after it names its folder by the time it began, which no sweep
+// of old folders takes, so the sweep needs no lock of its own.
+func (s *serving) idle() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.open) == 0 && !s.stopping && s.ctx.Err() == nil
+}
+
 // end stops taking connections and closes those still in the handshake, so
 // Serve returns once the last session has ended. The caller holds mu.
 func (s *serving) end() {

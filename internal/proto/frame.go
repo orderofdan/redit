@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 )
 
 // Size limits. A frame's body is the JSON of one message.
@@ -55,6 +56,20 @@ func SizeText[N int | int64](n N) string {
 		return fmt.Sprintf("%d KiB", n>>10)
 	default:
 		return fmt.Sprintf("%d bytes", n)
+	}
+}
+
+// SizeAbout is a size as it is heard when it need not be exact, such as
+// what kept files hold: bytes below a KiB, else rounded to whole KiB or MiB.
+func SizeAbout(n int64) string {
+	kib := (n + 1<<9) >> 10
+	switch {
+	case n < 1<<10:
+		return strconv.FormatInt(n, 10) + " bytes"
+	case kib < 1<<10:
+		return "about " + strconv.FormatInt(kib, 10) + " KiB"
+	default:
+		return "about " + strconv.FormatInt((n+1<<19)>>20, 10) + " MiB"
 	}
 }
 

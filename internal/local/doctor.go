@@ -14,8 +14,8 @@ import (
 
 // A Doctor is redit-local doctor: it checks this computer, one line for each
 // check, OK or a problem with how to fix it, without changing anything: the
-// settings, the editor, this computer's key, redit-local run answering on the
-// port, whether redit-local run starts at login as login on would set it up
+// settings, the editor, this computer's key, how many sessions are kept,
+// redit-local run answering on the port, whether redit-local run starts at login as login on would set it up
 // now, and, for each server setup wrote into the SSH config, that ssh
 // forwards this computer's socket there to the port.
 type Doctor struct {
@@ -29,6 +29,7 @@ type Doctor struct {
 	// it, as in tests and on a Windows that login does not work on, that
 	// check is left out.
 	Login     func(window bool) (loginState, error)
+	Sessions  string // the sessions folder, whose kept sessions doctor counts; "" leaves that out
 	Out       io.Writer
 	Errors    io.Writer
 	problems  int
@@ -48,6 +49,7 @@ func (d *Doctor) check(ctx context.Context) {
 	settings, portKnown := d.settings()
 	d.portKnown = portKnown
 	key, haveKey := d.key()
+	d.kept()
 	switch {
 	case ctx.Err() != nil:
 		return
@@ -164,6 +166,21 @@ func (d *Doctor) key() ([]byte, bool) {
 	}
 	d.say(output.DoctorKey(d.KeyFile))
 	return key, true
+}
+
+// kept says how many session folders are kept, and how much they hold,
+// which redit-local run removes two weeks after each was made (RD-65.7).
+// It is never a problem: a copy kept is one to look at.
+func (d *Doctor) kept() {
+	if d.Sessions == "" {
+		return
+	}
+	count, size, err := keptSessions(d.Sessions)
+	if err != nil {
+		d.problem(output.DoctorSessionsUnreadable(d.Sessions, err))
+		return
+	}
+	d.say(output.DoctorSessions(d.Sessions, count, size))
 }
 
 // helper checks that redit-local run answers on the port, by passing the

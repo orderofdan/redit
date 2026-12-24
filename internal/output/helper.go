@@ -268,7 +268,7 @@ func LocalKeyNotValid(file string, err error) string {
 func OldNotRemoved(root string, err error) string {
 	return problem(
 		"redit-local could not remove some old copies in "+root+": "+reason(err),
-		"Close them in your editor; redit-local tries again when it next starts.",
+		"Close them in your editor; redit-local tries again within an hour while it runs, and when it next starts.",
 	)
 }
 

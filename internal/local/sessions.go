@@ -125,23 +125,44 @@ func (s *Session) MarkDropped() error {
 
 // CountDropped counts the session folders under root that are marked as
 // left by a connection that dropped and are not yet as old as RemoveOld
-// removes, which runs only when the helper starts.
+// removes.
 func CountDropped(root string, now time.Time) int {
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return 0
-	}
+	folders, _ := sessionFolders(root) // none read, none counted
 	n := 0
-	for _, entry := range entries {
-		made, ok := sessionMade(entry)
-		if !ok || now.Sub(made) > sessionAge {
+	for _, f := range folders {
+		if now.Sub(f.made) > sessionAge {
 			continue
 		}
-		if _, err := os.Lstat(filepath.Join(root, entry.Name(), droppedMark)); err == nil {
+		if _, err := os.Lstat(filepath.Join(root, f.name, droppedMark)); err == nil {
 			n++
 		}
 	}
 	return n
+}
+
+// A sessionFolder is a session folder's name and when it was made.
+type sessionFolder struct {
+	name string
+	made time.Time
+}
+
+// sessionFolders lists the session folders under root, leaving out
+// anything else; a root that is not there holds none.
+func sessionFolders(root string) ([]sessionFolder, error) {
+	entries, err := os.ReadDir(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list the sessions folder: %w", err)
+	}
+	var folders []sessionFolder
+	for _, entry := range entries {
+		if made, ok := sessionMade(entry); ok {
+			folders = append(folders, sessionFolder{entry.Name(), made})
+		}
+	}
+	return folders, nil
 }
 
 // Close lets go of the folder, which stays: a cancelled or failed session
@@ -174,26 +195,45 @@ func sessionMade(entry fs.DirEntry) (time.Time, bool) {
 	return made, err == nil
 }
 
+// keptSessions counts the session folders under root and the bytes their
+// files hold; a folder gone by the time it is read, as when its session
+// ended meanwhile, counts as none.
+func keptSessions(root string) (count int, size int64, err error) {
+	folders, err := sessionFolders(root)
+	for _, f := range folders {
+		folder := filepath.Join(root, f.name)
+		_ = filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil //nolint:nilerr // a folder or file gone meanwhile counts as nothing
+			}
+			if path == folder {
+				count++
+			}
+			if info, infoErr := d.Info(); infoErr == nil && info.Mode().IsRegular() {
+				size += info.Size()
+			}
+			return nil
+		})
+	}
+	return count, size, err
+}
+
 // RemoveOld deletes session folders under root that were made more than two
 // weeks before now: kept after a cancel or a failure, and forgotten. The age
 // comes from the time in the folder's name, which editing a file inside does
 // not change. A folder that cannot be removed, such as one whose file an
 // editor still holds open on Windows, does not stop the others.
 func RemoveOld(root string, now time.Time) error {
-	entries, err := os.ReadDir(root)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
+	folders, err := sessionFolders(root)
 	if err != nil {
-		return fmt.Errorf("list the sessions folder: %w", err)
+		return err
 	}
 	var problems []error
-	for _, entry := range entries {
-		made, ok := sessionMade(entry)
-		if !ok || now.Sub(made) <= sessionAge {
-			continue // not a session folder, or not old yet
+	for _, f := range folders {
+		if now.Sub(f.made) <= sessionAge {
+			continue // not old yet
 		}
-		if err := os.RemoveAll(filepath.Join(root, entry.Name())); err != nil {
+		if err := os.RemoveAll(filepath.Join(root, f.name)); err != nil {
 			problems = append(problems, fmt.Errorf("remove an old session folder: %w", err))
 		}
 	}

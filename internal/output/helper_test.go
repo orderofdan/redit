@@ -161,7 +161,8 @@ func TestHelper(t *testing.T) {
 			"old not removed",
 			OldNotRemoved(`C:\s`, denied),
 			`Problem: redit-local could not remove some old copies ` +
-				`in C:\s: access is denied. Close them in your editor; redit-local tries again when it next starts.`,
+				`in C:\s: access is denied. Close them in your editor; redit-local tries again within an hour while it runs, ` +
+				`and when it next starts.`,
 		},
 		{
 			"no place",

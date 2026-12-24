@@ -185,6 +185,7 @@ func newDoctor(out, errs io.Writer) (*Doctor, bool) {
 		_ = output.Say(errs, startProblem(err, d.SettingsFile))
 		return nil, false
 	}
+	d.Sessions, _ = SessionsRoot() // without it, the count of kept sessions is left out
 	return d, true
 }
 

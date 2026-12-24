@@ -83,12 +83,15 @@ const handOnTime = 3 * time.Second
 // closes it, and waits for the sessions before returning the error.
 func (h *Helper) Serve(ctx context.Context, ln net.Listener) error {
 	s := newServing(ctx, ln)
+	var sweeping sync.WaitGroup
+	defer sweeping.Wait() // last: the cancel below ends the sweep
 	defer s.cancel()
 	defer s.closeAsked(h) // after every session, so redit-local stop hears the end
 	var sessions sync.WaitGroup
 	defer sessions.Wait()
 	stop := context.AfterFunc(s.ctx, func() { _ = ln.Close() })
 	defer stop()
+	sweeping.Go(func() { h.sweepOld(s) })
 	var pause time.Duration
 	for {
 		conn, err := ln.Accept()
@@ -111,6 +114,39 @@ func (h *Helper) Serve(ctx context.Context, ln net.Listener) error {
 		sessions.Go(func() { h.serve(s, conn) })
 	}
 }
+
+// sweepOld removes old session folders while the helper runs, as Run does
+// at its start, so a helper that runs for weeks keeps none older than 14
+// days (RD-65.7): it looks once an hour, on the clock that stops while the
+// computer sleeps, and removes only while no session is open, so no folder
+// it removes is in use. A failure is said once, until it changes. It ends
+// with the helper.
+func (h *Helper) sweepOld(s *serving) {
+	ticker := time.NewTicker(sweepLook)
+	defer ticker.Stop()
+	said := ""
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if !s.idle() {
+			continue
+		}
+		err := RemoveOld(h.Sessions, h.now())
+		if err != nil && err.Error() != said {
+			h.problemLine(output.OldNotRemoved(h.Sessions, err))
+		}
+		said = ""
+		if err != nil {
+			said = err.Error()
+		}
+	}
+}
+
+// sweepLook is how often sweepOld looks for old session folders.
+const sweepLook = time.Hour
 
 // passing says whether an Accept error passes, as running out of file
 // handles does while connections end (RD-65.6).

@@ -380,3 +380,16 @@ func TestFrameGrowsAsItArrives(
 		t.Errorf("a frame that said 64 MiB and sent 2 bytes took %d bytes", grew)
 	}
 }
+
+// SizeAbout says a size rounded as it is heard, never "1024 KiB".
+func TestSizeAbout(t *testing.T) {
+	t.Parallel()
+	for n, want := range map[int64]string{
+		0: "0 bytes", 1023: "1023 bytes", 1024: "about 1 KiB", 1536: "about 2 KiB",
+		1<<20 - 1: "about 1 MiB", 5<<20 + 300<<10: "about 5 MiB",
+	} {
+		if got := SizeAbout(n); got != want {
+			t.Errorf("SizeAbout(%d) = %q, want %q", n, got, want)
+		}
+	}
+}

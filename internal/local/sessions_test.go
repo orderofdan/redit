@@ -3,12 +3,15 @@ package local
 import (
 	"bytes"
 	"errors"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/orderofdan/redit/internal/core"
@@ -202,5 +205,58 @@ func TestCountDropped(t *testing.T) {
 	_ = old.Close()
 	if got := CountDropped(root, now); got != 3 {
 		t.Errorf("counted %d, want 3", got)
+	}
+}
+
+// While the helper runs, folders older than 14 days go at its hourly look,
+// and only while no session is open, so none in use goes (RD-65.7).
+func TestSweepOld(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		root := t.TempDir()
+		old := filepath.Join(
+			root,
+			time.Now().Add(-30*24*time.Hour).Format(sessionStamp)+"-aaaaaaaa",
+		)
+		if err := os.MkdirAll(filepath.Join(old, "1"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		h := &Helper{Sessions: root, Out: io.Discard, Errors: io.Discard}
+		s := newServing(t.Context(), &fakeListener{closed: make(chan struct{})})
+		open, _ := s.begin([]string{"hosts"})
+		go h.sweepOld(s)
+		time.Sleep(3 * sweepLook)
+		synctest.Wait()
+		if _, err := os.Stat(old); err != nil {
+			t.Errorf("an old folder went while a session was open: %v", err)
+		}
+		s.finished(open)
+		time.Sleep(sweepLook)
+		synctest.Wait()
+		if _, err := os.Stat(old); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the old folder is still there once no session was open: %v", err)
+		}
+		s.cancel() // the helper ends, and so does the sweep
+	})
+}
+
+// keptSessions counts the session folders and the bytes their files hold,
+// leaving out anything that is not a session folder.
+func TestKeptSessions(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeFiles(t, map[string]string{
+		filepath.Join(root, "20261218-120000-bbbbbbbb", "1", "hosts"): "abc",
+		filepath.Join(root, "20261219-120000-cccccccc", "1", "motd"):  "de",
+		filepath.Join(root, "notes", "x"):                             "not a session",
+	})
+	if count, size, err := keptSessions(root); err != nil || count != 2 || size != 5 {
+		t.Errorf("%d sessions, %d bytes, %v; want 2 and 5", count, size, err)
+	}
+	if count, size, err := keptSessions(
+		filepath.Join(root, "none"),
+	); err != nil || count != 0 ||
+		size != 0 {
+		t.Errorf("a folder that is not there: %d, %d, %v", count, size, err)
 	}
 }
