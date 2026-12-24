@@ -262,15 +262,23 @@ func LogStartedAgain(old string, err error) string {
 		"So the log started again here; check that you can replace "+old+".")
 }
 
-// LogUnreadable says redit-local log cannot read the helper's log; with no
-// file, it could not find where the log belongs.
-func LogUnreadable(file string, err error) string {
+// LogUnreadable says redit-local log or history, the command, cannot read
+// the helper's log; with no file, it could not find where the log belongs.
+func LogUnreadable(command, file string, err error) string {
+	again := "then run redit-local " + command + " again."
 	if file == "" {
 		return problem("redit-local cannot find where its log is: "+cause(err),
-			"Check that your user's folders are set, then run redit-local log again.")
+			"Check that your user's folders are set, "+again)
 	}
-	return problem("redit-local cannot read its log "+file+": "+cause(err),
-		"Check that you can read it, then run redit-local log again.")
+	return problem(
+		"redit-local cannot read its log "+file+": "+cause(err),
+		"Check that you can read it, "+again,
+	)
+}
+
+// HistoryEmpty says no session has ended in the helper's log.
+func HistoryEmpty(file string) string {
+	return "Empty: no session has ended in redit-local run's log, " + file + ", yet."
 }
 
 // cause is the innermost reason of an error, without the file names its
@@ -286,9 +294,13 @@ func cause(err error) string {
 	}
 }
 
-// LogUsage says redit-local log takes nothing after it.
-func LogUsage() string {
-	return problem("redit-local log takes nothing after it", "Run redit-local log alone.")
+// TakesNothing says a command, such as log or history, takes nothing after
+// it.
+func TakesNothing(command string) string {
+	return problem(
+		"redit-local "+command+" takes nothing after it",
+		"Run redit-local "+command+" alone.",
+	)
 }
 
 // NotifyFailed says the system's notifications failed, said once; the lines

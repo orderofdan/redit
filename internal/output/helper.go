@@ -3,6 +3,7 @@ package output
 import (
 	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/proto"
@@ -63,13 +64,29 @@ func HelperEditorFailed(names []string, host, editor string, status int) string 
 	)
 }
 
+// How a session's end begins, in HelperFinished and HelperKept, which
+// IsSessionEnd finds in the helper's log (RD-71).
+const (
+	endSaved     = "Saved "
+	endUnchanged = "Unchanged: "
+	endKept      = "Kept: "
+)
+
 // HelperFinished says a session ended with the files saved or unchanged, and
 // its copies are removed.
 func HelperFinished(names []string, host string, saved bool) string {
 	if saved {
-		return "Saved " + List(names) + server("on", host) + "."
+		return endSaved + List(names) + server("on", host) + "."
 	}
-	return "Unchanged: " + List(names) + server("on", host) + "."
+	return endUnchanged + List(names) + server("on", host) + "."
+}
+
+// IsSessionEnd says whether a line of the helper's log is a session's end,
+// for redit-local history (RD-71). No other line the helper says begins with
+// these words, which TestIsSessionEnd checks.
+func IsSessionEnd(line string) bool {
+	return strings.HasPrefix(line, endSaved) || strings.HasPrefix(line, endUnchanged) ||
+		strings.HasPrefix(line, endKept)
 }
 
 // KeptBecause is why a session's edited copies are kept.
@@ -109,7 +126,7 @@ func HelperKept(names, files []string, why KeptBecause) string {
 	if len(names) > 1 {
 		pronoun = "They are"
 	}
-	return "Kept: " + List(
+	return endKept + List(
 		places,
 	) + ", because " + why.text() + ". " + pronoun + " removed after 14 days."
 }
@@ -323,7 +340,8 @@ func LocalUsage(args []string) string {
 		"Run redit-local setup HOST, which prepares a server for redit, redit-local editor, which chooses "+
 			"your editor, redit-local run, which waits for redit and opens files in your editor, "+
 			"redit-local doctor, which checks that everything is in place, redit-local sessions, which lists "+
-			"the copies kept from sessions, redit-local log, which says "+
+			"the copies kept from sessions, redit-local history, which says how the latest sessions ended, "+
+			"redit-local log, which says "+
 			"the latest lines of redit-local run, redit-local stop, which stops redit-local run, "+
 			"redit-local login on, which starts redit-local run when you log in, redit-local ssh HOST, "+
 			"which connects as ssh does and "+ownSocket+", or redit-local version, which says which "+

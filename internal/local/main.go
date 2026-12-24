@@ -29,10 +29,11 @@ const (
 // Main runs redit-local with its arguments and returns its exit status: run,
 // the helper, setup HOST, editor, which chooses the editor, doctor, which
 // checks this computer, doctor HOST, which checks a server too, sessions,
-// which lists, opens or removes kept copies, log, which says the latest lines
-// of run, stop, which stops run, login on or off,
-// which start run at login or stop that, or ssh, which connects as ssh does
-// with a socket of its own, or version, which says which build it is.
+// which lists, opens or removes kept copies, history, which says how the
+// latest sessions ended, log, which says the latest lines of run, stop,
+// which stops run, login on or off, which start run at login or stop that,
+// or ssh, which connects as ssh does with a socket of its own, or version,
+// which says which build it is.
 func Main(args []string, in io.Reader, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -54,6 +55,8 @@ func Main(args []string, in io.Reader, out, errs io.Writer) int {
 		return RunSessions(ctx, args[1:], in, out, errs)
 	case len(args) == 1 && args[0] == "log":
 		return RunLog(ctx, out, errs)
+	case len(args) == 1 && args[0] == "history":
+		return RunHistory(ctx, out, errs)
 	case len(args) == 1 && args[0] == "editor":
 		return RunEditor(ctx, in, out, errs)
 	case len(args) == 2 && args[0] == "setup":
@@ -89,10 +92,11 @@ func sayProblem(errs io.Writer, line string) int {
 
 // usages are the lines for a command given the wrong arguments.
 var usages = map[string]func() string{
-	"login":  output.LoginUsage,
-	"log":    output.LogUsage,
-	"setup":  output.SetupUsage,
-	"doctor": output.DoctorUsage,
+	"login":   output.LoginUsage,
+	"log":     func() string { return output.TakesNothing("log") },
+	"history": func() string { return output.TakesNothing("history") },
+	"setup":   output.SetupUsage,
+	"doctor":  output.DoctorUsage,
 }
 
 // usage is the line for arguments redit-local does not take: how to use the

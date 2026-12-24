@@ -206,14 +206,14 @@ func TestLogLines(t *testing.T) {
 				"So the log started again here; check that you can replace /s/redit-local.log.1.",
 		},
 		{
-			"unreadable", LogUnreadable(file, denied),
+			"unreadable", LogUnreadable("log", file, denied),
 			"Problem: redit-local cannot read its log /s/redit-local.log: permission denied. " +
 				"Check that you can read it, then run redit-local log again.",
 		},
 		{
-			"no place to read", LogUnreadable("", errors.New("$HOME is not defined")),
+			"no place to read", LogUnreadable("history", "", errors.New("$HOME is not defined")),
 			"Problem: redit-local cannot find where its log is: $HOME is not defined. " +
-				"Check that your user's folders are set, then run redit-local log again.",
+				"Check that your user's folders are set, then run redit-local history again.",
 		},
 		{
 			"a reason worded by Windows",
@@ -231,8 +231,18 @@ func TestLogLines(t *testing.T) {
 		},
 		{
 			"usage",
-			LogUsage(),
+			TakesNothing("log"),
 			"Problem: redit-local log takes nothing after it. Run redit-local log alone.",
+		},
+		{
+			"history usage",
+			TakesNothing("history"),
+			"Problem: redit-local history takes nothing after it. Run redit-local history alone.",
+		},
+		{
+			"no history",
+			HistoryEmpty(file),
+			"Empty: no session has ended in redit-local run's log, /s/redit-local.log, yet.",
 		},
 	})
 }

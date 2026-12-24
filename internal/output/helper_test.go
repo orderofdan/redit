@@ -293,7 +293,8 @@ func TestHelper(t *testing.T) {
 			"Problem: redit-local needs a command. Run redit-local setup HOST, which prepares a server for redit, " +
 				"redit-local editor, which chooses your editor, redit-local run, which waits for redit and opens files " +
 				"in your editor, redit-local doctor, which checks that everything is in place, redit-local " +
-				"sessions, which lists the copies kept from sessions, redit-local log, " +
+				"sessions, which lists the copies kept from sessions, redit-local history, which says how the " +
+				"latest sessions ended, redit-local log, " +
 				"which says the latest lines of redit-local run, redit-local stop, which stops redit-local run, " +
 				"redit-local login on, which starts redit-local run when you log in, redit-local ssh HOST, which " +
 				"connects as ssh does and gives each connection a socket of its own, or redit-local version, which " +
@@ -305,7 +306,8 @@ func TestHelper(t *testing.T) {
 			"Problem: redit-local does not know the command check. Run redit-local setup HOST, which prepares a " +
 				"server for redit, redit-local editor, which chooses your editor, redit-local run, which waits for " +
 				"redit and opens files in your editor, redit-local doctor, which checks that everything is in place, " +
-				"redit-local sessions, which lists the copies kept from sessions, redit-local log, which says the latest lines of redit-local run, redit-local stop, which stops " +
+				"redit-local sessions, which lists the copies kept from sessions, redit-local history, which says how " +
+				"the latest sessions ended, redit-local log, which says the latest lines of redit-local run, redit-local stop, which stops " +
 				"redit-local run, redit-local login on, which starts redit-local run when you log in, redit-local " +
 				"ssh HOST, which connects as ssh does and gives each connection a socket of its own, or redit-local " +
 				"version, which says which build this is.",
@@ -413,4 +415,55 @@ func TestEditorChoice(t *testing.T) {
 				"The settings are described at https://github.com/orderofdan/redit/blob/main/docs/SETTINGS.md",
 		},
 	})
+}
+
+// IsSessionEnd takes the lines a session ends with, and no other line the
+// helper says (RD-71).
+func TestIsSessionEnd(t *testing.T) {
+	t.Parallel()
+	for _, line := range []string{
+		HelperFinished([]string{"hosts"}, "web1", true),
+		HelperFinished([]string{"hosts"}, "web1", false),
+		HelperKept([]string{"hosts"}, []string{`C:\s\1\hosts`}, KeptCancelled),
+	} {
+		if !IsSessionEnd(line) {
+			t.Errorf("%q is not taken as a session's end", line)
+		}
+	}
+	names, err := []string{"hosts"}, errors.New("denied")
+	for _, line := range []string{
+		HelperSystemEditor("Notepad", "s.toml", "", true),
+		HelperReady(23400, true),
+		HelperReady(23400, false),
+		HelperOpened(names, "web1", "Notepad"),
+		HelperEditorFailed(names, "web1", "Notepad", 1),
+		HelperNotRemoved(names, `C:\s\1`, err),
+		HelperNotOpened(names, `C:\s`, err),
+		HelperNotRead("hosts", `C:\s\1\hosts`, err),
+		HelperTooMuch(names),
+		HelperWrongKey(),
+		HelperNoServerKey(names, "web1"),
+		ServerKeyUnusable(`C:\k`, true, err),
+		HelperRunsElsewhere(23401, 23400),
+		AcceptFailing(err),
+		OldNotRemoved(`C:\s`, err),
+		HelperStopping(names, true),
+		HelperStopping(nil, false),
+		StopWaiting(names),
+		HelperHasStopped(),
+		HelperNotOpenedStopping(names, "web1"),
+		HelperNotOpenedTooMany(names, "web1", 8),
+		HelperNotOpenedDropped(names, "web1", 100, `C:\s`),
+		HelperNotOpenedTooFast(names, "web1", 20),
+		HelperStopRefused(),
+		StopFileNotWritten(`C:\stop`, err, "hint"),
+		LogNotWritten(`C:\log`, err),
+		LogStartedAgain(`C:\log.1`, err),
+		NotifyFailed(err, "hint"),
+		WindowNotOpened(err),
+	} {
+		if IsSessionEnd(line) {
+			t.Errorf("%q is taken as a session's end", line)
+		}
+	}
 }

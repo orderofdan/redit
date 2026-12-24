@@ -5,24 +5,22 @@ import (
 	"testing"
 )
 
-// The last lines come from the current part, and from the older part when the
-// current one has too few; Windows line ends and empty lines do not count.
-func TestLastLines(t *testing.T) {
+// The lines come from the older part first, then the current part; Windows
+// line ends and empty lines do not count.
+func TestLogLines(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name, older, newer string
-		n                  int
 		want               []string
 	}{
-		{"nothing", "", "", 3, nil},
-		{"the current part only", "o1\n", "a\nb\nc\nd\n", 3, []string{"b", "c", "d"}},
-		{"both parts", "o1\no2\n", "a\r\n\nb", 3, []string{"o2", "a", "b"}},
-		{"fewer than asked", "o1\n", "a\n", 5, []string{"o1", "a"}},
+		{"nothing", "", "", nil},
+		{"the current part only", "", "a\nb\n", []string{"a", "b"}},
+		{"both parts", "o1\no2\n", "a\r\n\nb", []string{"o1", "o2", "a", "b"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := LastLines(tt.older, tt.newer, tt.n); !slices.Equal(got, tt.want) {
+			if got := LogLines(tt.older, tt.newer); !slices.Equal(got, tt.want) {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})

@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- redit-local history says how the latest 50 sessions ended, newest first, each as redit-local run said it, with its time, so an end you missed can be heard again.
 - redit-local sessions lists the copies kept after a cancel, a failure or a dropped connection, newest first, with each file's name, its server and when the session began, and can open one session's copies in your editor again or remove one or all after asking.
 - On Linux, when the desktop's default editor for text is Visual Studio Code, redit-local starts it with its own wait, so closing the file's tab applies the edit. redit-local run no longer suggests redit-local editor when that would offer only the editor already in use.
 - redit works on macOS and FreeBSD servers as well as Linux ones, and redit-local setup installs the right redit on each.

@@ -71,6 +71,57 @@ func TestRunLog(t *testing.T) {
 	}
 }
 
+// redit-local history says the latest session ends in the log, from its old
+// part too, newest first, each as the helper said it, with its time, and no
+// other line; with none, that none has ended (RD-71).
+func TestRunHistory(t *testing.T) {
+	placesIn(t)
+	file, _ := LogFile()
+	var out, errs strings.Builder
+	if RunHistory(t.Context(), &out, &errs) != exitOK ||
+		out.String() != output.HistoryEmpty(file)+"\n" {
+		t.Errorf("no log: said %q, %q", out.String(), errs.String())
+	}
+	var problems []string
+	log := testLog(t, 4000, &problems)
+	log.file = file
+	var ends []string
+	for i := range historyLines + 5 {
+		names := []string{"file" + strconv.Itoa(i)}
+		end := output.HelperFinished(names, "web1", i%2 == 0)
+		if i%3 == 0 {
+			end = output.HelperKept(names, []string{"/s/" + names[0]}, output.KeptCancelled)
+		}
+		for _, line := range []string{output.HelperOpened(names, "web1", "Notepad"), end} {
+			if _, err := log.Write([]byte(line + "\n")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ends = append(ends, output.LogLine(end, testTime))
+	}
+	// The ends said come from both parts of the log.
+	older, _ := os.ReadFile(file + ".1") //nolint:gosec // G304: the test's log.
+	if !strings.Contains(string(older), ends[len(ends)-historyLines]) {
+		t.Fatalf(
+			"the log's old part does not hold the earliest end said; the test's limit needs changing",
+		)
+	}
+	slices.Reverse(ends)
+	out.Reset()
+	if RunHistory(t.Context(), &out, &errs) != exitOK {
+		t.Errorf("said %q", errs.String())
+	}
+	if got := strings.Split(
+		strings.TrimSuffix(out.String(), "\n"),
+		"\n",
+	); !slices.Equal(
+		got,
+		ends[:historyLines],
+	) {
+		t.Errorf("said %q\nwant %q", got, ends[:historyLines])
+	}
+}
+
 // Through many moves aside, the log and its old part stay near their limit,
 // the earliest lines go, and no other file is made.
 func TestLogStaysSmall(t *testing.T) {

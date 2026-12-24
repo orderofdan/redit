@@ -136,18 +136,17 @@ func logged(out, errs io.Writer) (loggedOut, loggedErrs io.Writer, problem strin
 	return tee{out, log}, tee{errs, log}, ""
 }
 
+// historyLines is how many of the latest session ends redit-local history
+// says.
+const historyLines = 50
+
 // RunLog is redit-local log: it says the latest lines of the helper's log.
 func RunLog(_ context.Context, out, errs io.Writer) int {
-	file, err := LogFile()
-	var older, newer []byte
-	if err == nil {
-		older, newer, err = readLog(file)
-	}
-	if err != nil {
-		_ = output.Say(errs, output.LogUnreadable(file, err)) // nowhere else to report it
+	file, lines, ok := logLinesFor("log", errs)
+	if !ok {
 		return exitFailed
 	}
-	lines := core.LastLines(string(older), string(newer), logLines)
+	lines = lines[max(0, len(lines)-logLines):]
 	if len(lines) == 0 {
 		_ = output.Say(out, output.LogEmpty(file))
 	}
@@ -155,6 +154,44 @@ func RunLog(_ context.Context, out, errs io.Writer) int {
 		_ = output.Say(out, line) // the terminal is gone if this fails
 	}
 	return exitOK
+}
+
+// RunHistory is redit-local history: it says how the latest sessions ended,
+// newest first, each as the helper said it, with its time, from its log
+// (RD-71).
+func RunHistory(_ context.Context, out, errs io.Writer) int {
+	file, lines, ok := logLinesFor("history", errs)
+	if !ok {
+		return exitFailed
+	}
+	var ends []string
+	for i := len(lines) - 1; i >= 0 && len(ends) < historyLines; i-- {
+		if output.IsSessionEnd(lines[i]) {
+			ends = append(ends, lines[i])
+		}
+	}
+	if len(ends) == 0 {
+		_ = output.Say(out, output.HistoryEmpty(file))
+	}
+	for _, line := range ends {
+		_ = output.Say(out, line) // the terminal is gone if this fails
+	}
+	return exitOK
+}
+
+// logLinesFor reads every line of the helper's log, older part first, for
+// the command, saying the problem when it cannot.
+func logLinesFor(command string, errs io.Writer) (file string, lines []string, ok bool) {
+	file, err := LogFile()
+	var older, newer []byte
+	if err == nil {
+		older, newer, err = readLog(file)
+	}
+	if err != nil {
+		_ = output.Say(errs, output.LogUnreadable(command, file, err)) // nowhere else to report it
+		return file, nil, false
+	}
+	return file, core.LogLines(string(older), string(newer)), true
 }
 
 // readLog reads the log's older and current parts; a part that is not there

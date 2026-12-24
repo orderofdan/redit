@@ -14,9 +14,8 @@ func TextLines(text string) []string {
 	return lines
 }
 
-// LastLines are the last n lines of a log kept in two parts, the older part
-// first, oldest first, so the latest line is said last.
-func LastLines(older, newer string, n int) []string {
-	lines := append(TextLines(older), TextLines(newer)...)
-	return lines[max(0, len(lines)-n):]
+// LogLines are the lines of a log kept in two parts, the older part first,
+// oldest first, so the latest line is the last.
+func LogLines(older, newer string) []string {
+	return append(TextLines(older), TextLines(newer)...)
 }

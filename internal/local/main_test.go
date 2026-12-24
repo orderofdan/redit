@@ -152,6 +152,7 @@ func TestMainUsage(t *testing.T) {
 		{"check"},
 		{"editor", "x"},
 		{"log", "x"},
+		{"history", "x"},
 		{"stop", "x"},
 		{"login"},
 		{"login", "x"},
@@ -168,7 +169,9 @@ func TestMainUsage(t *testing.T) {
 		case len(args) > 0 && args[0] == "doctor":
 			want = output.DoctorUsage()
 		case len(args) > 0 && args[0] == "log":
-			want = output.LogUsage()
+			want = output.TakesNothing("log")
+		case len(args) > 0 && args[0] == "history":
+			want = output.TakesNothing("history")
 		case len(args) > 0 && args[0] == "login":
 			want = output.LoginUsage()
 		}
