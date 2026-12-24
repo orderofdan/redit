@@ -424,7 +424,9 @@ func (ed Editor) restore(ctx context.Context, l *keptLook) {
 	}
 	if err == nil {
 		change := Change{File: file, Content: original, Original: l.now, Expect: l.info}
-		err = WriteAll([]Change{change}, ed.Places.Copies, ctx.Done())
+		err = WriteAll([]Change{change}, ed.Places.Copies, ctx.Done(), func(file string) {
+			ed.say(waitingLine(file))
+		})
 		if _, unfinished := errors.AsType[*WriteError](err); err != nil && !unfinished {
 			// Nothing was written, or it was undone with the file's old time:
 			// the record keeps its own, so a change made meanwhile still counts.

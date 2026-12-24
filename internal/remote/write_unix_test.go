@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -159,7 +160,7 @@ func TestWriteAllNewLinkAppeared(t *testing.T) {
 				Original: []byte("theirs\n"),
 			},
 		}
-		if err := WriteAll(changes, t.TempDir(), nil); !errors.Is(err, ErrLinkAppeared) {
+		if err := WriteAll(changes, t.TempDir(), nil, nil); !errors.Is(err, ErrLinkAppeared) {
 			t.Errorf("agreed %v: error %v, want ErrLinkAppeared", agreed, err)
 		}
 	}
@@ -230,7 +231,7 @@ func TestWriteAllOnlyTheFileRead(t *testing.T) {
 					Resolved: resolved,
 				},
 			}
-			err = WriteAll(changes, copies, nil)
+			err = WriteAll(changes, copies, nil, nil)
 			if left, _ := os.ReadDir(copies); len(left) > 0 {
 				t.Errorf("copies were left behind: %v", left)
 			}
@@ -248,8 +249,7 @@ func TestWriteAllOnlyTheFileRead(t *testing.T) {
 				if err = WriteAll(
 					changes,
 					copies,
-					nil,
-				); err != nil ||
+					nil, nil); err != nil ||
 					readTestFile(t, file) != "new\n" {
 					t.Errorf(
 						"after agreeing: error %v, the file holds %q",
@@ -309,13 +309,13 @@ func TestWriteAllNewAgreedPinned(t *testing.T) {
 	}
 	copies := filepath.Join(t.TempDir(), "copies")
 	changes := []Change{{File: file, Content: []byte("N\n"), New: true}}
-	conflict, ok := errors.AsType[*ConflictError](WriteAll(changes, copies, nil))
+	conflict, ok := errors.AsType[*ConflictError](WriteAll(changes, copies, nil, nil))
 	if !ok || conflict.Replaced {
 		t.Fatalf("conflict %+v, want one for the file that appeared", conflict)
 	}
 	conflict.Agree(changes)
 	renameOver(t, file, other)
-	err := WriteAll(changes, copies, nil)
+	err := WriteAll(changes, copies, nil, nil)
 	agreeToReplaced(t, changes, err)
 	if got := readTestFile(t, file); got != "theirs\n" {
 		t.Errorf("the file holds %q", got)
@@ -344,8 +344,7 @@ func TestNoFollowOnlyForNew(t *testing.T) {
 	if err := WriteAll(
 		changes,
 		t.TempDir(),
-		nil,
-	); err != nil ||
+		nil, nil); err != nil ||
 		readTestFile(t, target) != "new\n" {
 		t.Errorf(
 			"an existing file through a link: %v, target holds %q",
@@ -362,7 +361,7 @@ func TestWriteAllNewCopyFails(t *testing.T) {
 	t.Parallel()
 	file := newTestFile(t)
 	copies := writeTestFile(t, "not a folder")
-	err := WriteAll([]Change{{File: file, Content: []byte("N\n"), New: true}}, copies, nil)
+	err := WriteAll([]Change{{File: file, Content: []byte("N\n"), New: true}}, copies, nil, nil)
 	if _, ok := errors.AsType[*CopyError](err); !ok {
 		t.Errorf("error %v, want a CopyError", err)
 	}
@@ -468,9 +467,18 @@ func TestWriteAllWaitsForALock(t *testing.T) {
 				_ = other.Close()
 			}()
 			change := Change{File: file, Content: []byte("mine\n"), Original: []byte("old\n")}
-			err := WriteAll([]Change{change}, filepath.Join(t.TempDir(), "copies"), nil)
+			var waited []string
+			err := WriteAll(
+				[]Change{change},
+				filepath.Join(t.TempDir(), "copies"),
+				nil,
+				func(f string) { waited = append(waited, f) },
+			)
 			if _, ok := errors.AsType[*ConflictError](err); !ok {
 				t.Errorf("error %v, want a conflict with what the other redit wrote", err)
+			}
+			if !slices.Equal(waited, []string{file}) {
+				t.Errorf("waiting was told %q, want the file once (RD-80)", waited)
 			}
 		})
 		if got := readTestFile(t, file); got != "theirs\n" {
@@ -484,7 +492,7 @@ func TestWriteAllWaitsForALock(t *testing.T) {
 		var err error
 		synctest.Test(t, func(t *testing.T) {
 			change := Change{File: file, Content: []byte("mine\n"), Original: []byte("old\n")}
-			err = WriteAll([]Change{change}, filepath.Join(t.TempDir(), "copies"), nil)
+			err = WriteAll([]Change{change}, filepath.Join(t.TempDir(), "copies"), nil, nil)
 		})
 		if !errors.Is(err, ErrBusy) || readTestFile(t, file) != "old\n" {
 			t.Errorf(
@@ -557,8 +565,8 @@ func TestLockFailureWritesNothing(t *testing.T) { //nolint:paralleltest // sets 
 	err := WriteAll(
 		[]Change{{File: file, Content: []byte("new\n"), Original: []byte("old\n")}},
 		copies,
-		nil,
-	)
+		nil, nil)
+
 	batch, ok := errors.AsType[*BatchError](err)
 	if !ok ||
 		WriteProblem(file, batch.Err) != output.LockFailed(file, syscall.EIO, output.CopyStays) {
@@ -572,7 +580,7 @@ func TestLockFailureWritesNothing(t *testing.T) { //nolint:paralleltest // sets 
 	}
 	made := filepath.Join(t.TempDir(), "new.conf")
 	if _, ok := errors.AsType[*LockError](
-		WriteAll([]Change{{File: made, Content: []byte("N\n"), New: true}}, copies, nil),
+		WriteAll([]Change{{File: made, Content: []byte("N\n"), New: true}}, copies, nil, nil),
 	); !ok {
 		t.Error("creating: no LockError")
 	}
@@ -617,8 +625,8 @@ func TestLockRefusalLasting(t *testing.T) { //nolint:paralleltest // sets flock.
 			err := WriteAll(
 				[]Change{{File: file, Content: []byte("new\n"), Original: []byte("old\n")}},
 				filepath.Join(t.TempDir(), "copies"),
-				nil,
-			)
+				nil, nil)
+
 			if !errors.Is(err, tt.want) {
 				t.Errorf("%v: error %v, want %v", tt.err, err, tt.want)
 			}
@@ -641,7 +649,7 @@ func TestWriteAllLetsGoWhileWaiting(t *testing.T) {
 				{File: x, Content: []byte("new\n"), Original: []byte("old\n")},
 				{File: y, Content: []byte("new\n"), Original: []byte("old\n")},
 			}
-			err = WriteAll(changes, filepath.Join(t.TempDir(), "copies"), nil)
+			err = WriteAll(changes, filepath.Join(t.TempDir(), "copies"), nil, nil)
 		})
 		synctest.Wait()         // the session waits for y
 		probe := holdLock(t, x) // fails the test unless the session let go of x
@@ -682,7 +690,7 @@ func TestWriteAllWaitLeavesNothing(t *testing.T) {
 					{File: made, Content: []byte("N\n"), New: true},
 					{File: locked, Content: []byte("new\n"), Original: []byte("old\n")},
 				}
-				err = WriteAll(changes, copies, stop)
+				err = WriteAll(changes, copies, stop, nil)
 			})
 			if !errors.Is(err, tt.want) {
 				t.Errorf("error %v, want %v", err, tt.want)
@@ -710,8 +718,7 @@ func TestWriteAllNewLocked(t *testing.T) {
 		err = WriteAll(
 			[]Change{{File: file, Content: []byte("N\n"), New: true}},
 			filepath.Join(t.TempDir(), "copies"),
-			nil,
-		)
+			nil, nil)
 	})
 	if !errors.Is(err, ErrBusy) || readTestFile(t, file) != "theirs\n" {
 		t.Errorf("error %v, file %q; want ErrBusy and their file", err, readTestFile(t, file))
@@ -754,8 +761,7 @@ func TestCreateLockedAtOnce(t *testing.T) { //nolint:paralleltest // sets afterC
 		err = WriteAll(
 			[]Change{{File: file, Content: []byte("N\n"), New: true}},
 			filepath.Join(t.TempDir(), "copies"),
-			nil,
-		)
+			nil, nil)
 	})
 	afterCreate = nil
 	if !errors.Is(err, ErrBusy) {
@@ -783,8 +789,7 @@ func TestWaitCreatesNothing(t *testing.T) { //nolint:paralleltest // sets afterC
 		if err := WriteAll(
 			changes,
 			filepath.Join(t.TempDir(), "copies"),
-			nil,
-		); !errors.Is(
+			nil, nil); !errors.Is(
 			err,
 			ErrBusy,
 		) {
@@ -872,7 +877,7 @@ func TestWriteAllReplacedAgain(t *testing.T) {
 	copies := filepath.Join(t.TempDir(), "copies")
 	for range 2 {
 		renameOver(t, file, sameBeside(t, file))
-		agreeToReplaced(t, changes, WriteAll(changes, copies, nil))
+		agreeToReplaced(t, changes, WriteAll(changes, copies, nil, nil))
 	}
 	if got := readTestFile(t, file); got != "same\n" {
 		t.Errorf("the file holds %q", got)
@@ -894,8 +899,7 @@ func TestWriteAllLinkAtTheOpen(t *testing.T) { //nolint:paralleltest // sets bef
 	if err := WriteAll(
 		[]Change{change},
 		t.TempDir(),
-		nil,
-	); !opened ||
+		nil, nil); !opened ||
 		!errors.Is(err, ErrLeadsElsewhere) {
 		t.Errorf("error %v, reached the open %v; want ErrLeadsElsewhere after it", err, opened)
 	}
@@ -917,7 +921,7 @@ func TestWriteAllNewHardLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	changes := []Change{{File: file, Content: []byte("N\n"), New: true}}
-	if err := WriteAll(changes, t.TempDir(), nil); !errors.Is(err, ErrLeadsElsewhere) {
+	if err := WriteAll(changes, t.TempDir(), nil, nil); !errors.Is(err, ErrLeadsElsewhere) {
 		t.Errorf("error %v, want ErrLeadsElsewhere", err)
 	}
 	if got := readTestFile(t, other); got != "theirs\n" {
@@ -957,5 +961,24 @@ func TestPlainReplacement(t *testing.T) {
 		if got := plainReplacement(tt.now, read); got != tt.want {
 			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
 		}
+	}
+}
+
+// A write a signal is already stopping says nothing of waiting, though the
+// signal ended its lock as a held one would (RD-80).
+func TestNoWaitingWhenStopped(t *testing.T) { //nolint:paralleltest // sets flock.
+	flockGives(t, syscall.EINTR)
+	stop := make(chan struct{})
+	close(stop)
+	file := writeTestFile(t, "old\n")
+	waited := false
+	err := WriteAll(
+		[]Change{{File: file, Content: []byte("new\n"), Original: []byte("old\n")}},
+		filepath.Join(t.TempDir(), "copies"),
+		stop,
+		func(string) { waited = true },
+	)
+	if !errors.Is(err, ErrStopped) || waited {
+		t.Errorf("error %v, waiting said %v; want ErrStopped and no waiting", err, waited)
 	}
 }

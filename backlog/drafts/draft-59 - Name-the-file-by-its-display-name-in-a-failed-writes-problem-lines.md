@@ -1,10 +1,9 @@
 ---
-id: DRAFT-36
-title: Say a Waiting line while redit waits for another program's lock
+id: DRAFT-59
+title: Name the file by its display name in a failed write's problem lines
 status: Draft
 assignee: []
-created_date: '2026-12-24T01:45:43Z'
-updated_date: '2026-12-24T01:45:49Z'
+created_date: '2026-12-24T17:50:12Z'
 labels: []
 dependencies: []
 ---
@@ -12,13 +11,8 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From RD-62's review. After Enter, redit may wait up to five seconds for another program's lock on a file it writes, silently; a screen reader user hears nothing. Say one line, such as 'Waiting: another program holds a lock on nginx.conf.', after the first try that finds a lock, pinned by a test.
+From RD-80's review. notWrittenEnd builds the problem lines after a session's write fails with WriteProblem(batch.File, ...), the full path, or under sudoedit and crontab the caller's temporary copy, while the Saved, Waiting and Opened lines use the target's display name. A lock that lasts says Waiting: ... hosts and then Problem: ... /etc/hosts. Use the display name, keeping the full path where a command to copy a file back needs it.
 <!-- SECTION:DESCRIPTION:END -->
-
-## Acceptance Criteria
-<!-- AC:BEGIN -->
-- [ ] #1 A session that finds a file locked says one Waiting line before it waits, pinned by a test.
-<!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->

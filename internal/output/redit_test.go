@@ -105,6 +105,12 @@ func TestRedit(t *testing.T) {
 				"Create the folder first, for example with: mkdir -p '/tmp/my notes'",
 		},
 		{
+			"waiting",
+			Waiting("nginx.conf", 5),
+			"Waiting: another program holds a lock on nginx.conf, such as another redit writing it; redit tries " +
+				"again for up to 5 seconds.",
+		},
+		{
 			"lock failed",
 			LockFailed("/etc/hosts", errors.New("input/output error"), CopyStays),
 			"Problem: redit could not lock /etc/hosts (input/output error), so it did not change it. Your edited " +
@@ -917,6 +923,7 @@ func checkSpoken(t *testing.T, line string) {
 		"Not running: ",
 		"Version: ",
 		"Checking: ",
+		"Waiting: ",
 		"Problem: ",
 	}
 	if !hasAnyPrefix(line, words) && !numberedChoice.MatchString(line) {

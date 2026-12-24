@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- redit says it is waiting when another program holds a lock on a file it is about to write, instead of waiting silently for up to 5 seconds.
 - redit-local doctor and the Kept line say that redit-local sessions lists kept copies, and doctor counts sessions as redit-local sessions does.
 - redit-local run, stop, editor and version (or --version) given something after them say they take nothing after them, rather than that the command is unknown.
 - redit writes nothing, and says so, when it cannot lock a file for a reason such as a disk error, and writes without a lock only on a file system that takes none, such as an NFS mount without its lock daemon.

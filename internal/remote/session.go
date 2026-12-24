@@ -696,7 +696,7 @@ func (s *session) sayWritten(decisions []core.Decision, changes []Change, unchan
 // that status.
 func (s *session) writeAll(changes []Change) (int, bool) {
 	for {
-		err := WriteAll(changes, s.ed.Places.Copies, s.ctx.Done())
+		err := WriteAll(changes, s.ed.Places.Copies, s.ctx.Done(), s.sayWaiting)
 		conflict, isConflict := errors.AsType[*ConflictError](err)
 		switch {
 		case err == nil:
@@ -710,6 +710,17 @@ func (s *session) writeAll(changes []Change) (int, bool) {
 		// Write over what each file held when the user was asked, and over
 		// nothing else: a change made during the question is asked about too.
 		conflict.Agree(changes)
+	}
+}
+
+// sayWaiting says that redit waits for another program's lock on a file of
+// the session, by the name the user knows it by (RD-80).
+func (s *session) sayWaiting(file string) {
+	for _, t := range s.targets {
+		if t.file == file {
+			s.ed.say(waitingLine(t.name))
+			return
+		}
 	}
 }
 

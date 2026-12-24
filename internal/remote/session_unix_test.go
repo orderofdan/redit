@@ -1283,6 +1283,26 @@ func TestEditConflict(t *testing.T) {
 	}
 }
 
+// While another program holds a lock on the file, redit says once that it
+// waits, then writes when the lock is gone (RD-80).
+func TestEditWaitsForALock(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+	e := newEditTest(t, h)
+	e.start(e.file)
+	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil, false))
+	other := holdLock(t, e.file)
+	e.answer(t, "\r")
+	e.waitForScreen(t, waitingLine("hosts"))
+	_ = other.Close()
+	if status := e.finish(t); status != 0 {
+		t.Errorf("status %d, problems %q", status, e.errs.String())
+	}
+	if got := readTestFile(t, e.file); got != "new\n" {
+		t.Errorf("file holds %q", got)
+	}
+}
+
 // A file another program saved as a new file while it was open, renamed over
 // it with the same content, is asked about as replaced: O writes that file,
 // and C leaves it (RD-74).

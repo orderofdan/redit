@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/orderofdan/redit/internal/core"
+	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
 )
 
@@ -273,8 +274,16 @@ func (e *BatchError) Unwrap() error {
 // meanwhile: a link there is refused, and anything else is opened without
 // following a link and is a conflict, even when empty, until the change is
 // Agreed to write over what it holds (prepareChange).
-func WriteAll(changes []Change, copies string, stop <-chan struct{}) error {
-	opened, err := prepareAll(changes, copies, stop)
+//
+// The function waiting, when not nil, is told once the first file another
+// program holds a lock on, so the user hears why nothing happens yet (RD-80).
+func WriteAll(
+	changes []Change,
+	copies string,
+	stop <-chan struct{},
+	waiting func(file string),
+) error {
+	opened, err := prepareAll(changes, copies, stop, waiting)
 	if err != nil {
 		return err
 	}
@@ -310,8 +319,14 @@ func WriteAll(changes []Change, copies string, stop <-chan struct{}) error {
 // prepareAll opens every file and keeps a copy of each (prepareOnce). While
 // another program holds a lock on one, it lets go of them all and tries
 // again, for up to lockWait, then gives ErrBusy, or ErrStopped when a value
-// on stop comes first (RD-62).
-func prepareAll(changes []Change, copies string, stop <-chan struct{}) ([]*pending, error) {
+// on stop comes first (RD-62). It tells waiting, if any, the first file it
+// waits for (RD-80).
+func prepareAll(
+	changes []Change,
+	copies string,
+	stop <-chan struct{},
+	waiting func(file string),
+) ([]*pending, error) {
 	deadline := time.Now().Add(lockWait)
 	for {
 		opened, err := prepareOnce(changes, copies)
@@ -321,6 +336,9 @@ func prepareAll(changes []Change, copies string, stop <-chan struct{}) ([]*pendi
 			return opened, err
 		case time.Now().After(deadline):
 			return nil, &BatchError{File: batch.File, Err: lastingLock(batch.Err)}
+		case waiting != nil && !stopped(stop):
+			waiting(batch.File)
+			waiting = nil // said once
 		}
 		select {
 		case <-stop:
@@ -329,6 +347,23 @@ func prepareAll(changes []Change, copies string, stop <-chan struct{}) ([]*pendi
 		case <-time.After(lockWait/100 + rand.N(lockWait/100)):
 		}
 	}
+}
+
+// stopped says whether a value on stop has come, so a write being stopped
+// says nothing of waiting.
+func stopped(stop <-chan struct{}) bool {
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
+	}
+}
+
+// waitingLine says that redit waits for another program's lock on file, for
+// up to lockWait (RD-80).
+func waitingLine(file string) string {
+	return output.Waiting(file, int(lockWait/time.Second))
 }
 
 // lastingLock is how a lock that lasted past lockWait is said: ErrBusy for

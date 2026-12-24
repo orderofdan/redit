@@ -70,7 +70,8 @@ func limitedWrite() {
 	err := WriteAll([]Change{
 		{File: "a", Content: []byte("new\n"), Original: []byte("old\n")},
 		{File: "hosts", Content: []byte(strings.Repeat("new\n", 400)), Original: []byte("old\n")},
-	}, "copies", nil)
+	}, "copies", nil, nil)
+
 	batch, ok := errors.AsType[*BatchError](err)
 	if undone, isUndone := errors.AsType[*UndoneError](
 		err,

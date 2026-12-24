@@ -591,6 +591,15 @@ func NoPermission(file string, extra ...string) string {
 		extra...)
 }
 
+// Waiting says redit waits for another program's lock on a file before it
+// writes, and for how long it tries (RD-80).
+func Waiting(file string, seconds int) string {
+	return "Waiting: another program holds a lock on " + file + ", such as another redit writing it; " +
+		"redit tries again for up to " + itoa(
+		seconds,
+	) + " seconds."
+}
+
 // Busy says another program, such as another redit writing the file, held
 // a lock on it for longer than redit waits, so redit changed nothing (RD-62).
 func Busy(file string, extra ...string) string {

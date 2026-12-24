@@ -342,8 +342,7 @@ func TestRestoreOnlyTheSameFile(t *testing.T) {
 	if err := WriteAll(
 		[]Change{change},
 		filepath.Join(t.TempDir(), "copies"),
-		nil,
-	); !errors.Is(
+		nil, nil); !errors.Is(
 		err,
 		ErrReplaced,
 	) {
@@ -581,7 +580,7 @@ func TestRestoreNotThroughALink(t *testing.T) {
 	target := linkInPlace(t, file)
 	copies := filepath.Join(t.TempDir(), "copies")
 	change := Change{File: file, Content: []byte("old\n"), Original: []byte("cut"), Expect: info}
-	if err := WriteAll([]Change{change}, copies, nil); !errors.Is(err, ErrReplaced) {
+	if err := WriteAll([]Change{change}, copies, nil, nil); !errors.Is(err, ErrReplaced) {
 		t.Errorf("error %v, want ErrReplaced", err)
 	}
 	if got := readTestFile(t, target); got != "ne" {

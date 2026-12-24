@@ -69,7 +69,7 @@ func TestWriteAll(t *testing.T) {
 				writeDated(t, c.File, "abc"[i:i+1]+"\n", old)
 			}
 			copies := filepath.Join(t.TempDir(), "copies")
-			err := WriteAll(changes, copies, tt.stop)
+			err := WriteAll(changes, copies, tt.stop, nil)
 			batch, _ := errors.AsType[*BatchError](err)
 			switch {
 			case tt.wantErr == nil && err != nil:
@@ -131,7 +131,7 @@ func TestWriteAllConflict(t *testing.T) {
 			}
 		}
 	}
-	conflict, ok := errors.AsType[*ConflictError](WriteAll(changes, copies, nil))
+	conflict, ok := errors.AsType[*ConflictError](WriteAll(changes, copies, nil, nil))
 	if !ok || !slices.Equal(conflict.Files, []string{changes[1].File, changes[2].File}) ||
 		string(conflict.Holds[0]) != held[1] || string(conflict.Holds[1]) != held[2] {
 		t.Fatalf("conflict %+v, want b and c with what they hold", conflict)
@@ -140,13 +140,13 @@ func TestWriteAllConflict(t *testing.T) {
 	changes[1].Original, changes[2].Original = conflict.Holds[0], conflict.Holds[1]
 	held[2] = "changed again\n"
 	writeDated(t, changes[2].File, held[2], old)
-	conflict, ok = errors.AsType[*ConflictError](WriteAll(changes, copies, nil))
+	conflict, ok = errors.AsType[*ConflictError](WriteAll(changes, copies, nil, nil))
 	if !ok || !slices.Equal(conflict.Files, []string{changes[2].File}) {
 		t.Fatalf("conflict %+v, want c again", conflict)
 	}
 	untouched("after the second conflict", 0, 1, 2, 3)
 	changes[2].Original = conflict.Holds[0]
-	if err := WriteAll(changes, copies, nil); err != nil {
+	if err := WriteAll(changes, copies, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	for i, want := range []string{"A\n", "B\n", "C\n"} {
@@ -546,7 +546,7 @@ func TestWriteAllNew(t *testing.T) {
 				writeDated(t, changes[1].File, "b\n", time.Now())
 			}
 			copies := filepath.Join(t.TempDir(), "copies")
-			err := WriteAll(changes, copies, tt.stop)
+			err := WriteAll(changes, copies, tt.stop, nil)
 			if (err == nil) != tt.created {
 				t.Fatalf("error %v", err)
 			}
@@ -575,7 +575,7 @@ func TestWriteAllNewThereByThen(t *testing.T) {
 	writeDated(t, file, "theirs\n", time.Now())
 	changes := []Change{{File: file, Content: []byte("N\n"), New: true}}
 	copies := filepath.Join(t.TempDir(), "copies")
-	conflict, ok := errors.AsType[*ConflictError](WriteAll(changes, copies, nil))
+	conflict, ok := errors.AsType[*ConflictError](WriteAll(changes, copies, nil, nil))
 	if !ok || !slices.Equal(conflict.Files, []string{file}) ||
 		string(conflict.Holds[0]) != "theirs\n" {
 		t.Fatalf("conflict %+v", conflict)
@@ -584,7 +584,7 @@ func TestWriteAllNewThereByThen(t *testing.T) {
 		t.Fatal("their file was written over before the user agreed")
 	}
 	changes[0].Original, changes[0].Agreed = conflict.Holds[0], true
-	if err := WriteAll(changes, copies, nil); err != nil || readTestFile(t, file) != "N\n" {
+	if err := WriteAll(changes, copies, nil, nil); err != nil || readTestFile(t, file) != "N\n" {
 		t.Errorf("after the user agreed: %v, file holds %q", err, readTestFile(t, file))
 	}
 }
@@ -655,7 +655,7 @@ func TestWriteAllNewFailures(t *testing.T) {
 		writeDated(t, file, "", time.Now())
 		changes := []Change{{File: file, Content: []byte("N\n"), New: true}}
 		if _, ok := errors.AsType[*ConflictError](
-			WriteAll(changes, t.TempDir(), nil),
+			WriteAll(changes, t.TempDir(), nil, nil),
 		); !ok ||
 			readTestFile(t, file) != "" {
 			t.Errorf("an empty file that appeared was written over without a question")
@@ -669,7 +669,7 @@ func TestWriteAllNewFailures(t *testing.T) {
 			{File: filepath.Join(dir, "b"), Content: []byte("B\n"), Original: []byte("b\n")},
 		}
 		writeDated(t, changes[1].File, "someone else's\n", time.Now())
-		_, ok := errors.AsType[*ConflictError](WriteAll(changes, t.TempDir(), nil))
+		_, ok := errors.AsType[*ConflictError](WriteAll(changes, t.TempDir(), nil, nil))
 		if _, statErr := os.Stat(changes[0].File); !ok || !errors.Is(statErr, fs.ErrNotExist) {
 			t.Errorf("conflict %v; the new file: %v, want none before the question", ok, statErr)
 		}
@@ -677,7 +677,12 @@ func TestWriteAllNewFailures(t *testing.T) {
 	t.Run("folder gone", func(t *testing.T) {
 		t.Parallel()
 		file := filepath.Join(t.TempDir(), "gone", "new")
-		err := WriteAll([]Change{{File: file, Content: []byte("N\n"), New: true}}, t.TempDir(), nil)
+		err := WriteAll(
+			[]Change{{File: file, Content: []byte("N\n"), New: true}},
+			t.TempDir(),
+			nil,
+			nil,
+		)
 		if gone, ok := errors.AsType[*FolderGoneError](
 			err,
 		); !ok ||

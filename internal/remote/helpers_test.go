@@ -34,7 +34,7 @@ func writeInPlace(file string, content []byte, copies string) error {
 	if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() { // never wait on a pipe
 		original, _ = os.ReadFile(file) //nolint:gosec // G304: a file the test made.
 	}
-	err := WriteAll([]Change{{File: file, Content: content, Original: original}}, copies, nil)
+	err := WriteAll([]Change{{File: file, Content: content, Original: original}}, copies, nil, nil)
 	if batch, ok := errors.AsType[*BatchError](err); ok {
 		return batch.Err
 	}

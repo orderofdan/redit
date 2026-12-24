@@ -172,6 +172,26 @@ func TestEditRestoresPartial(t *testing.T) {
 	}
 }
 
+// R on a file another program holds a lock on says that it waits, then puts
+// the original back once the lock is gone (RD-80).
+func TestEditRestoreWaitsForALock(t *testing.T) {
+	t.Parallel()
+	e := newEditTest(t, nil)
+	files := []string{writeTestFile(t, ""), writeTestFile(t, "")}
+	kept := keptBatch(t, e.ed.Places.Copies, files, []string{"new\n", "old\n"})
+	e.start(e.file)
+	e.waitForScreen(t, output.InterruptedPartial(files[0], kept[0]))
+	other := holdLock(t, files[0])
+	e.answer(t, "r")
+	e.waitForScreen(t, waitingLine(files[0]))
+	_ = other.Close()
+	e.waitForScreen(t, output.Restored(files[0]))
+	e.finish(t)
+	if got := readTestFile(t, files[0]); got != "old\n" {
+		t.Errorf("the file holds %q, want its original", got)
+	}
+}
+
 // A write made through a link and cut off is asked about by the file the
 // link leads to, and R puts the original back into that file, leaving the
 // link as it is, also once it leads to another file, which R leaves alone
