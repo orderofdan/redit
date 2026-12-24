@@ -27,3 +27,8 @@ Chosen by the owner on 2026-12-22: GitHub Actions on a tag, unsigned. Pushing a 
 - Bad: unsigned programs ask the user to get past a warning once on macOS and Windows; signing can be added later without changing the rest.
 - Bad: a release waits for a macOS runner, which GitHub sometimes cannot provide for a while; a cancelled run is started again with `gh run rerun --failed`.
 - Bad: the workflow can only be tried by pushing a tag, so the first release, RD-5.5, is also its first test.
+
+## Update 2026-12-24, confirmed after the outside review
+
+An outside review recommended signed releases. Signing needs a Windows code-signing certificate, about 70 to 300 US dollars a year, and Apple's Developer Program, 99 US dollars a year, for notarization. The owner chose to stay unsigned for v0.1.0, with checksums and the README's steps, and to revisit when there are other users.
+
