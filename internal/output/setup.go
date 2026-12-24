@@ -510,6 +510,41 @@ func ConfigChangedMeanwhile(file string) string {
 		"Run setup again, so it can look and ask again.")
 }
 
+// ConfigChangedAfterSetup says another program changed the SSH config after
+// setup wrote it, before setup's check of it ended, so setup left it as it
+// is rather than put the earlier one back, or remove one it made, over that
+// change; why is what made setup want to (RD-65.5).
+func ConfigChangedAfterSetup(file, copyFile, why string) string {
+	if copyFile == "" {
+		return problem(
+			"setup made "+file+", and another program changed it after that, so setup left it as it is, "+
+				"though "+why,
+			"Look at it, and at setup's lines in it, then run setup again.",
+		)
+	}
+	return problem(
+		"setup changed "+file+", and another program changed it after that, so setup left it as it is, "+
+			"though "+why,
+		"Your earlier config is in "+copyFile+"; look at "+file+" and setup's lines in it, then run "+
+			"setup again.",
+	)
+}
+
+// WhyStopped is why setup puts the config back after a stop.
+const WhyStopped = "setup was stopped"
+
+// WhyNotUsed is why setup puts the config back when ssh does not use its
+// lines for host.
+func WhyNotUsed(host string) string {
+	return "ssh reads its settings for " + host + " without setup's lines"
+}
+
+// WhyNotRead is why setup puts the config back when ssh could not read it,
+// with what ssh said.
+func WhyNotRead(said string) string {
+	return "ssh could not read it" + saying(said)
+}
+
 // ConfigNotWritten says the SSH config could not be read or written.
 func ConfigNotWritten(file string, err error) string {
 	return problem(

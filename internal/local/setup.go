@@ -608,22 +608,33 @@ func (s *Setup) writeConfig(ctx context.Context, c configChange) bool {
 		return s.putBack(c, backup, madeDir, output.ConfigNotWritten(s.ConfigFile, err), false)
 	}
 	resolved, resolveErr := s.Resolve(ctx, s.Host)
+	undo := undoConfig{c: c, backup: backup, madeDir: madeDir}
 	switch {
 	case ctx.Err() != nil:
-		return s.putBack(c, backup, madeDir, output.SetupStoppedBeforeConfig(s.Host), true)
+		undo.line, undo.why, undo.stopped = output.SetupStoppedBeforeConfig(
+			s.Host,
+		), output.WhyStopped, true
 	case resolveErr == nil && strings.Contains(resolved, "\nremoteforward "+c.socket+" "):
 		removeCopy(backup)
 		return true
 	case resolveErr == nil:
-		return s.putBack(c, backup, madeDir, output.ConfigNotUsed(s.ConfigFile, s.Host), false)
+		undo.line, undo.why = output.ConfigNotUsed(s.ConfigFile, s.Host), output.WhyNotUsed(s.Host)
+	default:
+		said := sshSaid(resolveErr)
+		undo.line, undo.why = output.ConfigRestored(s.ConfigFile, said), output.WhyNotRead(said)
 	}
-	return s.putBack(
-		c,
-		backup,
-		madeDir,
-		output.ConfigRestored(s.ConfigFile, sshSaid(resolveErr)),
-		false,
-	)
+	return s.putBackOurs(undo)
+}
+
+// undoConfig is a config setup wrote and puts back: what it was, its copy,
+// whether setup made ~/.ssh, the line to say once it is back, why it is put
+// back, and whether that is a stop.
+type undoConfig struct {
+	c         configChange
+	backup    string
+	madeDir   bool
+	line, why string
+	stopped   bool
 }
 
 // prepareConfig keeps a private copy of the config beside the key before it
@@ -646,6 +657,24 @@ func (s *Setup) prepareConfig(c configChange) (backup string, madeDir bool, err 
 		madeDir = true
 	}
 	return backup, madeDir, nil
+}
+
+// putBackOurs is putBack for a config setup wrote, only while it still
+// holds what setup wrote: another program's change since is kept, with the
+// copy of the earlier config, and setup says so and why it would have put it
+// back (RD-65.5). A config setup made that is gone by then is as good as
+// removed; one that cannot be read is said as such.
+func (s *Setup) putBackOurs(u undoConfig) bool {
+	now, err := os.ReadFile(s.ConfigFile)
+	switch {
+	case err == nil && string(now) == u.c.updated, !u.c.existed && errors.Is(err, fs.ErrNotExist):
+		return s.putBack(u.c, u.backup, u.madeDir, u.line, u.stopped)
+	case err != nil && u.c.existed:
+		return s.fail(output.ConfigNotRestored(s.ConfigFile, u.backup, err))
+	case err != nil:
+		return s.fail(output.ConfigNewNotRemoved(s.ConfigFile, err))
+	}
+	return s.fail(output.ConfigChangedAfterSetup(s.ConfigFile, u.backup, u.why))
 }
 
 // putBack puts the config back as it was and says line, a problem or, for a

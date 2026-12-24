@@ -431,6 +431,26 @@ func TestSetup(t *testing.T) {
 				"/c: access is denied. Check that you can open it, then run setup again.",
 		},
 		{
+			"changed after setup wrote it",
+			ConfigChangedAfterSetup("/c", "/k/copy", WhyNotUsed("web1")),
+			"Problem: setup changed /c, and another program changed it after that, so setup left it as it is, though " +
+				"ssh reads its settings for web1 without setup's lines. Your earlier config is in /k/copy; look at /c " +
+				"and setup's lines in it, then run setup again.",
+		},
+		{
+			"changed after setup made it",
+			ConfigChangedAfterSetup("/c", "", WhyNotRead("line 3: Bad configuration option")),
+			"Problem: setup made /c, and another program changed it after that, so setup left it as it is, though " +
+				"ssh could not read it: line 3: Bad configuration option. Look at it, and at setup's lines in it, then " +
+				"run setup again.",
+		},
+		{
+			"changed after setup was stopped",
+			ConfigChangedAfterSetup("/c", "", WhyStopped),
+			"Problem: setup made /c, and another program changed it after that, so setup left it as it is, though " +
+				"setup was stopped. Look at it, and at setup's lines in it, then run setup again.",
+		},
+		{
 			"not restored",
 			ConfigNotRestored("/c", "/k/copy", errors.New("disk full")),
 			"Problem: setup changed /c " +

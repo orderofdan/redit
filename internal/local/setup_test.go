@@ -950,15 +950,93 @@ func TestSetupConfigWriteFails(t *testing.T) {
 func TestSetupConfigNotRestored(t *testing.T) {
 	t.Parallel()
 	s := configCase(t, "Host a\n")
-	s.putConfig = func(file string, _ []byte, _ bool) error {
-		_ = os.Remove(file)
-		return os.Mkdir(file, 0o700) // the config is now a folder, which cannot be written back
+	s.putConfig = func(file string, content []byte, _ bool) error {
+		if err := os.WriteFile(file, content, 0o600); err != nil {
+			return err
+		}
+		t.Cleanup(func() { _ = os.Chmod(file, 0o600) })
+		return os.Chmod(file, 0o400) // read-only now, so it cannot be written back
 	}
+	s.Resolve = func(context.Context, string) (string, error) { return "host web1\n", nil } // no forward: put back
 	s.Run(t.Context())
 	copies, _ := filepath.Glob(filepath.Join(filepath.Dir(s.KeyFile), "ssh-config-before-setup-*"))
-	if len(copies) != 1 ||
+	if len(copies) != 1 || !strings.HasPrefix(s.err.String(),
+		"Problem: setup changed "+s.ConfigFile+" and could not put the earlier one back") ||
 		!strings.Contains(s.err.String(), "Your earlier config is in "+copies[0]) {
 		t.Errorf("copies %v, errors %q", copies, s.err)
+	}
+}
+
+// A config another program changed after setup wrote it, before setup's
+// check of it ended, is not put back over that change, nor removed when setup
+// made it: setup says so, and why it would have, and keeps the copy of the
+// earlier one; a config setup made that is gone by then is as good as
+// removed, and the ~/.ssh folder setup made goes too (RD-65.5).
+func TestSetupConfigChangedAfterWrite(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, config string
+		gone, stop   bool
+	}{
+		{"an existing config changed", "Host a\n", false, false},
+		{"a config setup made, changed", "", false, false},
+		{"a config setup made, gone", "", true, false},
+		{"changed, then stopped", "Host a\n", false, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := configCase(t, tt.config)
+			s.putConfig = func(file string, content []byte, existed bool) error {
+				if err := putConfig(file, content, existed); err != nil {
+					return err
+				}
+				if tt.gone {
+					return os.Remove(file)
+				}
+				return os.WriteFile(
+					file,
+					append(content, "Host theirs\n"...),
+					0o600,
+				) // another program's
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			why := output.WhyNotUsed("web1")
+			s.Resolve = func(context.Context, string) (string, error) {
+				if tt.stop {
+					cancel()
+				}
+				return "host web1\n", nil // no forward: put back
+			}
+			if tt.stop {
+				why = output.WhyStopped
+			}
+			if s.Run(ctx) != exitFailed {
+				t.Error("setup ended well")
+			}
+			copies, _ := filepath.Glob(
+				filepath.Join(filepath.Dir(s.KeyFile), "ssh-config-before-setup-*"),
+			)
+			backup := ""
+			if len(copies) == 1 {
+				backup = copies[0]
+			}
+			got, readErr := readTestFile(s.ConfigFile)
+			switch {
+			case tt.gone:
+				if _, err := os.Stat(filepath.Dir(s.ConfigFile)); err == nil {
+					t.Error("the ~/.ssh folder setup made was left")
+				}
+				if strings.Contains(s.err.String(), "another program changed it") {
+					t.Errorf("said %q for a config that is gone", s.err)
+				}
+			case readErr != nil || !strings.HasSuffix(string(got), "Host theirs\n"):
+				t.Errorf("the other program's change was undone: %q, %v", got, readErr)
+			case s.err.String() != output.ConfigChangedAfterSetup(s.ConfigFile, backup, why)+"\n" ||
+				(tt.config != "") != (backup != ""):
+				t.Errorf("copies %v, errors %q", copies, s.err)
+			}
+		})
 	}
 }
 
