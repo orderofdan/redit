@@ -550,6 +550,48 @@ func NoPermission(file string, extra ...string) string {
 		extra...)
 }
 
+// Busy says another program, such as another redit writing the file, held
+// a lock on it for longer than redit waits, so redit changed nothing (RD-62).
+func Busy(file string, extra ...string) string {
+	return problem(
+		"another program holds a lock on "+file+", such as another redit writing it, so redit did not change it",
+		"Run redit again once that program is done.",
+		extra...)
+}
+
+// ChangedMeanwhile says a file written earlier in a session's write was
+// changed by another program before a later file failed, so redit did not
+// put its original back over that change, or remove it, for a file it
+// created, and gives the command that does, after a look (RD-62).
+func ChangedMeanwhile(file, kept string) string {
+	if kept == "" {
+		return problem(
+			"redit created "+file+", and another program changed it after redit wrote it, so redit did not "+
+				"remove it, while the other files are unchanged",
+			"Look at what it holds now; to remove it anyway, use: rm "+core.ShellQuote(file),
+			CopyStays,
+		)
+	}
+	return problem(
+		file+" was changed by another program after redit wrote it, so redit did not put its original back "+
+			"over that change, while the other files are unchanged",
+		"Look at what it holds now; to put the original back over that change, use: cp "+
+			core.ShellQuote(kept)+" "+core.ShellQuote(file),
+		CopyStays,
+	)
+}
+
+// RestoreBusy says redit did not put a kept original back because another
+// program, such as another redit writing the file, held a lock on it.
+func RestoreBusy(file, kept string) string {
+	return problem(
+		notPutBack(
+			file,
+		)+", because another program holds a lock on it, such as another redit writing it",
+		"It stays kept at "+kept+"; redit asks again next time.",
+	)
+}
+
 // ReadOnly says a file is on a file system mounted read-only.
 func ReadOnly(file string, extra ...string) string {
 	return problem(

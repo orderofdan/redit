@@ -2,6 +2,7 @@ package remote
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -236,6 +237,17 @@ func (f *fakeFile) WriteAt(b []byte, _ int64) (int, error) {
 	return len(b), nil
 }
 
+func (f *fakeFile) ReadAt(b []byte, off int64) (int, error) {
+	if off >= int64(len(f.content)) {
+		return 0, io.EOF
+	}
+	n := copy(b, f.content[off:])
+	if n < len(b) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
 func (*fakeFile) Sync() error { return nil }
 
 func (*fakeFile) Close() error { return nil }
@@ -354,14 +366,40 @@ func TestSettle(t *testing.T) {
 }
 
 // putBack writes the originals back with their times and deletes their
-// copies; a file it cannot put back keeps its copy and is named.
+// copies; a file it cannot put back keeps its copy and is named, and so does
+// one that no longer holds what redit wrote, which another program changed
+// meanwhile and which putBack leaves as it is (RD-62).
 func TestPutBack(t *testing.T) {
 	t.Parallel()
 	good := fakePending(t, &fakeFile{content: []byte("new!")})
 	bad := fakePending(t, &fakeFile{content: []byte("new!"), failing: []int{1}})
-	failed := putBack([]*pending{good, bad})
-	if len(failed) != 1 || failed[0].File != bad.file || failed[0].Kept != bad.kept {
-		t.Fatalf("failed %+v, want only the second file", failed)
+	changed := fakePending(t, &fakeFile{content: []byte("theirs")})
+	for _, p := range []*pending{good, bad, changed} {
+		p.wrote = []byte("new!")
+	}
+	failed := putBack([]*pending{good, bad, changed})
+	if len(failed) != 2 || failed[0].File != bad.file || failed[0].Kept != bad.kept {
+		t.Fatalf("failed %+v, want the second and third files", failed)
+	}
+	if failed[1].File != changed.file || failed[1].Kept != changed.kept ||
+		!errors.Is(failed[1], ErrChangedMeanwhile) {
+		t.Errorf("the changed file: %+v, want ErrChangedMeanwhile with its copy", failed[1])
+	}
+	if f, _ := changed.f.(*fakeFile); string(f.content) != "theirs" {
+		t.Errorf("the changed file was written: %q", f.content)
+	}
+	_, problems, _ := notWrittenEnd(
+		[]target{{file: changed.file, name: "hosts"}},
+		&BatchError{File: "/other", Err: fs.ErrPermission, NotPutBack: failed[1:]},
+	)
+	if want := output.ChangedMeanwhile(
+		changed.file,
+		changed.kept,
+	); !slices.Contains(
+		problems,
+		want,
+	) {
+		t.Errorf("the session said %q, want %q", problems, want)
 	}
 	if f, _ := good.f.(*fakeFile); string(f.content) != "old" || !timeRestored(t, good) {
 		t.Errorf("the first file holds %q, time restored %v", f.content, timeRestored(t, good))
@@ -539,7 +577,8 @@ func TestWriteAllNewThereByThen(t *testing.T) {
 	}
 }
 
-// createdPending is a file WriteAll created, written through f.
+// createdPending is a file WriteAll created, written through f, which holds
+// what WriteAll wrote.
 func createdPending(t *testing.T, f *fakeFile) *pending {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "new")
@@ -555,7 +594,7 @@ func createdPending(t *testing.T, f *fakeFile) *pending {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &pending{file: file, f: f, created: true, made: made}
+	return &pending{file: file, f: f, created: true, made: made, wrote: slices.Clone(f.content)}
 }
 
 // A created file whose name leads to another file by now, as when another

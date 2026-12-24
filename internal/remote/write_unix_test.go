@@ -7,8 +7,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/orderofdan/redit/internal/output"
@@ -270,4 +273,255 @@ func lockFolder(t *testing.T, dir string) {
 	t.Cleanup(func() {
 		_ = os.Chmod(dir, 0o700) //nolint:gosec // G302: so the test's folder can be removed.
 	})
+}
+
+// holdLock locks a file as another redit's write does, until the test ends
+// or the lock it gives is closed.
+func holdLock(t *testing.T, file string) *os.File {
+	t.Helper()
+	f, err := os.Open(file) //nolint:gosec // G304: the test's own file.
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lockFile(f, false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	return f
+}
+
+// A write waits for another redit's lock on its file: once that redit is
+// done, it finds what that redit wrote and asks, rather than writing over it;
+// a lock held past lockWait stops the write with ErrBusy, before anything is
+// written, said by its own line (RD-62).
+func TestWriteAllWaitsForALock(t *testing.T) {
+	t.Parallel()
+	t.Run("released", func(t *testing.T) {
+		t.Parallel()
+		file := writeTestFile(t, "old\n")
+		synctest.Test(t, func(t *testing.T) {
+			other := holdLock(t, file)
+			go func() {
+				time.Sleep(time.Second)
+				_ = os.WriteFile(
+					file,
+					[]byte("theirs\n"),
+					0o600,
+				) // the other redit's write; checked below
+				_ = other.Close()
+			}()
+			change := Change{File: file, Content: []byte("mine\n"), Original: []byte("old\n")}
+			err := WriteAll([]Change{change}, filepath.Join(t.TempDir(), "copies"), nil)
+			if _, ok := errors.AsType[*ConflictError](err); !ok {
+				t.Errorf("error %v, want a conflict with what the other redit wrote", err)
+			}
+		})
+		if got := readTestFile(t, file); got != "theirs\n" {
+			t.Errorf("the file holds %q", got)
+		}
+	})
+	t.Run("held", func(t *testing.T) {
+		t.Parallel()
+		file := writeTestFile(t, "old\n")
+		holdLock(t, file)
+		var err error
+		synctest.Test(t, func(t *testing.T) {
+			change := Change{File: file, Content: []byte("mine\n"), Original: []byte("old\n")}
+			err = WriteAll([]Change{change}, filepath.Join(t.TempDir(), "copies"), nil)
+		})
+		if !errors.Is(err, ErrBusy) || readTestFile(t, file) != "old\n" {
+			t.Errorf(
+				"error %v, file %q; want ErrBusy and the file as it was",
+				err,
+				readTestFile(t, file),
+			)
+		}
+		if got := WriteProblem(file, err); got != output.Busy(file, output.CopyStays) {
+			t.Errorf("said %q", got)
+		}
+	})
+}
+
+// A file system without locks is written as before: any lock error but a
+// lock held by another is no lock (RD-62).
+func TestLockTargetWithoutLocks(t *testing.T) {
+	t.Parallel()
+	f, err := os.Open(writeTestFile(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close() // so the lock fails with another error than a held lock, as on a file system without locks
+	if err := lockTarget(f); err != nil {
+		t.Errorf("error %v, want none", err)
+	}
+}
+
+// While one of its files is locked by another program, a session lets go of
+// the others, so two sessions that each hold a file the other needs do not
+// wait on each other, and writes once the lock is gone (RD-62).
+func TestWriteAllLetsGoWhileWaiting(t *testing.T) {
+	t.Parallel()
+	x, y := writeTestFile(t, "old\n"), writeTestFile(t, "old\n")
+	other := holdLock(t, y)
+	synctest.Test(t, func(t *testing.T) {
+		var err error
+		var session sync.WaitGroup
+		session.Go(func() {
+			changes := []Change{
+				{File: x, Content: []byte("new\n"), Original: []byte("old\n")},
+				{File: y, Content: []byte("new\n"), Original: []byte("old\n")},
+			}
+			err = WriteAll(changes, filepath.Join(t.TempDir(), "copies"), nil)
+		})
+		synctest.Wait()         // the session waits for y
+		probe := holdLock(t, x) // fails the test unless the session let go of x
+		_ = probe.Close()
+		_ = other.Close()
+		session.Wait()
+		if err != nil {
+			t.Errorf("error %v, want the write once the lock was gone", err)
+		}
+	})
+	if readTestFile(t, x) != "new\n" || readTestFile(t, y) != "new\n" {
+		t.Errorf("the files hold %q and %q", readTestFile(t, x), readTestFile(t, y))
+	}
+}
+
+// A session that gives up on a locked file, at the time limit or at a
+// signal, leaves nothing: no copy or record, and no New file, which it never
+// made, as the files that exist are opened first (RD-62).
+func TestWriteAllWaitLeavesNothing(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		stopped bool
+		want    error
+	}{{"time limit", false, ErrBusy}, {"signal", true, ErrStopped}} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			made, locked := newTestFile(t), writeTestFile(t, "old\n")
+			holdLock(t, locked)
+			copies := filepath.Join(t.TempDir(), "copies")
+			var err error
+			synctest.Test(t, func(*testing.T) {
+				stop := make(chan struct{})
+				if tt.stopped {
+					time.AfterFunc(time.Second, func() { close(stop) })
+				}
+				changes := []Change{
+					{File: made, Content: []byte("N\n"), New: true},
+					{File: locked, Content: []byte("new\n"), Original: []byte("old\n")},
+				}
+				err = WriteAll(changes, copies, stop)
+			})
+			if !errors.Is(err, tt.want) {
+				t.Errorf("error %v, want %v", err, tt.want)
+			}
+			if _, err := os.Lstat(made); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("the New file is there: %v", err)
+			}
+			if left, _ := os.ReadDir(copies); len(left) > 0 {
+				t.Errorf("left in the copies folder: %v", left)
+			}
+		})
+	}
+}
+
+// A New file that is there and locked by another program by the write, as
+// one that program made a moment before, is waited for and left alone, never
+// removed (RD-62).
+func TestWriteAllNewLocked(t *testing.T) {
+	t.Parallel()
+	file := newTestFile(t)
+	writeOver(t, file, "theirs\n")
+	holdLock(t, file)
+	var err error
+	synctest.Test(t, func(t *testing.T) {
+		err = WriteAll(
+			[]Change{{File: file, Content: []byte("N\n"), New: true}},
+			filepath.Join(t.TempDir(), "copies"),
+			nil,
+		)
+	})
+	if !errors.Is(err, ErrBusy) || readTestFile(t, file) != "theirs\n" {
+		t.Errorf("error %v, file %q; want ErrBusy and their file", err, readTestFile(t, file))
+	}
+}
+
+// A created file that another program changed after redit wrote it is not
+// removed when a later file fails, and is named without a kept copy (RD-62).
+func TestPutBackMadeChanged(t *testing.T) {
+	t.Parallel()
+	copies := filepath.Join(t.TempDir(), "copies")
+	file := newTestFile(t)
+	change := Change{File: file, Content: []byte("N\n"), New: true}
+	p, err := prepareChange(change, copies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAll([]*pending{p})
+	p.wrote = []byte("N\n")
+	writeOver(t, file, "theirs\n")
+	failed := putBack([]*pending{p})
+	if len(failed) != 1 || failed[0].Kept != "" || !errors.Is(failed[0], ErrChangedMeanwhile) {
+		t.Errorf("failed %+v, want ErrChangedMeanwhile without a kept copy", failed)
+	}
+	if readTestFile(t, file) != "theirs\n" {
+		t.Error("the changed file was removed or written")
+	}
+}
+
+// A file redit just created that another program locked at that moment is
+// left there, never removed from under that program, and is found as a file
+// that appeared (RD-62). Not parallel: it sets create's hook, which the
+// parallel tests, run after it, leave unset.
+func TestCreateLockedAtOnce(t *testing.T) { //nolint:paralleltest // sets afterCreate, as above.
+	file := newTestFile(t)
+	afterCreate = func(name string) { holdLock(t, name) }
+	t.Cleanup(func() { afterCreate = nil })
+	var err error
+	synctest.Test(t, func(t *testing.T) {
+		err = WriteAll(
+			[]Change{{File: file, Content: []byte("N\n"), New: true}},
+			filepath.Join(t.TempDir(), "copies"),
+			nil,
+		)
+	})
+	afterCreate = nil
+	if !errors.Is(err, ErrBusy) {
+		t.Errorf("error %v, want ErrBusy", err)
+	}
+	if _, err := os.Lstat(file); err != nil {
+		t.Errorf("the file another program had open was removed: %v", err)
+	}
+}
+
+// Waiting on a locked file that exists creates no New file of the session,
+// rather than making and removing it at every try (RD-62). Not parallel, as
+// TestCreateLockedAtOnce.
+func TestWaitCreatesNothing(t *testing.T) { //nolint:paralleltest // sets afterCreate.
+	made, locked := newTestFile(t), writeTestFile(t, "old\n")
+	holdLock(t, locked)
+	var creates atomic.Int32
+	afterCreate = func(string) { creates.Add(1) }
+	t.Cleanup(func() { afterCreate = nil })
+	synctest.Test(t, func(t *testing.T) {
+		changes := []Change{
+			{File: made, Content: []byte("N\n"), New: true},
+			{File: locked, Content: []byte("new\n"), Original: []byte("old\n")},
+		}
+		if err := WriteAll(
+			changes,
+			filepath.Join(t.TempDir(), "copies"),
+			nil,
+		); !errors.Is(
+			err,
+			ErrBusy,
+		) {
+			t.Errorf("error %v, want ErrBusy", err)
+		}
+	})
+	if n := creates.Load(); n != 0 {
+		t.Errorf("the New file was made %d times while the session waited", n)
+	}
 }

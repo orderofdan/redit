@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,40 @@ import (
 
 // ErrFolder is a name that leads to a folder.
 var ErrFolder = errors.New("is a folder")
+
+// ErrChangedMeanwhile is a file written earlier in a session's write that no
+// longer holds what redit wrote when a later file failed, so another program,
+// which redit's lock does not stop, changed it meanwhile, and redit does not
+// put its original back over that change, or remove it, for one it created
+// (RD-62).
+var ErrChangedMeanwhile = errors.New("another program changed it after redit wrote it")
+
+// ErrBusy is a file another program held a lock on, such as another redit
+// writing it, for longer than redit waits.
+var ErrBusy = errors.New("is locked by another program")
+
+// errLocked is a file another program holds a lock on now.
+var errLocked = errors.New("is locked by another program now")
+
+// lockWait is how long a write waits for other programs' locks on its files,
+// such as another redit's write, which takes milliseconds.
+const lockWait = 5 * time.Second
+
+// lockTarget locks a file redit is about to check and write, until it is
+// closed, so two redits writing one file at once cannot both find what they
+// expect and the second write over the first without a question (RD-62).
+// It does not wait: a lock another holds is errLocked, and prepareAll lets
+// go of every file and tries again, so two sessions that each hold a file
+// the other needs do not wait on each other. The lock is flock's, which
+// creates no file and changes nothing in the file, so visudo and crontab,
+// which lock no copy they give an editor, are unaffected; a file system
+// without locks is written as before.
+func lockTarget(f *os.File) error {
+	if err := lockFile(f, false); errors.Is(err, syscall.EWOULDBLOCK) {
+		return errLocked
+	}
+	return nil
+}
 
 // ErrNotRegular is a name that leads to a device, a pipe or another special
 // file, which redit does not write.
@@ -183,7 +218,7 @@ func (e *BatchError) Unwrap() error {
 // following a link and is a conflict, even when empty, until the change is
 // Agreed to write over what it holds (prepareChange).
 func WriteAll(changes []Change, copies string, stop <-chan struct{}) error {
-	opened, err := prepareAll(changes, copies)
+	opened, err := prepareAll(changes, copies, stop)
 	if err != nil {
 		return err
 	}
@@ -199,6 +234,7 @@ func WriteAll(changes []Change, copies string, stop <-chan struct{}) error {
 			err = replace(opened[i].f, opened[i].original, c.Content)
 		}
 		if err == nil {
+			opened[i].wrote = c.Content
 			continue
 		}
 		notPutBack := putBack(opened[:i])
@@ -214,20 +250,48 @@ func WriteAll(changes []Change, copies string, stop <-chan struct{}) error {
 	return nil
 }
 
-// prepareAll opens every file and keeps a copy of each (prepare), or, when one
-// fails or no longer holds its Original, discards what it made, closes what
-// it opened, and says why: a BatchError or a ConflictError.
-func prepareAll(changes []Change, copies string) ([]*pending, error) {
-	opened := make([]*pending, 0, len(changes))
-	conflict := &ConflictError{}
-	for _, c := range changes {
-		p, err := prepareChange(c, copies)
-		if err != nil {
-			abandon(opened)
-			closeAll(opened)
-			return nil, &BatchError{File: c.File, Err: err}
+// prepareAll opens every file and keeps a copy of each (prepareOnce). While
+// another program holds a lock on one, it lets go of them all and tries
+// again, for up to lockWait, then gives ErrBusy, or ErrStopped when a value
+// on stop comes first (RD-62).
+func prepareAll(changes []Change, copies string, stop <-chan struct{}) ([]*pending, error) {
+	deadline := time.Now().Add(lockWait)
+	for {
+		opened, err := prepareOnce(changes, copies)
+		batch, ok := errors.AsType[*BatchError](err)
+		switch {
+		case !ok || !errors.Is(batch.Err, errLocked):
+			return opened, err
+		case time.Now().After(deadline):
+			return nil, &BatchError{File: batch.File, Err: ErrBusy}
 		}
-		opened = append(opened, p)
+		select {
+		case <-stop:
+			return nil, &BatchError{File: batch.File, Err: ErrStopped}
+		//nolint:gosec // G404: only a pause, apart from another redit's, so two that retry do not meet again.
+		case <-time.After(lockWait/100 + rand.N(lockWait/100)):
+		}
+	}
+}
+
+// prepareOnce opens every file and keeps a copy of each (prepare), or, when
+// one fails or no longer holds its Original, discards what it made, closes
+// what it opened, and says why: a BatchError or a ConflictError.
+func prepareOnce(changes []Change, copies string) ([]*pending, error) {
+	opened := make([]*pending, len(changes))
+	made := make([]*pending, 0, len(changes)) // in the order opened, to undo
+	for _, i := range newLast(changes) {
+		p, err := prepareChange(changes[i], copies)
+		if err != nil {
+			abandon(made)
+			closeAll(made)
+			return nil, &BatchError{File: changes[i].File, Err: err}
+		}
+		opened[i], made = p, append(made, p)
+	}
+	conflict := &ConflictError{}
+	for i, c := range changes {
+		p := opened[i]
 		// What the file holds now is read through the file that is written.
 		p.done = bytes.Equal(p.original, c.Content)
 		if !p.done && (!bytes.Equal(p.original, c.Original) || p.appeared && !c.Agreed) {
@@ -236,16 +300,32 @@ func prepareAll(changes []Change, copies string) ([]*pending, error) {
 		}
 	}
 	if len(conflict.Files) > 0 {
-		abandon(opened)
-		closeAll(opened)
+		abandon(made)
+		closeAll(made)
 		return nil, conflict
 	}
 	if err := writeRecords(opened, changes); err != nil {
-		abandon(opened)
-		closeAll(opened)
+		abandon(made)
+		closeAll(made)
 		return nil, err
 	}
 	return opened, nil
+}
+
+// newLast is the order prepareOnce opens changes in: the files that exist
+// first, then the New ones, so a file locked by another program, which makes
+// prepareAll try again, is found before any file is created, and waiting
+// creates and removes none (RD-62).
+func newLast(changes []Change) []int {
+	order := make([]int, 0, len(changes))
+	for _, created := range []bool{false, true} {
+		for i, c := range changes {
+			if c.New == created {
+				order = append(order, i)
+			}
+		}
+	}
+	return order
 }
 
 // prepareChange opens a change's file for writing: prepare for a file that
@@ -320,6 +400,17 @@ func create(file string) (*pending, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create %s: %w", file, err)
 	}
+	if afterCreate != nil {
+		afterCreate(file)
+	}
+	if lockTarget(f) != nil {
+		// Another program opened it the moment redit made it, so it is
+		// known, and removing it could cut the name from under a write of
+		// that program's: it stays, empty, and the next try finds it there,
+		// as a file that appeared, and asks.
+		_ = f.Close()
+		return nil, fmt.Errorf("create %s: %w", file, fs.ErrExist)
+	}
 	info, err := f.Stat()
 	if err != nil {
 		_ = f.Close()
@@ -328,6 +419,10 @@ func create(file string) (*pending, error) {
 	}
 	return &pending{file: file, f: f, created: true, made: info, info: info}, nil
 }
+
+// afterCreate is called between create's making a file and locking it; only
+// tests set it, to lock the file as another program could at that moment.
+var afterCreate func(file string)
 
 // closeAll closes the files. The data is synced or the error is decided; a
 // failed close cannot lose what Sync wrote, so its error adds nothing.
@@ -357,6 +452,7 @@ type pending struct {
 	made     os.FileInfo
 	appeared bool
 	info     os.FileInfo // the file opened, for its record
+	wrote    []byte      // what WriteAll wrote, which putBack expects to find
 	record   *os.File    // the kept original's record, locked while WriteAll runs
 }
 
@@ -364,6 +460,7 @@ type pending struct {
 // to fail.
 type openFile interface {
 	rewritable
+	io.ReaderAt
 	Close() error
 }
 
@@ -378,6 +475,10 @@ func prepare(file, copies string, flags int) (*pending, error) {
 	f, err := os.OpenFile(file, os.O_RDWR|syscall.O_NONBLOCK|flags, 0)
 	if err != nil {
 		return nil, fmt.Errorf("open %s for writing: %w", file, err)
+	}
+	if err = lockTarget(f); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("%s %w", file, err)
 	}
 	original, info, err := readRegular(f)
 	if err != nil {
@@ -405,6 +506,20 @@ func (p *pending) restoreTime() error {
 	return os.Chtimes(p.file, time.Time{}, p.modified) //nolint:wrapcheck // see above.
 }
 
+// unchangedSince says whether a file redit wrote still holds what it wrote,
+// read through the open file: nil, ErrChangedMeanwhile, or the error reading
+// it.
+func (p *pending) unchangedSince() error {
+	now, err := io.ReadAll(io.NewSectionReader(p.f, 0, int64(len(p.wrote))+1))
+	switch {
+	case err != nil:
+		return fmt.Errorf("read %s: %w", p.file, err)
+	case !bytes.Equal(now, p.wrote):
+		return ErrChangedMeanwhile
+	}
+	return nil
+}
+
 // putBack writes the originals back over files already written, with their
 // modification times, and gives the ones it could not put back, whose kept
 // copies stay.
@@ -415,6 +530,14 @@ func putBack(written []*pending) []*WriteError {
 			discard([]*pending{p})
 			continue
 		}
+		kept := p.kept
+		if p.created {
+			kept = "" // its copy is empty: a created file is removed, never copied back
+		}
+		if err := p.unchangedSince(); err != nil { // its copy and record stay
+			failed = append(failed, &WriteError{File: p.file, Kept: kept, Err: err})
+			continue
+		}
 		if p.created {
 			if err := p.unmake(); err != nil {
 				failed = append(failed, &WriteError{File: p.file, Err: err})
@@ -422,7 +545,7 @@ func putBack(written []*pending) []*WriteError {
 			continue
 		}
 		if err := rewrite(p.f, p.original); err != nil {
-			failed = append(failed, &WriteError{File: p.file, Kept: p.kept, Err: err})
+			failed = append(failed, &WriteError{File: p.file, Kept: kept, Err: err})
 			continue
 		}
 		p.dropKept()

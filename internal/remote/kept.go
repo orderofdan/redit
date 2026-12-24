@@ -485,8 +485,11 @@ func (kw *keptWrite) rewriteRecord(written time.Time) error {
 // replaced or changed while redit asked, or another failure.
 func restoreProblem(file, kept string, err error) string {
 	_, changed := errors.AsType[*ConflictError](err)
-	if changed || errors.Is(err, ErrReplaced) {
+	switch {
+	case changed || errors.Is(err, ErrReplaced):
 		return output.RestoreChanged(file, kept)
+	case errors.Is(err, ErrBusy):
+		return output.RestoreBusy(file, kept)
 	}
 	return output.RestoreFailed(file, kept, err)
 }

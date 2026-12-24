@@ -32,6 +32,8 @@ func FileProblem(file string, err error, extra ...string) string {
 		return output.NotRegular(file, extra...)
 	case errors.Is(err, syscall.EROFS):
 		return output.ReadOnly(file, extra...)
+	case errors.Is(err, ErrBusy):
+		return output.Busy(file, extra...)
 	default:
 		return output.Problem(filepath.Base(file), err, extra...)
 	}

@@ -342,3 +342,15 @@ The random letters come from mkstemp's alphabet, the letters and digits of glibc
 On the owner's Mac (macOS 26.7.3), under `crontab -e` the editor's parent was crontab itself, running as root, and `kern.procargs2` for it, the call redit makes, failed for the user with "invalid argument" while it gave the editor's own arguments, so redit takes the unknown case there; `ps` still shows `crontab -e`, but `/bin/ps` is set-user-ID root on macOS and sees more than redit does (tested, RD-59). The file crontab passed was `/tmp/crontab.` with ten letters or digits.
 
 Tested only on macOS (RD-58, RD-59) and Debian. In WSL Ubuntu 24.04, the packages unpacked without installing would not run as an ordinary user: cronie 1.7.1 said `You (USER) are not allowed to use this program (crontab)`, systemd-cron 2.3.2 could not read `/var/spool/cron/crontabs`, and BusyBox 1.36.1's crontab said `crontab: must be suid to work properly`; they were not run as root. cronie's, dcron's, systemd-cron's and BusyBox's copies are therefore from source only.
+
+## Update 2026-12-23, locks on the editor's copy (RD-62)
+
+Tested in WSL Ubuntu 24.04 (sudo 1.9.15p5's visudo, cron 3.0pl1's crontab, util-linux 2.39.3's flock), as an ordinary user, on scratch files: an editor script ran `flock -n -x FILE true` on each argument and exited 1, so nothing was installed. `visudo -f SCRATCH` gave the editor `SCRATCH.tmp`, which the script could lock at once, and `crontab -e` gave `/tmp/crontab.XXXXXX/crontab`, which it could lock too; `crontab -l` still said there was no crontab afterwards. Neither holds a lock on the copy while the editor runs, so redit's flock on the file it writes never waits on its caller. visudo also passes `--` before the file, which redit already takes as the end of options. Not tested here, and unverified:
+
+- `sudo visudo` on `/etc/sudoers` itself, which needs root and is expected to lock the real sudoers file, not the `.tmp` copy.
+- sudoedit, sudo's and sudo-rs's, which need a sudo password in WSL; each gives the editor a copy in a temporary folder, and neither is known here to lock it.
+- vipw, expected to lock `/etc/.pwd.lock` (util-linux) or `master.passwd` (BSD) rather than the temporary copy the editor gets.
+- `systemctl edit`.
+
+Should one of them lock the copy it gives the editor, redit would wait five seconds and say the file is locked, writing nothing; the owner's manual check of sudoedit with a password would show it.
+

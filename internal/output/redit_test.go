@@ -337,6 +337,34 @@ func TestRedit(t *testing.T) {
 				"redit asks again next time.",
 		},
 		{
+			"busy",
+			Busy("/etc/hosts", CopyStays),
+			"Problem: another program holds a lock on /etc/hosts, such as another redit writing it, so redit did " +
+				"not change it. Your edited copy stays on your computer. Run redit again once that program is done.",
+		},
+		{
+			"changed meanwhile",
+			ChangedMeanwhile("/etc/a.conf", "/root/.redit/copies/a.conf.123"),
+			"Problem: /etc/a.conf was changed by another program after redit wrote it, so redit did not put its " +
+				"original back over that change, while the other files are unchanged. Your edited copy stays on " +
+				"your computer. Look at what it holds now; to put the original back over that change, use: " +
+				"cp /root/.redit/copies/a.conf.123 /etc/a.conf",
+		},
+		{
+			"changed meanwhile, created",
+			ChangedMeanwhile("/etc/b.conf", ""),
+			"Problem: redit created /etc/b.conf, and another program changed it after redit wrote it, so redit did " +
+				"not remove it, while the other files are unchanged. Your edited copy stays on your computer. " +
+				"Look at what it holds now; to remove it anyway, use: rm /etc/b.conf",
+		},
+		{
+			"restore busy",
+			RestoreBusy("/etc/hosts", "/root/.redit/copies/hosts.123"),
+			"Problem: redit could not put the original of /etc/hosts back, because another program holds a lock " +
+				"on it, such as another redit writing it. It stays kept at /root/.redit/copies/hosts.123; " +
+				"redit asks again next time.",
+		},
+		{
 			"restore failed",
 			RestoreFailed("/etc/hosts", "/root/.redit/copies/hosts.123", diskFull),
 			"Problem: redit could not put the original of /etc/hosts back (no space left on device). " +

@@ -769,6 +769,10 @@ func notWrittenEnd(targets []target, batch *BatchError) (proto.Outcome, []string
 			problems = append(problems, output.NotMade(w.File))
 			continue
 		}
+		if errors.Is(w.Err, ErrChangedMeanwhile) {
+			problems = append(problems, output.ChangedMeanwhile(w.File, w.Kept))
+			continue
+		}
 		problems = append(problems, output.NotPutBack(w.File, w.Kept, w.Err))
 	}
 	switch {

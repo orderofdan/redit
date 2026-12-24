@@ -625,6 +625,7 @@ func TestRestoreProblem(t *testing.T) {
 		"replaced": {&BatchError{File: file, Err: ErrReplaced}, output.RestoreChanged(file, kept)},
 		"changed":  {&ConflictError{Files: []string{file}}, output.RestoreChanged(file, kept)},
 		"another":  {other, output.RestoreFailed(file, kept, other)},
+		"locked":   {&BatchError{File: file, Err: ErrBusy}, output.RestoreBusy(file, kept)},
 	} {
 		if got := restoreProblem(file, kept, tt.err); got != tt.want {
 			t.Errorf("%s: %q, want %q", name, got, tt.want)
