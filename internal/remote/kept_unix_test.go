@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 	"time"
 
@@ -944,7 +943,7 @@ func TestRemoveIfSameLinkAtTheOpen(
 			return
 		}
 		defer f.Close() //nolint:errcheck // read only.
-		if lockErr := lockFile(f, false); !errors.Is(lockErr, syscall.EWOULDBLOCK) {
+		if lockErr := lockFile(f, false); !errors.Is(lockErr, errLocked) {
 			t.Errorf(
 				"another lock on the file: %v, want it refused while redit removes it",
 				lockErr,

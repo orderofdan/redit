@@ -38,6 +38,25 @@ var ErrBusy = errors.New("is locked by another program")
 // errLocked is a file another program holds a lock on now.
 var errLocked = errors.New("is locked by another program now")
 
+// errNoLocks is a file system that takes no locks, where redit goes on
+// without one, as other programs there do (RD-77).
+var errNoLocks = errors.New("the file system takes no locks")
+
+// LockError is a lock that failed for another reason than a lock another
+// program holds or a file system without locks, so nothing was written
+// (RD-77).
+type LockError struct {
+	Err error
+}
+
+func (e *LockError) Error() string {
+	return "could not lock it: " + e.Err.Error()
+}
+
+func (e *LockError) Unwrap() error {
+	return e.Err
+}
+
 // lockWait is how long a write waits for other programs' locks on its files,
 // such as another redit's write, which takes milliseconds.
 const lockWait = 5 * time.Second
@@ -50,12 +69,17 @@ const lockWait = 5 * time.Second
 // the other needs do not wait on each other. The lock is flock's, which
 // creates no file and changes nothing in the file, so visudo and crontab,
 // which lock no copy they give an editor, are unaffected; a file system
-// without locks is written as before.
+// without locks is written as before, and a lock that fails for another
+// reason is a LockError, which writes nothing (RD-77).
 func lockTarget(f *os.File) error {
-	if err := lockFile(f, false); errors.Is(err, syscall.EWOULDBLOCK) {
-		return errLocked
+	switch err := lockFile(f, false); {
+	case err == nil, errors.Is(err, errNoLocks):
+		return nil
+	case errors.Is(err, errLocked):
+		return err
+	default:
+		return &LockError{Err: err}
 	}
-	return nil
 }
 
 // ErrNotRegular is a name that leads to a device, a pipe or another special
@@ -296,7 +320,7 @@ func prepareAll(changes []Change, copies string, stop <-chan struct{}) ([]*pendi
 		case !ok || !errors.Is(batch.Err, errLocked):
 			return opened, err
 		case time.Now().After(deadline):
-			return nil, &BatchError{File: batch.File, Err: ErrBusy}
+			return nil, &BatchError{File: batch.File, Err: lastingLock(batch.Err)}
 		}
 		select {
 		case <-stop:
@@ -305,6 +329,17 @@ func prepareAll(changes []Change, copies string, stop <-chan struct{}) ([]*pendi
 		case <-time.After(lockWait/100 + rand.N(lockWait/100)):
 		}
 	}
+}
+
+// lastingLock is how a lock that lasted past lockWait is said: ErrBusy for
+// one another program holds, and a LockError with its reason for one that
+// only may be held, such as EACCES, which a security module's refusal gives
+// too, so a lasting refusal is not said as another program's lock (RD-77).
+func lastingLock(err error) error {
+	if errno, ok := errors.AsType[syscall.Errno](err); ok {
+		return &LockError{Err: errno}
+	}
+	return ErrBusy
 }
 
 // prepareOnce opens every file and keeps a copy of each (prepare), or, when
@@ -483,22 +518,28 @@ func create(file string) (*pending, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create %s: %w", file, err)
 	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		_ = os.Remove(
+			file,
+		) // just made, empty; without its identity, not removable through its folder
+		return nil, fmt.Errorf("create %s: %w", file, err)
+	}
 	if afterCreate != nil {
 		afterCreate(file)
 	}
-	if lockTarget(f) != nil {
+	switch lockErr := lockTarget(f); {
+	case errors.Is(lockErr, errLocked):
 		// Another program opened it the moment redit made it, so it is
 		// known, and removing it could cut the name from under a write of
 		// that program's: it stays, empty, and the next try finds it there,
 		// as a file that appeared, and asks.
 		_ = f.Close()
 		return nil, fmt.Errorf("create %s: %w", file, fs.ErrExist)
-	}
-	info, err := f.Stat()
-	if err != nil {
-		_ = f.Close()
-		_ = os.Remove(file) // just made, empty, and not yet known by anyone
-		return nil, fmt.Errorf("create %s: %w", file, err)
+	case lockErr != nil: // just made, empty, and removed only while it is the file made (RD-75)
+		_ = (&pending{file: file, f: f, made: info}).uncreate()
+		return nil, fmt.Errorf("create %s: %w", file, lockErr)
 	}
 	return &pending{file: file, f: f, created: true, made: info, info: info}, nil
 }

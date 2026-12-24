@@ -499,17 +499,130 @@ func TestWriteAllWaitsForALock(t *testing.T) {
 	})
 }
 
-// A file system without locks is written as before: any lock error but a
-// lock held by another is no lock (RD-62).
-func TestLockTargetWithoutLocks(t *testing.T) {
+// flockGives makes flock give errs in turn, and the last of them from then
+// on, as another file system would, and counts the calls (RD-77).
+func flockGives(t *testing.T, errs ...error) *int {
+	t.Helper()
+	calls, kept := 0, flock
+	flock = func(int, int) error {
+		err := errs[min(calls, len(errs)-1)]
+		calls++
+		return err
+	}
+	t.Cleanup(func() { flock = kept })
+	return &calls
+}
+
+// Each flock error means what docs/research/flock-errors.md found: a lock
+// another program holds; one that may be held, as SMB reports it, or a
+// signal that ended the wait, which keep their reason; a file system without
+// locks, where redit goes on without one; or a real failure (RD-77).
+func TestLockResult(t *testing.T) {
 	t.Parallel()
+	for _, tt := range []struct {
+		err, want error
+	}{
+		{nil, nil},
+		{syscall.EWOULDBLOCK, errLocked},
+		{syscall.EACCES, errLocked},
+		{syscall.EDEADLK, errLocked},
+		{syscall.EINTR, errLocked},
+		{syscall.ENOLCK, errNoLocks},
+		{syscall.ENOTSUP, errNoLocks},
+		{syscall.EOPNOTSUPP, errNoLocks},
+		{syscall.ENOSYS, errNoLocks},
+		{syscall.EIO, syscall.EIO},
+		{syscall.EBADF, syscall.EBADF},
+		{syscall.ESTALE, syscall.ESTALE},
+		{syscall.Errno(524), syscall.Errno(524)},
+	} {
+		got := lockResult(tt.err)
+		if !errors.Is(got, tt.want) || (tt.want == nil) != (got == nil) {
+			t.Errorf("%v: %v, want %v", tt.err, got, tt.want)
+		}
+		if errors.Is(tt.want, errLocked) && !errors.Is(tt.err, syscall.EWOULDBLOCK) &&
+			!errors.Is(got, tt.err) {
+			t.Errorf("%v: %v does not keep its reason", tt.err, got)
+		}
+	}
+}
+
+// A lock that fails for another reason, such as a disk error, writes
+// nothing, keeps no copy, and is said with its reason; a file redit made
+// whose lock fails so is removed again (RD-77).
+func TestLockFailureWritesNothing(t *testing.T) { //nolint:paralleltest // sets flock.
+	flockGives(t, syscall.EIO)
+	file := writeTestFile(t, "old\n")
+	copies := filepath.Join(t.TempDir(), "copies")
+	err := WriteAll(
+		[]Change{{File: file, Content: []byte("new\n"), Original: []byte("old\n")}},
+		copies,
+		nil,
+	)
+	batch, ok := errors.AsType[*BatchError](err)
+	if !ok ||
+		WriteProblem(file, batch.Err) != output.LockFailed(file, syscall.EIO, output.CopyStays) {
+		t.Errorf("error %v", err)
+	}
+	if got := readTestFile(t, file); got != "old\n" {
+		t.Errorf("the file holds %q", got)
+	}
+	if left, _ := os.ReadDir(copies); len(left) > 0 {
+		t.Errorf("copies were left behind: %v", left)
+	}
+	made := filepath.Join(t.TempDir(), "new.conf")
+	if _, ok := errors.AsType[*LockError](
+		WriteAll([]Change{{File: made, Content: []byte("N\n"), New: true}}, copies, nil),
+	); !ok {
+		t.Error("creating: no LockError")
+	}
+	if _, err := os.Lstat(made); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the file made is still there: %v", err)
+	}
+}
+
+// A signal that ends a lock that waits tries it again; one that ends a lock
+// that does not wait counts as held, so the write looks at stop before it
+// tries again (RD-77).
+func TestLockInterrupted(t *testing.T) { //nolint:paralleltest // sets flock.
 	f, err := os.Open(writeTestFile(t, ""))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = f.Close() // so the lock fails with another error than a held lock, as on a file system without locks
-	if err := lockTarget(f); err != nil {
-		t.Errorf("error %v, want none", err)
+	t.Cleanup(func() { _ = f.Close() })
+	calls := flockGives(t, syscall.EINTR, nil)
+	if err := lockFile(f, true); err != nil || *calls != 2 {
+		t.Errorf("waiting: error %v after %d calls, want none after 2", err, *calls)
+	}
+	calls = flockGives(t, syscall.EINTR)
+	if err := lockFile(f, false); !errors.Is(err, errLocked) || *calls != 1 {
+		t.Errorf("not waiting: error %v after %d calls, want held after 1", err, *calls)
+	}
+}
+
+// A lock still refused when the wait for it ends is said as another
+// program's lock only when flock said so; a refusal such as EACCES, which a
+// security module gives too, is said with its reason (RD-77).
+func TestLockRefusalLasting(t *testing.T) { //nolint:paralleltest // sets flock.
+	for _, tt := range []struct {
+		err  error
+		want error
+	}{
+		{syscall.EWOULDBLOCK, ErrBusy},
+		{syscall.EACCES, syscall.EACCES},
+	} {
+		flockGives(t, tt.err)
+		synctest.Test(t, func(t *testing.T) {
+			file := writeTestFile(t, "old\n")
+			err := WriteAll(
+				[]Change{{File: file, Content: []byte("new\n"), Original: []byte("old\n")}},
+				filepath.Join(t.TempDir(), "copies"),
+				nil,
+			)
+			if !errors.Is(err, tt.want) {
+				t.Errorf("%v: error %v, want %v", tt.err, err, tt.want)
+			}
+		})
 	}
 }
 

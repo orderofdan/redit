@@ -455,6 +455,11 @@ func TestWriteProblem(t *testing.T) {
 		},
 		{"link appeared", ErrLinkAppeared, output.LinkAppeared(file, output.CopyStays)},
 		{
+			"lock failed",
+			&LockError{Err: syscall.EIO},
+			output.LockFailed(file, syscall.EIO, output.CopyStays),
+		},
+		{
 			"replaced",
 			fmt.Errorf("%s: %w", file, ErrLeadsElsewhere),
 			output.LeadsElsewhere(file, output.CopyStays),

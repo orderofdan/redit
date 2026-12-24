@@ -324,10 +324,10 @@ func lockCopies(copies string) (*os.File, bool) {
 		return nil, true
 	}
 	switch err := lockFile(f, false); {
-	case errors.Is(err, syscall.EWOULDBLOCK):
+	case errors.Is(err, errLocked):
 		_ = f.Close()
 		return nil, false
-	case err != nil: // no locks here: the run goes on without
+	case err != nil: // no locks here, or a lock that failed: the run goes on without, as before RD-65.1
 		_ = f.Close()
 		return nil, true
 	}

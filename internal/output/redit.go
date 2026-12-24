@@ -294,6 +294,16 @@ func LinkAppeared(file string, extra ...string) string {
 		extra...)
 }
 
+// LockFailed says redit could not lock a file it was about to write, for
+// another reason than another program's lock or a file system without
+// locks, so it wrote nothing (RD-77).
+func LockFailed(file string, err error, extra ...string) string {
+	return problem(
+		"redit could not lock "+file+" ("+reason(err)+"), so it did not change it",
+		"Run redit again; if it still fails, check the file system that holds "+file+".",
+		extra...)
+}
+
 // LeadsElsewhere says the name of a file redit opened leads to another file
 // now, through a link changed since or as a hard link, which redit does not
 // write (RD-74).

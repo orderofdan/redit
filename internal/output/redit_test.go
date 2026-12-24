@@ -105,6 +105,13 @@ func TestRedit(t *testing.T) {
 				"Create the folder first, for example with: mkdir -p '/tmp/my notes'",
 		},
 		{
+			"lock failed",
+			LockFailed("/etc/hosts", errors.New("input/output error"), CopyStays),
+			"Problem: redit could not lock /etc/hosts (input/output error), so it did not change it. Your edited " +
+				"copy stays on your computer. Run redit again; if it still fails, check the file system that " +
+				"holds /etc/hosts.",
+		},
+		{
 			"link appeared",
 			LinkAppeared("/tmp/new.conf", CopyStays),
 			"Problem: a link appeared at /tmp/new.conf after redit opened it, and redit does not write through it, " +
