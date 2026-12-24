@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os/exec"
 	"slices"
@@ -41,9 +42,12 @@ type Helper struct {
 	SettingsFile string
 	Sessions     string // the folder that holds the session folders
 	Key          []byte
+	ServerKeys   string    // the folder of each server's own key (RD-67); "" holds none
 	Out          io.Writer // status lines
 	Errors       io.Writer // problems
 	acceptSaid   time.Time // when an Accept problem was last said, by Serve's goroutine alone
+	keySaidMu    sync.Mutex
+	keySaid      time.Time // when a server key problem was last said
 	// Notify shows a line as the system's notification, as the settings'
 	// notifications choose; nil shows none.
 	Notify func(text string, problem bool) error
@@ -236,6 +240,42 @@ func (h *Helper) session(s *serving, conn *proto.Conn, raw *idle.Conn, open prot
 	h.finish(s.ctx, o.session, names, open.Host, outcome)
 }
 
+// keyFor is the helper's key lookup for the KeyID that starts redit's
+// challenge: a server's own key from ServerKeys, whose server's name it puts
+// in server, so the session is named by the key that passed, not by the
+// host the server says (RD-67); for any other KeyID, as redit-local stop and
+// doctor send, this computer's key, with which greet opens no session. A
+// server's key file it cannot use is said, and this computer's key is tried
+// instead, which then does not prove.
+func (h *Helper) keyFor(server *string) func(id string) []byte {
+	return func(id string) []byte {
+		if h.ServerKeys == "" {
+			return h.Key
+		}
+		sk, err := readServerKey(h.ServerKeys, id)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return h.Key
+		case err != nil:
+			h.serverKeyProblem(serverKeyPath(h.ServerKeys, id), err)
+			return h.Key
+		}
+		*server = sk.host
+		return sk.key
+	}
+}
+
+// serverKeyProblem says a server's key file the helper cannot use, at most
+// once a minute, as any connection, a stranger's too, can make it look.
+func (h *Helper) serverKeyProblem(file string, err error) {
+	h.keySaidMu.Lock()
+	defer h.keySaidMu.Unlock()
+	if now := h.now(); now.Sub(h.keySaid) >= time.Minute {
+		h.keySaid = now
+		h.problemLine(output.ServerKeyUnusable(file, errors.Is(err, errKeyNotPrivate), err))
+	}
+}
+
 // greet runs the handshake, then reads the files to open, or redit-local
 // stop's request, each under a deadline. A wrong key or another version is reported; anything else from a
 // program that did not pass the handshake is ignored.
@@ -243,7 +283,8 @@ func (h *Helper) greet(s *serving, raw *idle.Conn) (*proto.Conn, proto.Message, 
 	if raw.Within(handshakeTimeout) != nil { // small messages, from anyone: one deadline for all
 		return nil, proto.Message{}, false
 	}
-	conn, err := proto.HandshakeHelper(raw, h.Key, rand.Reader)
+	server := ""
+	conn, err := proto.HandshakeHelper(raw, h.keyFor(&server), rand.Reader)
 	if version, ok := errors.AsType[*proto.VersionError](err); ok {
 		h.problemLine(output.HelperVersion(version))
 	} else if errors.Is(err, proto.ErrWrongKey) {
@@ -260,6 +301,14 @@ func (h *Helper) greet(s *serving, raw *idle.Conn) (*proto.Conn, proto.Message, 
 	if err != nil || !wanted || raw.Wait(0) != nil {
 		return nil, proto.Message{}, false
 	}
+	if m.Type == proto.TypeOpen && server == "" {
+		// This computer's own key, which only redit-local stop and doctor
+		// use; a server holds a key of its own and is named by it (RD-67).
+		h.problemLine(output.HelperNoServerKey(core.DisplayNames(fileNames(m.Files)), m.Host))
+		_ = conn.Send(proto.Message{Type: proto.TypeError, Code: proto.CodeWrongKey})
+		return nil, proto.Message{}, false
+	}
+	m.Host = server // the key that passed names the server, whatever it says (RD-67)
 	return conn, m, true
 }
 

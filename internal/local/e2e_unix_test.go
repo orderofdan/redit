@@ -401,7 +401,7 @@ func decoy(t *testing.T, srv sshServer) {
 	key := make([]byte, proto.KeySize)
 	_, _ = rand.Read(key)
 	writeFiles(t, map[string]string{
-		filepath.Join(srv.home, core.ServerKey(name)): hex.EncodeToString(key) + "\n",
+		filepath.Join(srv.home, core.ServerKey(name)): proto.KeyText(key),
 	})
 	socket := filepath.Join(srv.home, ".redit", core.SocketFile(name))
 	opened := filepath.Join(t.TempDir(), "opened")

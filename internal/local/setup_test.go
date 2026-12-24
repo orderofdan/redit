@@ -2,6 +2,7 @@ package local
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -60,17 +61,29 @@ func newSetup(t *testing.T, answers string, server *scripted) aSetup {
 	return s
 }
 
-// keyText makes the setup's key and gives it as the server would hold it.
+// keyText makes this computer's key and web1's own, and gives web1's as the
+// server would hold it (RD-67).
 func (s aSetup) keyText(t *testing.T) []byte {
 	t.Helper()
 	if _, err := CreateKey(s.KeyFile); err != nil {
 		t.Fatal(err)
 	}
-	text, err := readTestFile(s.KeyFile)
-	if err != nil {
+	key := make([]byte, proto.KeySize)
+	key[0] = 1
+	if err := writeServerKey(serverKeysFolder(s.KeyFile), "web1", key); err != nil {
 		t.Fatal(err)
 	}
-	return text
+	return []byte(proto.KeyText(key))
+}
+
+// serverKeyText is web1's own key as the server holds it, which keyText made.
+func (s aSetup) serverKeyText(t *testing.T) []byte {
+	t.Helper()
+	key, err := findServerKey(serverKeysFolder(s.KeyFile), "web1")
+	if err != nil || key == nil {
+		t.Fatalf("web1's key: %v", err)
+	}
+	return []byte(proto.KeyText(key))
 }
 
 // config writes the SSH config the setup starts from.
@@ -726,10 +739,7 @@ func TestSetupDoneWithMatchForm(t *testing.T) {
 	t.Parallel()
 	config, _, _ := core.SetHostBlock("", "web1", []string{forward}, true)
 	s := configCase(t, config)
-	key, err := readTestFile(s.KeyFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := s.serverKeyText(t)
 	older := probeAnswer(core.Sum(key), core.Sum([]byte("an older redit")), core.DirPrivate)
 	installed := probeAnswer(core.Sum(key), core.Sum(testProgram), core.DirPrivate)
 	s.server.answers = []string{older, installed}
@@ -1107,6 +1117,36 @@ func TestSetupCheck(t *testing.T) {
 			t.Errorf("a check takes the folder as made private: said %q, errors %q", s.out, s.err)
 		}
 	})
+	t.Run("a server that holds this computer's old key", func(t *testing.T) {
+		t.Parallel()
+		s := newSetup(t, "", &scripted{})
+		s.Check = true
+		if _, err := CreateKey(s.KeyFile); err != nil {
+			t.Fatal(err)
+		}
+		old, err := readTestFile(s.KeyFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.server.answers = []string{
+			probeAnswer(core.Sum(old), core.Sum(testProgram), core.DirPrivate),
+		}
+		if s.Run(t.Context()) != exitFailed ||
+			s.err.String() != output.DoctorNeedsSetup("web1")+"\n" ||
+			!strings.Contains(
+				s.out.String(),
+				output.ChangeReplaceKey("web1", core.ServerKey("pc"))+"\n",
+			) {
+			t.Errorf(
+				"said %q, errors %q; want the key's replacement listed and setup needed",
+				s.out,
+				s.err,
+			)
+		}
+		if key, _ := findServerKey(serverKeysFolder(s.KeyFile), "web1"); key != nil {
+			t.Error("doctor's check kept a key")
+		}
+	})
 	t.Run("cannot set up the startup file", func(t *testing.T) {
 		t.Parallel()
 		s := newSetup(t, "", &scripted{})
@@ -1175,4 +1215,50 @@ func TestSetupCheck(t *testing.T) {
 			t.Error("a key was made")
 		}
 	})
+}
+
+// setup gives a server a key of its own, never this computer's: it makes one
+// for a server it keeps none for, keeps it before the server has it, and
+// installs it; a later setup uses the same; doctor HOST's check keeps none
+// (RD-67).
+func TestSetupGivesTheServerItsOwnKey(t *testing.T) {
+	t.Parallel()
+	for _, check := range []bool{false, true} {
+		s := newSetup(t, "y\ny\n", &scripted{})
+		s.Check = check
+		computer, err := CreateKey(s.KeyFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.server.answers = []string{probeAnswer("", core.Sum(testProgram), core.DirPrivate), ""}
+		s.Run(t.Context())
+		key, err := findServerKey(serverKeysFolder(s.KeyFile), "web1")
+		switch {
+		case err != nil:
+			t.Fatal(err)
+		case check && key != nil:
+			t.Error("doctor's check kept a key")
+		case check:
+		case key == nil || bytes.Equal(key, computer):
+			t.Errorf("web1's key %x; want one of its own, not this computer's", key)
+		default:
+			want, _ := core.InstallScript(
+				core.Install{Name: "pc", Key: []byte(proto.KeyText(key))},
+			)
+			if len(s.server.scripts) != 2 || s.server.scripts[1] != want {
+				t.Errorf("%d scripts; the install is not web1's own key", len(s.server.scripts))
+			}
+			again := newSetup(t, "", &scripted{})
+			again.KeyFile = s.KeyFile
+			if text, ok := again.Setup.serverKeyText(); !ok ||
+				string(text) != proto.KeyText(key) ||
+				again.serverKeyNew {
+				t.Errorf(
+					"a later setup gave %q, new %v; want web1's own again",
+					text,
+					again.serverKeyNew,
+				)
+			}
+		}
+	}
 }

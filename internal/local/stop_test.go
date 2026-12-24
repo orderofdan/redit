@@ -129,7 +129,7 @@ func TestStopWaits(t *testing.T) {
 	if _, err := again.Receive(); !proto.Reported(err, proto.CodeNotOpened) {
 		t.Errorf("a new session while waiting got %v, want not-opened", err)
 	}
-	says(t, h.errs, output.HelperNotOpenedStopping([]string{"hosts"}, "web2"))
+	says(t, h.errs, output.HelperNotOpenedStopping([]string{"hosts"}, "web1"))
 	writeFiles(t, map[string]string{h.SettingsFile: "stop = 'refuse'\n"})
 	stopWith(t, s, exitOK) // it stops already, so refuse has nothing to refuse
 	says(t, out, output.StopWaiting(open))
@@ -262,7 +262,7 @@ func TestHelperSessionsAtOnce(t *testing.T) {
 	if _, err := again.Receive(); !proto.Reported(err, proto.CodeNotOpened) {
 		t.Errorf("session %d got %v, want not-opened", maxSessions+1, err)
 	}
-	says(t, h.errs, output.HelperNotOpenedTooMany([]string{"hosts"}, "web2", maxSessions))
+	says(t, h.errs, output.HelperNotOpenedTooMany([]string{"hosts"}, "web1", maxSessions))
 	if folders, _ := os.ReadDir(h.Sessions); len(folders) != maxSessions {
 		t.Errorf("%d session folders, want %d: the refused one made one", len(folders), maxSessions)
 	}
@@ -406,7 +406,11 @@ func TestStopOtherPrograms(t *testing.T) {
 func fakeHelper(t *testing.T, key []byte, serve func(*proto.Conn)) int {
 	t.Helper()
 	return answerOnce(t, func(raw net.Conn) {
-		if conn, err := proto.HandshakeHelper(raw, key, rand.Reader); err == nil {
+		if conn, err := proto.HandshakeHelper(
+			raw,
+			func(string) []byte { return key },
+			rand.Reader,
+		); err == nil {
 			serve(conn)
 		}
 	})
@@ -456,7 +460,11 @@ func TestStopHelperWentAway(t *testing.T) {
 		if err != nil {
 			return
 		}
-		if conn, err := proto.HandshakeHelper(raw, key, rand.Reader); err == nil {
+		if conn, err := proto.HandshakeHelper(
+			raw,
+			func(string) []byte { return key },
+			rand.Reader,
+		); err == nil {
 			_, _ = conn.Receive()
 		}
 		_ = raw.Close()
@@ -687,6 +695,7 @@ func TestHelperRefusesTooFast(t *testing.T) {
 		Errors:   errs,
 		Notify:   seen.notify,
 	}
+	asServer(t, h)
 	s := newServing(t.Context(), nil)
 	for range maxPerMinute {
 		s.admit(time.Now())
@@ -734,6 +743,7 @@ func TestGreetGivesPlacesBack(t *testing.T) {
 	for _, cut := range []bool{false, true} {
 		key := make([]byte, proto.KeySize)
 		h := &Helper{Key: key, Sessions: t.TempDir(), Out: io.Discard, Errors: io.Discard}
+		asServer(t, h)
 		s := newServing(t.Context(), &fakeListener{closed: make(chan struct{})})
 		helperEnd, reditEnd := net.Pipe()
 		greeted := make(chan bool, 1)
@@ -784,6 +794,7 @@ func TestGreetWhenOpeningFull(t *testing.T) {
 			t.Parallel()
 			key := make([]byte, proto.KeySize)
 			h := &Helper{Key: key, Sessions: t.TempDir(), Out: io.Discard, Errors: io.Discard}
+			asServer(t, h)
 			s := newServing(t.Context(), &fakeListener{closed: make(chan struct{})})
 			for range maxOpening {
 				s.opening <- struct{}{}

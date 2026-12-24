@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/orderofdan/redit/internal/core"
+	"github.com/orderofdan/redit/internal/proto"
 
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/testutil"
@@ -114,11 +115,13 @@ func TestSetupThroughSSH(t *testing.T) {
 	if !strings.Contains(string(written), "Host web1\n    RemoteForward ") {
 		t.Errorf("the config holds %q", written)
 	}
-	key, _ := readTestFile(filepath.Join(local, "key"))
+	// The server holds its own key, which this computer keeps for web1, not
+	// this computer's (RD-67).
+	key, _ := findServerKey(serverKeysFolder(filepath.Join(local, "key")), base.Host)
 	onServer, _ := readTestFile(filepath.Join(home, ".redit", "keys", "pc.key"))
 	program, _ := readTestFile(filepath.Join(home, ".local", "bin", "redit"))
-	if !bytes.Equal(onServer, key) || !bytes.Equal(program, testProgram) {
-		t.Errorf("the server holds key %q and redit %q", onServer, program)
+	if string(onServer) != proto.KeyText(key) || !bytes.Equal(program, testProgram) {
+		t.Errorf("the server holds key %q and redit %q; web1's own is %x", onServer, program, key)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".profile")); err == nil {
 		t.Error("a .profile was written for a home whose name has a space")

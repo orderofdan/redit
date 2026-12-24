@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/hex"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -45,15 +45,19 @@ type Setup struct {
 	// the server is ready or setup is needed.
 	Check bool
 
-	editor    *editorChoice                                         // asked first when set
-	reditFor  func(system, machine string) ([]byte, error)          // ReditFor; tests replace it
-	putConfig func(file string, content []byte, existed bool) error // putConfig; tests replace it
-	reader    *answerReader
-	cancelled bool   // the user stopped setup at a question
-	afterEnd  string // a line said after setup's last line, or "" for none
-	skipped   int    // in a check, changes setup cannot make, said as Skipped lines
-	needed    int    // changes to the server and the config listed
-	agreed    int    // of those, the ones agreed to
+	// serverKey is the key the server gets, its own (RD-67); serverKeyNew
+	// says this computer keeps none for it yet.
+	serverKey    []byte
+	serverKeyNew bool
+	editor       *editorChoice                                         // asked first when set
+	reditFor     func(system, machine string) ([]byte, error)          // ReditFor; tests replace it
+	putConfig    func(file string, content []byte, existed bool) error // putConfig; tests replace it
+	reader       *answerReader
+	cancelled    bool   // the user stopped setup at a question
+	afterEnd     string // a line said after setup's last line, or "" for none
+	skipped      int    // in a check, changes setup cannot make, said as Skipped lines
+	needed       int    // changes to the server and the config listed
+	agreed       int    // of those, the ones agreed to
 }
 
 // Run prepares the server and returns setup's exit status.
@@ -66,7 +70,7 @@ func (s *Setup) Run(ctx context.Context) int {
 	if !s.chooseEditor(ctx) {
 		return exitFailed
 	}
-	keyText, ok := s.key(ctx)
+	keyText, ok := s.keys(ctx)
 	if !ok {
 		return exitFailed
 	}
@@ -184,7 +188,7 @@ func (a *answerReader) stop() { close(a.requests) }
 // when the file does not hold a key, or makes it private, keeping it, when
 // others can read it (owner, 2026-12-21), each when the user agrees; without
 // a key nothing else can work, so a refusal ends setup.
-func (s *Setup) key(ctx context.Context) ([]byte, bool) {
+func (s *Setup) key(ctx context.Context) bool {
 	key, err := ReadKey(s.KeyFile)
 	switch {
 	case errors.Is(err, errKeyNotPrivate):
@@ -193,15 +197,41 @@ func (s *Setup) key(ctx context.Context) ([]byte, bool) {
 		key, err = s.newKey(ctx, errors.Is(err, fs.ErrNotExist))
 	}
 	if key == nil && err == nil {
-		return nil, false
+		return false
 	}
 	if keyErr, ok := errors.AsType[*KeyError](err); ok {
-		return nil, s.fail(keyErr.Problem())
+		return s.fail(keyErr.Problem())
 	}
+	if err != nil {
+		return s.fail(output.SetupFailed(s.Host, err))
+	}
+	return true
+}
+
+// keys makes sure of this computer's own key, which redit-local stop and
+// doctor use, then gives the server's own (serverKeyText).
+func (s *Setup) keys(ctx context.Context) ([]byte, bool) {
+	if !s.key(ctx) {
+		return nil, false
+	}
+	return s.serverKeyText()
+}
+
+// serverKeyText gives the key the server gets, as its key file holds it:
+// the one this computer keeps for the server, or a new one, kept only when
+// setup installs it (RD-67), so a check makes nothing.
+func (s *Setup) serverKeyText() ([]byte, bool) {
+	key, err := findServerKey(serverKeysFolder(s.KeyFile), s.Host)
 	if err != nil {
 		return nil, s.fail(output.SetupFailed(s.Host, err))
 	}
-	return []byte(hex.EncodeToString(key) + "\n"), true
+	if key == nil {
+		key = make([]byte, proto.KeySize)
+		_, _ = rand.Read(key) // crypto/rand.Read never fails
+		s.serverKeyNew = true
+	}
+	s.serverKey = key
+	return []byte(proto.KeyText(key)), true
 }
 
 // newKey asks to make the key, replacing a file that does not hold one, and
@@ -502,6 +532,13 @@ func (s *Setup) apply(ctx context.Context, in core.Install, config configChange)
 		s.say(output.SetupNothingAgreed(s.Host))
 		s.sayAfterEnd()
 		return exitFailed
+	}
+	if in.Key != nil && s.serverKeyNew {
+		// Kept before the server has it, so the helper knows it at once;
+		// one kept for a server that then did not take it is used next time.
+		if err := writeServerKey(serverKeysFolder(s.KeyFile), s.Host, s.serverKey); err != nil {
+			return s.problem(output.SetupFailed(s.Host, err))
+		}
 	}
 	if in.MakeDir || in.Key != nil || in.Redit != nil || in.Startup != nil {
 		if err := InstallOnServer(ctx, s.Server, in); err != nil {

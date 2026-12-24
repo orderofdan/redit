@@ -29,3 +29,6 @@ Chosen: only this computer (owner, 2026-12-21). `redit-local run` writes 32 rand
 
 The stop file now holds a second line, the port the run listens on (RD-65.6). A run started before the port setting changed went on listening on the old port, which `redit-local stop` never asked, and a second run on the new port started beside it and replaced the stop file. Now stop asks on the stop file's port when this computer's helper passes the handshake there, and otherwise on the setting's port, so a file a crash left behind does not lead it astray; and `redit-local run` does not start while a helper answers on the stop file's port, saying where it runs. The secret is unchanged; a stop file from before, with the secret alone, names no port and leaves the setting's.
 
+## Update 2026-12-24: servers hold keys of their own
+
+Servers no longer hold this computer's key, each its own (decision 0017), and a server's key still passes the handshake, so the stop file, which no server holds, is still what proves this computer.

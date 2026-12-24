@@ -375,7 +375,11 @@ func runDecoy(socket string) {
 		if err != nil {
 			return
 		}
-		if conn, err := proto.HandshakeHelper(c, key, rand.Reader); err == nil {
+		if conn, err := proto.HandshakeHelper(
+			c,
+			func(string) []byte { return key },
+			rand.Reader,
+		); err == nil {
 			if m, err := conn.Receive(); err == nil && m.Type == proto.TypeOpen {
 				//nolint:gosec // G703: the file the test that started the decoy chose.
 				_ = os.WriteFile(os.Getenv(decoyOpened), nil, 0o600)

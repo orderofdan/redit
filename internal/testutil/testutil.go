@@ -105,7 +105,7 @@ func Handshaken(t *testing.T, redit, helper io.ReadWriter) (reditConn, helperCon
 	key := make([]byte, proto.KeySize)
 	helperSide := make(chan *proto.Conn, 1)
 	go func() {
-		conn, _ := proto.HandshakeHelper(helper, key, rand.Reader)
+		conn, _ := proto.HandshakeHelper(helper, func(string) []byte { return key }, rand.Reader)
 		helperSide <- conn
 	}()
 	reditConn, err := proto.HandshakeRedit(redit, key, rand.Reader)

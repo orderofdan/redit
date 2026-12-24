@@ -50,7 +50,7 @@ func FuzzHelperHandshake(f *testing.F) {
 	f.Add([]byte{255, 255, 255, 255})
 	f.Fuzz(func(t *testing.T, input []byte) {
 		s := &script{in: bytes.NewReader(input)}
-		if c, err := HandshakeHelper(s, testKey, zeros{}); err == nil || c != nil {
+		if c, err := HandshakeHelper(s, oneKey(testKey), zeros{}); err == nil || c != nil {
 			t.Fatalf("the handshake succeeded without the key, on input %q", input)
 		}
 	})

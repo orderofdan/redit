@@ -70,6 +70,7 @@ func startHelperWith(t *testing.T, settings Settings) aHelper {
 		h.SettingsFile = filepath.Join(t.TempDir(), "settings.toml")
 		writeFiles(t, map[string]string{h.SettingsFile: "stop = '" + settings.Stop + "'\n"})
 	}
+	asServer(t, h.Helper)
 	h.stopFile = filepath.Join(t.TempDir(), "redit-local.stop")
 	t.Cleanup(h.keepStopSecret(h.stopFile))
 	ln, err := Listen(t.Context(), 0)
@@ -481,6 +482,7 @@ func TestHelperDeadlines(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		key := make([]byte, proto.KeySize)
 		h := &Helper{Key: key, Sessions: t.TempDir(), Out: io.Discard, Errors: io.Discard}
+		asServer(t, h)
 		serve := func() (net.Conn, <-chan struct{}) {
 			client, server := net.Pipe()
 			done := make(chan struct{})
@@ -647,6 +649,7 @@ func TestHelperWaitsForProgress(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		key := make([]byte, proto.KeySize)
 		h := &Helper{Key: key, Sessions: t.TempDir(), Out: io.Discard, Errors: io.Discard}
+		asServer(t, h)
 		client, server := net.Pipe()
 		defer client.Close() //nolint:errcheck // a test pipe.
 		raw := idle.New(server)
@@ -739,7 +742,7 @@ func TestHelperClosed(t *testing.T) {
 			if tt.fails && tt.handedOn < time.Hour {
 				want := output.HelperEditorFailed(
 					[]string{"hosts"},
-					"",
+					"web1",
 					h.Settings.ChosenEditor().Display,
 					1,
 				)
@@ -836,5 +839,150 @@ func TestHelperNoClosedAfterDone(t *testing.T) {
 	}
 	if len(h.errs) > 0 {
 		t.Errorf("said %q after the session ended", h.errs.next(t))
+	}
+}
+
+// A server with a key of its own is named by that key, which this computer
+// keeps with the server's name, whatever host the server says; a key the
+// helper does not hold is a wrong key; this computer's own key, which
+// servers no longer hold, opens nothing; a server key file the helper
+// cannot use is said (RD-67).
+func TestHelperServerKeys(t *testing.T) {
+	h := startHelper(t)
+	own := make([]byte, proto.KeySize)
+	own[0] = 7
+	if err := writeServerKey(h.ServerKeys, "db1", own); err != nil {
+		t.Fatal(err)
+	}
+	open := proto.Message{
+		Type:  proto.TypeOpen,
+		Host:  "bank",
+		Files: []proto.File{{Path: "/etc/hosts", Content: []byte("a\n")}},
+	}
+	conn, _, err := h.connect(t, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened := exchange(t, conn, open); opened.Type != proto.TypeOpened {
+		t.Fatalf("its own key: %+v", opened)
+	}
+	program := h.Settings.ChosenEditor().Display
+	if line := h.out.next(t); line != output.HelperOpened([]string{"hosts"}, "db1", program) {
+		t.Errorf("said %q, want it opened from db1", line)
+	}
+	_ = conn.Send(proto.Message{Type: proto.TypeDone, Outcome: proto.OutcomeCancelled})
+	h.waitForEditor(t)
+	h.out.next(t) // the session's end
+	stranger := make([]byte, proto.KeySize)
+	stranger[0] = 9
+	if _, _, err = h.connect(t, stranger); !errors.Is(err, proto.ErrWrongKey) {
+		t.Errorf("a key the helper does not hold: %v, want a wrong key", err)
+	}
+	h.errs.next(t) // the helper's wrong-key line
+	// The key is this computer's alone from here.
+	if err = os.Remove(serverKeyFile(h.ServerKeys, h.Key)); err != nil {
+		t.Fatal(err)
+	}
+	conn, _, err = h.connect(t, h.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = conn.Send(open); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = conn.Receive(); !errors.Is(err, proto.ErrWrongKey) {
+		t.Errorf("a session with this computer's key: %v, want a wrong key", err)
+	}
+	if line := h.errs.next(t); line != output.HelperNoServerKey([]string{"hosts"}, "bank") {
+		t.Errorf("said %q", line)
+	}
+	// redit-local stop's and doctor's handshake still pass with this
+	// computer's own key, which opens nothing.
+	if !helperAnswers(t.Context(), h.port(t), h.Key) {
+		t.Error("doctor's check with this computer's key did not pass")
+	}
+	broken := filepath.Join(h.ServerKeys, proto.KeyID(stranger)+".key")
+	writeFiles(t, map[string]string{broken: "not a key\n"})
+	if _, _, err = h.connect(t, stranger); !errors.Is(err, proto.ErrWrongKey) {
+		t.Errorf("a broken server key: %v, want a wrong key", err)
+	}
+	brokenLine := output.ServerKeyUnusable(broken, false, errServerKeyText)
+	wrongKey := output.HelperWrongKey()
+	for _, tt := range []struct {
+		name  string
+		later time.Duration
+		lines []string
+	}{
+		{"at first", 0, []string{brokenLine, wrongKey}},
+		{"again within a minute", 0, []string{wrongKey}},
+		{"a minute later", time.Minute, []string{brokenLine, wrongKey}},
+	} {
+		h.later.Add(int64(tt.later))
+		if tt.name != "at first" { // the first connection is the one above
+			if _, _, err = h.connect(t, stranger); !errors.Is(err, proto.ErrWrongKey) {
+				t.Errorf("%s: %v, want a wrong key", tt.name, err)
+			}
+		}
+		for _, want := range tt.lines {
+			if line := h.errs.next(t); line != want {
+				t.Errorf("%s: said %q, want %q", tt.name, line, want)
+			}
+		}
+		if len(h.errs) > 0 {
+			t.Errorf("%s: also said %q", tt.name, h.errs.next(t))
+		}
+	}
+}
+
+// asServer makes a helper's key also server web1's own, as setup gives it, so
+// a test opens sessions with it as that server does (RD-67).
+func asServer(t *testing.T, h *Helper) {
+	t.Helper()
+	h.ServerKeys = filepath.Join(t.TempDir(), "servers")
+	if err := writeServerKey(h.ServerKeys, "web1", h.Key); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// readServerKey reads a server's key and its name, and refuses a file others
+// can read, one without a key and a name, one whose name is not a host, and
+// one whose key is not the KeyID it is filed under, so a copied file cannot
+// name a server (RD-67).
+func TestReadServerKey(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	key := make([]byte, proto.KeySize)
+	key[0] = 5
+	if err := writeServerKey(folder, "web1", key); err != nil {
+		t.Fatal(err)
+	}
+	id := proto.KeyID(key)
+	if sk, err := readServerKey(
+		folder,
+		id,
+	); err != nil || sk.host != "web1" ||
+		!bytes.Equal(sk.key, key) {
+		t.Errorf("read %+v, %v", sk, err)
+	}
+	text := proto.KeyText(key)
+	other := make([]byte, proto.KeySize)
+	for _, tt := range []struct{ name, id, text string }{
+		{"no name", id, text},
+		{"a name with spaces", id, text + "web one\n"},
+		{"filed under another key", proto.KeyID(other), text + "web1\n"},
+		{"not a key", id, "not a key\nweb1\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeKeyFile(t, serverKeyPath(dir, tt.id), tt.text)
+			if _, err := readServerKey(dir, tt.id); !errors.Is(err, errServerKeyText) {
+				t.Errorf("%v, want errServerKeyText", err)
+			}
+		})
+	}
+	shareWithOthers(t, serverKeyFile(folder, key))
+	if _, err := readServerKey(folder, id); !errors.Is(err, errKeyNotPrivate) {
+		t.Errorf("a file others can read: %v, want errKeyNotPrivate", err)
 	}
 }

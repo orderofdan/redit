@@ -89,7 +89,7 @@ func TestStopLines(t *testing.T) {
 			"not opened, too fast",
 			HelperNotOpenedTooFast([]string{"hosts"}, "web1", 20),
 			"Problem: redit-local run did not open hosts from web1, because 20 sessions began in the last minute, the " +
-				"most it allows in a minute; a server may be misusing this computer's key. Wait a minute, then run " +
+				"most it allows in a minute; a server may be misusing its key. Wait a minute, then run " +
 				"redit again; this line comes at most once a minute. If you did not start those sessions, the Opened " +
 				"lines before this one name their servers.",
 		},
@@ -103,7 +103,7 @@ func TestStopLines(t *testing.T) {
 			"stop refused without the secret",
 			HelperStopRefused(),
 			"Problem: a program asked redit-local run to stop without the secret in its stop file, and was " +
-				"refused. It may have come from one of your servers, which hold this computer's key but never " +
+				"refused. It may have come from one of your servers, which hold keys of their own but never " +
 				"the stop file. If it was you, run redit-local stop as the user who started redit-local run.",
 		},
 		{

@@ -33,3 +33,8 @@ The decision named where the key lives on the server, not on the owner's compute
 ## Update 2026-12-21: a socket for one connection
 
 `redit-local ssh HOST` (RD-4.5) forwards a socket named for one connection, `redit-NAME.ID.sock`, where ID is 16 lower-case hexadecimal digits, so a socket left behind by an earlier connection never blocks the next forward. A computer's name has no dot, so `redit` reads NAME before the dot and pairs the socket with `NAME.key` as before (RD-4.5.1). Since every such connection leaves its socket behind, `redit` removes a dead one without saying so, and still says when it removes a dead `redit-NAME.sock` or cannot remove a socket, without the advice to reconnect for one of a single connection. Several live sockets of one name are one computer, since the name picks the key, so `redit` uses the first and never asks the user to choose between two of the same name; before, a computer whose socket was in both socket folders was offered twice.
+
+## Update 2026-12-24: a key for each server
+
+The key at `~/.redit/keys/NAME.key` on a server is now that server's own, which setup makes and this computer keeps a copy of, not this computer's key, so one server can no longer open files named as another (decision 0017, RD-67). The names are unchanged: the socket and the key file on the server keep this computer's name, so redit still pairs them, and the computer's own key, beside the sessions folder, stays for `redit-local stop` and `redit-local doctor`.
+

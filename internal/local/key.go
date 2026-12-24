@@ -2,14 +2,15 @@ package local
 
 import (
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
 )
@@ -25,8 +26,8 @@ func KeyFile() (string, error) {
 	return filepath.Join(filepath.Dir(root), "key"), nil
 }
 
-// errKeyNotPrivate is this computer's key with an access list or mode that
-// lets other users read it.
+// errKeyNotPrivate is a key file, this computer's or a server's, with an
+// access list or mode that lets other users read it.
 var errKeyNotPrivate = errors.New("other users can read it")
 
 // A KeyError is a key the helper cannot use.
@@ -59,7 +60,7 @@ func CreateKey(file string) ([]byte, error) {
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return nil, fmt.Errorf("make the folder for the key: %w", err)
 	}
-	if err := writePrivateFile(file, []byte(hex.EncodeToString(key)+"\n")); err != nil {
+	if err := writePrivateFile(file, []byte(proto.KeyText(key))); err != nil {
 		return nil, err
 	}
 	return key, nil
@@ -104,7 +105,8 @@ func ReadKey(file string) ([]byte, error) {
 	return key, nil
 }
 
-// maxKeyFile is more than a key file holds: 64 digits and a line end.
+// maxKeyFile is more than a key file holds: 64 digits and a line end, and
+// for a server's key its name too.
 const maxKeyFile = 1024
 
 // errKeyNotFile is a key path that is not a plain file, such as a folder or
@@ -116,6 +118,19 @@ var errKeyNotFile = errors.New("it is not a file")
 // file. The stop command takes the key without that last check, since its
 // stop file is what proves it is this computer's (decision 0010).
 func readKey(file string) (key []byte, shared bool, err error) {
+	text, shared, err := readKeyText(file)
+	if err != nil {
+		return nil, false, err
+	}
+	if key, err = proto.ParseKey(text); err != nil {
+		return nil, false, err
+	}
+	return key, shared, nil
+}
+
+// readKeyText reads a key file's text through one open file, which must be
+// a plain file, and says whether others can read it.
+func readKeyText(file string) (text []byte, shared bool, err error) {
 	info, err := os.Lstat(file)
 	switch {
 	case err != nil:
@@ -128,13 +143,95 @@ func readKey(file string) (key []byte, shared bool, err error) {
 		return nil, false, err //nolint:wrapcheck // as above.
 	}
 	defer f.Close() //nolint:errcheck // read only.
-	text, err := io.ReadAll(io.LimitReader(f, maxKeyFile))
+	text, err = io.ReadAll(io.LimitReader(f, maxKeyFile))
 	if err != nil {
 		return nil, false, err //nolint:wrapcheck // as above.
 	}
-	if key, err = proto.ParseKey(text); err != nil {
-		return nil, false, err
-	}
 	shared, err = sharedWithOthers(f)
-	return key, shared, err
+	return text, shared, err
+}
+
+// serverKeysFolder is where this computer keeps each server's own key, beside
+// its own key (RD-67).
+func serverKeysFolder(keyFile string) string {
+	return filepath.Join(filepath.Dir(keyFile), "servers")
+}
+
+// A serverKey is a server's own key and the name setup knows the server by.
+type serverKey struct {
+	key  []byte
+	host string
+}
+
+// serverKeyFile is where a server's key is kept: a file named by its KeyID.
+func serverKeyFile(folder string, key []byte) string {
+	return serverKeyPath(folder, proto.KeyID(key))
+}
+
+// serverKeyPath is the file of the server key with KeyID id.
+func serverKeyPath(folder, id string) string {
+	return filepath.Join(folder, id+".key")
+}
+
+// errServerKeyText is a server key file that does not hold a key and the
+// server's name, or a key with another KeyID than its name.
+var errServerKeyText = errors.New("it does not hold a key and a server's name")
+
+// readServerKey reads the key with KeyID id, which redit's challenge
+// started with, as 16 hexadecimal digits, so it is a file name and never a
+// path: its key on the first line, the server's name on the second, refusing
+// one others can read, as this computer's key is.
+func readServerKey(folder, id string) (serverKey, error) {
+	text, shared, err := readKeyText(serverKeyPath(folder, id))
+	switch {
+	case err != nil:
+		return serverKey{}, err
+	case shared:
+		return serverKey{}, errKeyNotPrivate
+	}
+	first, rest, _ := strings.Cut(string(text), "\n")
+	key, err := proto.ParseKey([]byte(first))
+	host := strings.TrimSpace(rest)
+	if err != nil || core.CheckHost(host) != nil || proto.KeyID(key) != id {
+		return serverKey{}, errServerKeyText
+	}
+	return serverKey{key: key, host: host}, nil
+}
+
+// findServerKey finds the key this computer keeps for host, named as setup
+// was given it, in any letter case, as ssh matches it; nil when it keeps
+// none. A file it cannot use is left out, as the helper leaves it out.
+func findServerKey(folder, host string) ([]byte, error) {
+	entries, err := os.ReadDir(folder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list the server keys: %w", err)
+	}
+	for _, entry := range entries {
+		id, ok := strings.CutSuffix(entry.Name(), ".key")
+		if !ok {
+			continue
+		}
+		if sk, err := readServerKey(folder, id); err == nil && strings.EqualFold(sk.host, host) {
+			return sk.key, nil
+		}
+	}
+	return nil, nil
+}
+
+// writeServerKey keeps a server's key in folder, made private, in a new
+// file only the user can read (RD-67).
+func writeServerKey(folder, host string, key []byte) error {
+	if _, err := os.Stat(folder); errors.Is(err, fs.ErrNotExist) {
+		// Another setup may make it meanwhile, which is as good.
+		if err := makePrivateDir(folder); err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	}
+	return writePrivateFile(
+		serverKeyFile(folder, key),
+		[]byte(proto.KeyText(key)+host+"\n"),
+	)
 }

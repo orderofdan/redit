@@ -151,10 +151,10 @@ func HelperTooMuch(names []string) string {
 		"then press Enter in the SSH terminal again."
 }
 
-// HelperWrongKey says a connection did not prove it holds this computer's key.
+// HelperWrongKey says a connection did not prove it holds a key the helper keeps.
 func HelperWrongKey() string {
 	return problem(
-		"a program connected to redit-local without this computer's key, and was refused",
+		"a program connected to redit-local without a key it keeps, and was refused",
 		"If it was redit on one of your servers, run redit-local setup for that server again.",
 	)
 }
@@ -203,6 +203,38 @@ func PortPrivileged(port int, settingsFile string) string {
 			port,
 		)+" needs administrator rights on this computer, so redit-local cannot use it",
 		"Set port in "+settingsFile+" to a port from 1024 up, then "+setupEachTime,
+	)
+}
+
+// ServerKeyUnusable says redit-local cannot use the key file it keeps for a
+// server, and why: others can read it, or another reason, such as it not
+// holding a key and the server's name; it then opens nothing from that
+// server (RD-67).
+func ServerKeyUnusable(file string, shared bool, err error) string {
+	why := reason(err)
+	if shared {
+		why = "other users can read it"
+	}
+	return problem("redit-local cannot use the server key "+file+": "+why,
+		"Delete it, then run redit-local setup for that server again, which gives it a new key.")
+}
+
+// HelperNoServerKey says redit on a server asked to open files with this
+// computer's own key, which servers no longer hold, so the helper opened
+// nothing; claimed is the server the request names, which nothing proves
+// (RD-67).
+func HelperNoServerKey(names []string, claimed string) string {
+	who := "a server"
+	if claimed != "" {
+		who = "a server that says it is " + claimed
+	}
+	return problem(
+		who+" asked to open "+List(
+			names,
+		)+" with this computer's own key, which servers no longer hold, "+
+			"so redit-local opened nothing",
+		"Run redit-local setup for that server again; it gives the server a key "+
+			"of its own.",
 	)
 }
 
@@ -259,7 +291,7 @@ func LocalKeyNotPrivate(file string) string {
 func LocalKeyNotValid(file string, err error) string {
 	return problem(
 		"redit-local cannot use its key at "+file+": "+reason(err),
-		"Run redit-local setup for your servers again; it makes a new key.",
+		"Run redit-local setup for one of your servers; it makes a new key.",
 	)
 }
 

@@ -11,12 +11,18 @@ import (
 	"strings"
 )
 
-// KeySize is the size of the key redit-local setup creates and copies to the
-// server.
+// KeySize is the size of a key: a server's own, which redit-local setup
+// makes and installs there, or this computer's own.
 const KeySize = 32
 
 // ErrKeyFormat is a key file that does not hold a key as setup writes it.
 var ErrKeyFormat = fmt.Errorf("it does not hold %d hexadecimal digits", 2*KeySize)
+
+// KeyText is a key as its file holds it, on either side: 64 hexadecimal
+// digits and a line end.
+func KeyText(key []byte) string {
+	return hex.EncodeToString(key) + "\n"
+}
 
 // ParseKey reads a key as redit-local setup writes it on both sides: 64
 // hexadecimal digits, with any spaces or line break around them.
@@ -105,12 +111,6 @@ func KeyID(key []byte) string {
 // rest, 24 bytes, stays random, more than any challenge needs.
 const keyIDSize = 8
 
-// OneKey is the key lookup for a helper that keeps one key: it gives that
-// key whatever the challenge names.
-func OneKey(key []byte) func(id string) []byte {
-	return func(string) []byte { return key }
-}
-
 // Send sends one session message.
 func (c *Conn) Send(m Message) error {
 	if isHandshake(m.Type) {
@@ -192,17 +192,11 @@ func HandshakeRedit(rw io.ReadWriter, key []byte, random io.Reader) (*Conn, erro
 }
 
 // HandshakeHelper runs the helper's side of the handshake on the owner's
-// computer with one key, answering a hello from redit.
-func HandshakeHelper(rw io.ReadWriter, key []byte, random io.Reader) (*Conn, error) {
-	return HandshakeHelperKeys(rw, OneKey(key), random)
-}
-
-// HandshakeHelperKeys is HandshakeHelper with the key that keys gives for
+// computer, answering a hello from redit, with the key that keys gives for
 // the KeyID at the start of redit's challenge: a server's own, or this
-// computer's for any other, as a redit from before per-server keys sends a
-// challenge that is random throughout (RD-67). A key that does not prove is
-// a wrong key, whichever it was.
-func HandshakeHelperKeys(
+// computer's for any other, as redit-local stop and doctor send (RD-67). A
+// key that does not prove is a wrong key, whichever it was.
+func HandshakeHelper(
 	rw io.ReadWriter,
 	keys func(id string) []byte,
 	random io.Reader,

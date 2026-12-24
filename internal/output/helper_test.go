@@ -109,8 +109,38 @@ func TestHelper(t *testing.T) {
 		{
 			"wrong key",
 			HelperWrongKey(),
-			"Problem: a program connected to redit-local without this computer's key, " +
+			"Problem: a program connected to redit-local without a key it keeps, " +
 				"and was refused. If it was redit on one of your servers, run redit-local setup for that server again.",
+		},
+		{
+			"no server key",
+			HelperNoServerKey(hosts, "web1"),
+			"Problem: a server that says it is web1 asked to open hosts with this computer's own key, which servers " +
+				"no longer hold, so redit-local opened nothing. Run redit-local setup for that server again; it gives " +
+				"the server a key of its own.",
+		},
+		{
+			"no server key, no host",
+			HelperNoServerKey(hosts, ""),
+			"Problem: a server asked to open hosts with this computer's own key, which servers no longer hold, so " +
+				"redit-local opened nothing. Run redit-local setup for that server again; it gives the server a key of " +
+				"its own.",
+		},
+		{
+			"server key shared",
+			ServerKeyUnusable(`C:\r\servers\0123456789abcdef.key`, true, errors.New("shared")),
+			`Problem: redit-local cannot use the server key C:\r\servers\0123456789abcdef.key: other users can ` +
+				`read it. Delete it, then run redit-local setup for that server again, which gives it a new key.`,
+		},
+		{
+			"server key broken",
+			ServerKeyUnusable(
+				`C:\r\servers\0123456789abcdef.key`,
+				false,
+				errors.New("it is not a file"),
+			),
+			`Problem: redit-local cannot use the server key C:\r\servers\0123456789abcdef.key: it is not a file. ` +
+				`Delete it, then run redit-local setup for that server again, which gives it a new key.`,
 		},
 		{
 			"older redit",
@@ -155,7 +185,7 @@ func TestHelper(t *testing.T) {
 			"bad key",
 			LocalKeyNotValid(key, proto.ErrKeyFormat),
 			"Problem: redit-local cannot use its key at " + key +
-				": it does not hold 64 hexadecimal digits. Run redit-local setup for your servers again; it makes a new key.",
+				": it does not hold 64 hexadecimal digits. Run redit-local setup for one of your servers; it makes a new key.",
 		},
 		{
 			"old not removed",

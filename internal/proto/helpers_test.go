@@ -59,7 +59,11 @@ func connect(t *testing.T, reditKey, helperKey []byte) handshakes {
 		func() { h.redit, h.reditErr = HandshakeRedit(end{toRedit, fromRedit}, reditKey, zeros{}) },
 	)
 	wg.Go(func() {
-		h.helper, h.helperErr = HandshakeHelper(end{toHelper, fromHelper}, helperKey, zeros{})
+		h.helper, h.helperErr = HandshakeHelper(
+			end{toHelper, fromHelper},
+			oneKey(helperKey),
+			zeros{},
+		)
 	})
 	wg.Wait()
 	return h
@@ -137,3 +141,8 @@ var errBroken = errors.New("broken pipe")
 
 func (failing) Read([]byte) (int, error)  { return 0, errBroken }
 func (failing) Write([]byte) (int, error) { return 0, errBroken }
+
+// oneKey is the key lookup of a helper that keeps one key.
+func oneKey(key []byte) func(string) []byte {
+	return func(string) []byte { return key }
+}

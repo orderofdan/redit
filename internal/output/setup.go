@@ -174,10 +174,10 @@ func ChangeMakeKeyPrivate(file string) string {
 }
 
 // ChangeReplaceLocalKey says the key file cannot be used and setup will make
-// a new one, after which every server needs setup again.
+// a new one there; servers have keys of their own (RD-67).
 func ChangeReplaceLocalKey(file string) string {
-	return "Change: the key in " + file + " cannot be used, so make a new one there. Every server set up with the " +
-		"old key then needs setup again."
+	return "Change: the key in " + file + " cannot be used, so make a new one there. redit-local stop and doctor " +
+		"use it; your servers have keys of their own."
 }
 
 // ChangeInstallRedit says setup will install or replace redit on the server.
@@ -188,16 +188,19 @@ func ChangeInstallRedit(host, machine string, replace bool) string {
 	return "Change: install redit for " + machine + " on " + host + " as ~/.local/bin/redit."
 }
 
-// ChangeCopyKey says setup will copy this computer's key to the server.
+// ChangeCopyKey says setup will give the server a key of its own, which
+// this computer keeps a copy of to know the server by (RD-67).
 func ChangeCopyKey(host, file string) string {
-	return "Change: copy this computer's key to " + host + " as ~/" + file + ", readable only by you."
+	return "Change: give " + host + " a key of its own as ~/" + file + ", readable only by you; this computer keeps " +
+		"a copy, to know the server by."
 }
 
-// ChangeReplaceKey says setup will replace a key of the same name, which
-// another computer with this computer's name may use.
+// ChangeReplaceKey says setup will replace a key the server holds with one
+// of its own: a key from before, this computer's or another computer's of
+// the same name, no longer opens files on this computer (RD-67).
 func ChangeReplaceKey(host, file string) string {
-	return "Change: replace the key ~/" + file + " on " + host + ". Another computer with this computer's name may " +
-		"use it, and redit would stop working from there until you run setup there again."
+	return "Change: replace the key ~/" + file + " on " + host + " with a key of its own; the key there now, " +
+		"from before or from another computer of this computer's name, does not open files on this computer."
 }
 
 // ChangePrivateDir says setup will make ~/.redit private on the server.
@@ -345,12 +348,12 @@ func StartupNoRedit(host string) string {
 		"Run setup again and agree to install redit there; then it can set VISUAL and EDITOR.")
 }
 
-// KeyDirOpen says setup did not copy this computer's key to host, as other
+// KeyDirOpen says setup did not give host its own key, as other
 // users may change what is in ~/.redit there, and so replace the key or
 // anything setup stages beside it (RD-65.4).
 func KeyDirOpen(host string) string {
-	return "Skipped: copying this computer's key to " + host + ", because other users may change what is in " +
-		"~/.redit there. Run setup again and agree to make ~/.redit readable only by you."
+	return "Skipped: giving " + host + " its key, because other users may change what is in ~/.redit there. Run " +
+		"setup again and agree to make ~/.redit readable only by you."
 }
 
 // StartupDirOpen says ~/.redit on host stays open to others, and setup

@@ -115,7 +115,7 @@ func TestHelperChecksReditsProof(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			s := newScript(t, zeroHello, Message{Type: TypeProof, Proof: tt.proof})
-			c, err := HandshakeHelper(s, testKey, zeros{})
+			c, err := HandshakeHelper(s, oneKey(testKey), zeros{})
 			if !errors.Is(err, ErrWrongKey) || c != nil {
 				t.Fatalf("error %v, want ErrWrongKey and no connection", err)
 			}
@@ -128,7 +128,7 @@ func TestHelperChecksReditsProof(t *testing.T) {
 	s := newScript(t, zeroHello, Message{
 		Type: TypeProof, Proof: proof(testKey, reditLabel, zeroChallenge, zeroChallenge),
 	})
-	if _, err := HandshakeHelper(s, testKey, zeros{}); err != nil {
+	if _, err := HandshakeHelper(s, oneKey(testKey), zeros{}); err != nil {
 		t.Errorf("the right proof was refused: %v", err)
 	}
 }
@@ -168,7 +168,7 @@ func TestNoContentBeforeTheHandshake(t *testing.T) {
 
 func handshake(s *script, helper bool) (*Conn, error) {
 	if helper {
-		return HandshakeHelper(s, testKey, zeros{})
+		return HandshakeHelper(s, oneKey(testKey), zeros{})
 	}
 	return HandshakeRedit(s, testKey, zeros{})
 }
@@ -210,7 +210,7 @@ func TestHandshakeFramesAreSmall(t *testing.T) {
 	t.Parallel()
 	_, err := HandshakeHelper(
 		rawScript(t, bytes.Repeat([]byte("x"), maxHandshakeFrame+1)),
-		testKey,
+		oneKey(testKey),
 		zeros{},
 	)
 	var size *FrameSizeError
@@ -224,7 +224,7 @@ func TestHandshakeFramesAreSmall(t *testing.T) {
 func TestOtherVersionIsRefused(t *testing.T) {
 	t.Parallel()
 	s := rawScript(t, []byte(`{"type":"hello","version":3,"challenge":"","future":true}`))
-	_, err := HandshakeHelper(s, testKey, zeros{})
+	_, err := HandshakeHelper(s, oneKey(testKey), zeros{})
 	var version *VersionError
 	if !errors.As(err, &version) || version.Ours != Version || version.Theirs != 3 {
 		t.Fatalf("helper error %v, want a VersionError %d and 3", err, Version)
@@ -256,7 +256,7 @@ func TestOtherVersionIsRefused(t *testing.T) {
 func TestHelloWithoutVersion(t *testing.T) {
 	t.Parallel()
 	s := rawScript(t, []byte(`{"type":"hello","challenge":"AAAA"}`))
-	if _, err := HandshakeHelper(s, testKey, zeros{}); !errors.Is(err, ErrBadMessage) {
+	if _, err := HandshakeHelper(s, oneKey(testKey), zeros{}); !errors.Is(err, ErrBadMessage) {
 		t.Errorf("error %v, want ErrBadMessage", err)
 	}
 	if sent := s.sent(t); len(sent) > 0 {
@@ -281,7 +281,7 @@ func TestHandshakeFailures(t *testing.T) {
 				Version:   Version,
 				Challenge: make([]byte, ChallengeSize),
 			}
-			_, err := HandshakeHelper(newScript(t, hello), testKey, failing{})
+			_, err := HandshakeHelper(newScript(t, hello), oneKey(testKey), failing{})
 			return err
 		}, "make a challenge: broken pipe"},
 		{"connection broken", func() error {
@@ -289,7 +289,7 @@ func TestHandshakeFailures(t *testing.T) {
 			return err
 		}, "send a message: broken pipe"},
 		{"connection closed", func() error {
-			_, err := HandshakeHelper(newScript(t), testKey, zeros{})
+			_, err := HandshakeHelper(newScript(t), oneKey(testKey), zeros{})
 			return err
 		}, "the other side closed the connection"},
 	}
@@ -462,7 +462,7 @@ func shakeKeys(
 	t.Cleanup(func() { _ = reditEnd.Close(); _ = helperEnd.Close() })
 	var wg sync.WaitGroup
 	wg.Go(func() { _, reditErr = HandshakeRedit(reditEnd, reditKey, rand.Reader) })
-	wg.Go(func() { _, helperErr = HandshakeHelperKeys(helperEnd, keys, rand.Reader) })
+	wg.Go(func() { _, helperErr = HandshakeHelper(helperEnd, keys, rand.Reader) })
 	wg.Wait()
 	return reditErr, helperErr
 }
@@ -518,5 +518,13 @@ func TestKeyID(t *testing.T) {
 	if len(sent) != 1 || hex.EncodeToString(sent[0].Challenge[:keyIDSize]) != id ||
 		bytes.Equal(sent[0].Challenge[keyIDSize:], make([]byte, ChallengeSize-keyIDSize)) {
 		t.Errorf("redit's hello %+v; want its key's id, then random bytes", sent)
+	}
+}
+
+// A key's text, as its file holds it, reads back as the key.
+func TestKeyText(t *testing.T) {
+	t.Parallel()
+	if key, err := ParseKey([]byte(KeyText(testKey))); err != nil || !bytes.Equal(key, testKey) {
+		t.Errorf("read back %x, %v", key, err)
 	}
 }

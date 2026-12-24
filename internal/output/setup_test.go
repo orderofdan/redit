@@ -199,8 +199,8 @@ func TestSetup(t *testing.T) {
 		{
 			"key, ~/.redit open",
 			KeyDirOpen("web1"),
-			"Skipped: copying this computer's key to web1, because other users may change what is in ~/.redit " +
-				"there. Run setup again and agree to make ~/.redit readable only by you.",
+			"Skipped: giving web1 its key, because other users may change what is in ~/.redit there. Run setup " +
+				"again and agree to make ~/.redit readable only by you.",
 		},
 		{
 			"startup, ~/.redit open",
@@ -281,8 +281,8 @@ func TestSetup(t *testing.T) {
 		{
 			"replace local key",
 			ChangeReplaceLocalKey("/k"),
-			"Change: the key in /k cannot be used, so make a new one " +
-				"there. Every server set up with the old key then needs setup again.",
+			"Change: the key in /k cannot be used, so make a new one there. redit-local stop and doctor use it; " +
+				"your servers have keys of their own.",
 		},
 		{
 			"install redit",
@@ -297,8 +297,8 @@ func TestSetup(t *testing.T) {
 				"built into this redit-local, as ~/.local/bin/redit.",
 		},
 		{"replace key", ChangeReplaceKey("web1", ".redit/keys/pc.key"), "Change: replace the key " +
-			"~/.redit/keys/pc.key on web1. Another computer with this computer's name may use it, and redit would " +
-			"stop working from there until you run setup there again."},
+			"~/.redit/keys/pc.key on web1 with a key of its own; the key there now, from before or from another " +
+			"computer of this computer's name, does not open files on this computer."},
 		{
 			"private dir",
 			ChangePrivateDir("web1"),
@@ -473,8 +473,8 @@ func TestSetup(t *testing.T) {
 		{
 			"copy key",
 			ChangeCopyKey("web1", ".redit/keys/pc.key"),
-			"Change: copy this computer's key to web1 as " +
-				"~/.redit/keys/pc.key, readable only by you.",
+			"Change: give web1 a key of its own as ~/.redit/keys/pc.key, readable only by you; this computer keeps a " +
+				"copy, to know the server by.",
 		},
 		{
 			"stopped at a question",

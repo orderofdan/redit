@@ -150,13 +150,13 @@ func HelperNotOpenedDropped(names []string, host string, dropped int, folder str
 }
 
 // HelperNotOpenedTooFast says the helper refused a session because as many
-// began in the last minute as it lets in, which a server misusing this
-// computer's key would cause; it is said once each time the limit is reached.
+// began in the last minute as it lets in, which a server misusing its key
+// would cause; it is said once each time the limit is reached.
 func HelperNotOpenedTooFast(names []string, host string, perMinute int) string {
 	return problem(
 		"redit-local run did not open "+List(FromServer(names, host))+", because "+itoa(perMinute)+
 			" sessions began in the last minute, the most it allows in a minute; a server may be misusing "+
-			"this computer's key",
+			"its key",
 		"Wait a minute, then run redit again; this line comes at most once a minute. If you did not start those "+
 			"sessions, the Opened lines before this one name their servers.",
 	)
@@ -168,7 +168,7 @@ func HelperNotOpenedTooFast(names []string, host string, perMinute int) string {
 func HelperStopRefused() string {
 	return problem(
 		"a program asked redit-local run to stop without the secret in its stop file, and was refused",
-		"It may have come from one of your servers, which hold this computer's key but never the stop "+
+		"It may have come from one of your servers, which hold keys of their own but never the stop "+
 			"file. If it was you, run redit-local stop as the user who started redit-local run.",
 	)
 }

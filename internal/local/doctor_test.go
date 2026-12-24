@@ -2,7 +2,6 @@ package local
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"net"
 	"os"
@@ -48,7 +47,7 @@ func doctorFor(t *testing.T, port int, key []byte, resolved string) *aDoctor {
 		d.ConfigFile:   config,
 	})
 	if key != nil {
-		writeKeyFile(t, d.KeyFile, hex.EncodeToString(key)+"\n")
+		writeKeyFile(t, d.KeyFile, proto.KeyText(key))
 	}
 	return d
 }

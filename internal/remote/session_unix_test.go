@@ -72,7 +72,7 @@ func (h *fakeHelper) listen(t *testing.T, dir, name string) {
 }
 
 func (h *fakeHelper) serve(raw net.Conn) {
-	conn, err := proto.HandshakeHelper(raw, h.key, rand.Reader)
+	conn, err := proto.HandshakeHelper(raw, func(string) []byte { return h.key }, rand.Reader)
 	if err != nil {
 		return
 	}

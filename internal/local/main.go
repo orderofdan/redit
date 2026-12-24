@@ -345,6 +345,7 @@ func newHelper() (*Helper, error) {
 		return h, err
 	}
 	h.Key, err = ReadKey(keyFile)
+	h.ServerKeys = serverKeysFolder(keyFile)
 	return h, err
 }
 
