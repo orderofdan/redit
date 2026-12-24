@@ -43,7 +43,7 @@ func writeRecords(opened []*pending, changes []Change) error {
 			c.Expect != nil { // nothing to write, or a copy that is not an original
 			continue
 		}
-		file, err := filepath.Abs(c.File)
+		file, err := recordedName(c.File, p.info)
 		if err == nil {
 			dev, inode := fileID(p.info)
 			r := core.KeptRecord{
@@ -69,6 +69,30 @@ func writeRecords(opened []*pending, changes []Change) error {
 		}
 	}
 	return nil
+}
+
+// recordedName is the file a record names: the absolute name, or the file it
+// leads to when that name is a link, which the write followed, since a later
+// run puts an original back only into a regular file, never through a link
+// (RD-60). Only while that file is the one the write opened: a link pointed
+// elsewhere or removed meanwhile keeps its own name, which the next run sees
+// as changed or gone and offers only D and Enter for.
+func recordedName(file string, opened os.FileInfo) (string, error) {
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return "", fmt.Errorf("name the file: %w", err)
+	}
+	if !isLink(abs) {
+		return abs, nil
+	}
+	target, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return abs, nil //nolint:nilerr // the link's own name, as said above
+	}
+	if now, err := os.Stat(target); err != nil || !os.SameFile(now, opened) {
+		return abs, nil //nolint:nilerr // as above
+	}
+	return target, nil
 }
 
 // createRecord makes a record, locked, synced, with its name synced in the

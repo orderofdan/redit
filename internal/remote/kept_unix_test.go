@@ -177,10 +177,7 @@ func TestKeptState(t *testing.T) {
 		}, keptChanged},
 		{"a link now", "ne", "", func(t *testing.T, file string) {
 			t.Helper()
-			target := writeTestFile(t, "ne")
-			if err := os.Remove(file); err != nil || os.Symlink(target, file) != nil {
-				t.Fatal("could not make the link")
-			}
+			linkInPlace(t, file)
 		}, keptChanged},
 	}
 	for _, tt := range tests {
@@ -198,6 +195,113 @@ func TestKeptState(t *testing.T) {
 		}
 		_ = kw.lock.Close()
 	}
+}
+
+// linkedTestFile makes a file and a link to it in another folder, and gives
+// the file by its name with no link in it, as a record names it, and the
+// link.
+func linkedTestFile(t *testing.T) (target, link string) {
+	t.Helper()
+	target, err := filepath.EvalSymlinks(writeTestFile(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link = filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	return target, link
+}
+
+// A write made through a link is recorded by the file the link leads to, so
+// the next run offers R for it as for any file, also once the link leads
+// elsewhere; that file replaced by a link later is changed (RD-60).
+func TestKeptThroughALink(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		change func(t *testing.T, target, link string)
+		want   keptState
+	}{
+		{"as it was", nil, keptCut},
+		{"the file a link now", func(t *testing.T, target, _ string) {
+			t.Helper()
+			linkInPlace(t, target)
+		}, keptChanged},
+		{"the link pointed elsewhere", func(t *testing.T, _, link string) {
+			t.Helper()
+			linkInPlace(t, link)
+		}, keptCut},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			copies := filepath.Join(t.TempDir(), "copies")
+			target, link := linkedTestFile(t)
+			kept := keptFor(t, copies, link, "", "ne")
+			if tt.change != nil {
+				tt.change(t, target, link)
+			}
+			kw, ok := openKept(kept, mustHost(t))
+			if !ok {
+				t.Fatal("the record was not read")
+			}
+			defer kw.lock.Close() //nolint:errcheck // a lock only.
+			if kw.record.File != target || kw.record.Shown != target {
+				t.Errorf(
+					"the record names %q shown as %q, want %q",
+					kw.record.File,
+					kw.record.Shown,
+					target,
+				)
+			}
+			if got, _, _ := kw.look(); got != tt.want {
+				t.Errorf("state %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// A link pointed at another file between the write's opening and its record
+// keeps its own name in the record, which is never offered for writing back
+// (RD-60).
+func TestKeptLinkMovedBeforeTheRecord(t *testing.T) {
+	t.Parallel()
+	copies := filepath.Join(t.TempDir(), "copies")
+	target, link := linkedTestFile(t)
+	writeOver(t, target, "old\n")
+	p, err := prepare(link, copies, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkInPlace(t, link)
+	change := Change{File: link, Content: []byte("new\n")}
+	if err = writeRecords([]*pending{p}, []Change{change}); err != nil {
+		t.Fatal(err)
+	}
+	closeAll([]*pending{p})
+	kw, ok := openKept(p.kept, mustHost(t))
+	if !ok {
+		t.Fatal("the record was not read")
+	}
+	defer kw.lock.Close() //nolint:errcheck // a lock only.
+	if kw.record.File != link {
+		t.Errorf("the record names %q, want the link's own name, %q", kw.record.File, link)
+	}
+	if got, _, _ := kw.look(); got != keptChanged {
+		t.Errorf("state %v, want %v", got, keptChanged)
+	}
+}
+
+// linkInPlace replaces a name with a link to another file, which holds "ne",
+// and gives that file.
+func linkInPlace(t *testing.T, name string) string {
+	t.Helper()
+	other := writeTestFile(t, "ne")
+	if err := os.Remove(name); err != nil || os.Symlink(other, name) != nil {
+		t.Fatal("could not make the link")
+	}
+	return other
 }
 
 func mustHost(t *testing.T) string {
@@ -358,16 +462,13 @@ func TestRestoreNotThroughALink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := writeTestFile(t, "theirs")
-	if err := os.Remove(file); err != nil || os.Symlink(target, file) != nil {
-		t.Fatal("could not make the link")
-	}
+	target := linkInPlace(t, file)
 	copies := filepath.Join(t.TempDir(), "copies")
 	change := Change{File: file, Content: []byte("old\n"), Original: []byte("cut"), Expect: info}
 	if err := WriteAll([]Change{change}, copies, nil); !errors.Is(err, ErrReplaced) {
 		t.Errorf("error %v, want ErrReplaced", err)
 	}
-	if got := readTestFile(t, target); got != "theirs" {
+	if got := readTestFile(t, target); got != "ne" {
 		t.Errorf("written through the link: %q", got)
 	}
 	if left, _ := os.ReadDir(copies); len(left) > 0 {

@@ -172,6 +172,44 @@ func TestEditRestoresPartial(t *testing.T) {
 	}
 }
 
+// A write made through a link and cut off is asked about by the file the
+// link leads to, and R puts the original back into that file, leaving the
+// link as it is, also once it leads to another file, which R leaves alone
+// (RD-60).
+func TestEditRestoresThroughALink(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		moved bool
+	}{{"as it was", false}, {"pointed elsewhere", true}} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEditTest(t, nil)
+			target, link := linkedTestFile(t)
+			kept := keptFor(t, e.ed.Places.Copies, link, "", "ne")
+			leadsTo := target
+			if tt.moved {
+				leadsTo = linkInPlace(t, link)
+			}
+			e.start(e.file)
+			e.waitForScreen(t, output.Interrupted(target, kept))
+			e.answer(t, "r")
+			e.waitForScreen(t, output.Restored(target))
+			e.finish(t)
+			if got := readTestFile(t, target); got != "old\n" {
+				t.Errorf("the file holds %q, want its original", got)
+			}
+			if now, err := os.Readlink(link); err != nil || now != leadsTo {
+				t.Errorf("the link leads to %q (%v), want %q", now, err, leadsTo)
+			}
+			if tt.moved && readTestFile(t, leadsTo) != "ne" {
+				t.Error("the file the link leads to now was written")
+			}
+		},
+		)
+	}
+}
+
 // backdate makes a kept original's write and its file an hour old.
 func backdate(t *testing.T, file, kept string) {
 	t.Helper()
