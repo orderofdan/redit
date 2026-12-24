@@ -150,6 +150,8 @@ func WriteProblem(file string, err error) string {
 		return output.MissingFolder(file, folderGone.Folder, output.CopyStays)
 	case errors.Is(err, ErrLinkAppeared):
 		return output.LinkAppeared(file, output.CopyStays)
+	case errors.Is(err, ErrLeadsElsewhere):
+		return output.LeadsElsewhere(file, output.CopyStays)
 	case errors.As(err, &undone) && undone.Created:
 		return output.CreateUndone(file, undone.Err)
 	case errors.As(err, &undone):

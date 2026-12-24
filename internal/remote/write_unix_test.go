@@ -168,6 +168,160 @@ func TestWriteAllNewLinkAppeared(t *testing.T) {
 	}
 }
 
+// A file is written only while its name leads to the file redit read (RD-74).
+// A name that leads to another path now, such as through a link changed to
+// point elsewhere, or a hard link to another file put at the same path, is
+// ErrLeadsElsewhere, with nothing written there and no copy left. Another
+// file at the same path, as an editor that renames a new file over the old
+// one leaves, is a conflict whatever it holds, which says it was replaced;
+// agreeing to it writes that file only. A file named through a link that
+// still leads to it is written through it.
+func TestWriteAllOnlyTheFileRead(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		swap   func(t *testing.T, file, other string)
+		other  string // what the other file holds
+		result string // written, elsewhere or conflict
+	}{
+		{"the same file", func(*testing.T, string, string) {}, "same\n", "written"},
+		{"renamed over", renameOver, "same\n", "conflict"},
+		{"renamed over, other content", renameOver, "theirs\n", "conflict"},
+		{"a link to another", linkedBy(os.Symlink), "same\n", "elsewhere"},
+		{"a hard link to another", linkedBy(os.Link), "same\n", "elsewhere"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			file, other, via := filepath.Join(
+				dir,
+				"file",
+			), filepath.Join(
+				dir,
+				"other",
+			), filepath.Join(
+				dir,
+				"via",
+			)
+			for f, text := range map[string]string{file: "same\n", other: tt.other} {
+				if err := os.WriteFile(f, []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Symlink(file, via); err != nil {
+				t.Fatal(err)
+			}
+			read, err := os.Stat(via)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resolved, err := filepath.EvalSymlinks(via)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tt.swap(t, file, other)
+			copies := filepath.Join(t.TempDir(), "copies")
+			changes := []Change{
+				{
+					File:     via,
+					Content:  []byte("new\n"),
+					Original: []byte("same\n"),
+					Read:     read,
+					Resolved: resolved,
+				},
+			}
+			err = WriteAll(changes, copies, nil)
+			if left, _ := os.ReadDir(copies); len(left) > 0 {
+				t.Errorf("copies were left behind: %v", left)
+			}
+			switch tt.result {
+			case "written":
+				if err != nil || readTestFile(t, file) != "new\n" {
+					t.Errorf("error %v, the file holds %q", err, readTestFile(t, file))
+				}
+			case "elsewhere":
+				if !errors.Is(err, ErrLeadsElsewhere) || readTestFile(t, other) != tt.other {
+					t.Errorf("error %v, the other file holds %q", err, readTestFile(t, other))
+				}
+			default:
+				agreeToReplaced(t, changes, err)
+				if err = WriteAll(
+					changes,
+					copies,
+					nil,
+				); err != nil ||
+					readTestFile(t, file) != "new\n" {
+					t.Errorf(
+						"after agreeing: error %v, the file holds %q",
+						err,
+						readTestFile(t, file),
+					)
+				}
+			}
+		})
+	}
+}
+
+// linkedBy gives a swap that puts a link to other, made by link, in file's
+// place.
+func linkedBy(link func(oldname, newname string) error) func(t *testing.T, file, other string) {
+	return func(t *testing.T, file, other string) {
+		t.Helper()
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+		if err := link(other, file); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// renameOver puts other in file's place, as vim and sed -i save.
+func renameOver(t *testing.T, file, other string) {
+	t.Helper()
+	if err := os.Rename(other, file); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// agreeToReplaced checks that err is a conflict about the one change's file,
+// saying it was replaced, and agrees to write over it, as O does.
+func agreeToReplaced(t *testing.T, changes []Change, err error) {
+	t.Helper()
+	conflict, ok := errors.AsType[*ConflictError](err)
+	if !ok || !conflict.Replaced || len(conflict.Infos) != 1 {
+		t.Fatalf("error %v, want a conflict saying the file was replaced", err)
+	}
+	conflict.Agree(changes)
+}
+
+// After the user agrees to write over a New file that appeared, another file
+// renamed into its place during the question is asked about again, not
+// written (RD-74).
+func TestWriteAllNewAgreedPinned(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file, other := filepath.Join(dir, "new.conf"), filepath.Join(dir, "other")
+	for _, f := range []string{file, other} {
+		if err := os.WriteFile(f, []byte("theirs\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copies := filepath.Join(t.TempDir(), "copies")
+	changes := []Change{{File: file, Content: []byte("N\n"), New: true}}
+	conflict, ok := errors.AsType[*ConflictError](WriteAll(changes, copies, nil))
+	if !ok || conflict.Replaced {
+		t.Fatalf("conflict %+v, want one for the file that appeared", conflict)
+	}
+	conflict.Agree(changes)
+	renameOver(t, file, other)
+	err := WriteAll(changes, copies, nil)
+	agreeToReplaced(t, changes, err)
+	if got := readTestFile(t, file); got != "theirs\n" {
+		t.Errorf("the file holds %q", got)
+	}
+}
+
 // O_NOFOLLOW is only for a New file that appeared: opened that way a link is
 // refused and its target left alone, while an existing file named through a
 // link is written through it, as before.
@@ -561,5 +715,134 @@ func TestReadBounded(t *testing.T) {
 	); err != nil ||
 		string(text) != "a\n" {
 		t.Errorf("a plain file: %q, %v", text, err)
+	}
+}
+
+// readChange makes a file holding "same\n" in a folder whose path has no
+// links, as macOS's temporary folders have, and a change to it that notes
+// the file and its path as redit reads them (RD-74).
+func readChange(t *testing.T) (file string, c Change) {
+	t.Helper()
+	file = filepath.Join(resolvedTemp(t), "file")
+	if err := os.WriteFile(file, []byte("same\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return file, Change{
+		File:     file,
+		Content:  []byte("new\n"),
+		Original: []byte("same\n"),
+		Read:     read,
+		Resolved: file,
+	}
+}
+
+// sameBeside makes the file other beside file, holding "same\n".
+func sameBeside(t *testing.T, file string) string {
+	t.Helper()
+	other := filepath.Join(filepath.Dir(file), "other")
+	if err := os.WriteFile(other, []byte("same\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return other
+}
+
+// An existing file replaced again while the user was asked about its first
+// replacement is asked about again, and nothing is written (RD-74).
+func TestWriteAllReplacedAgain(t *testing.T) {
+	t.Parallel()
+	file, change := readChange(t)
+	changes := []Change{change}
+	copies := filepath.Join(t.TempDir(), "copies")
+	for range 2 {
+		renameOver(t, file, sameBeside(t, file))
+		agreeToReplaced(t, changes, WriteAll(changes, copies, nil))
+	}
+	if got := readTestFile(t, file); got != "same\n" {
+		t.Errorf("the file holds %q", got)
+	}
+}
+
+// A link swapped in at the name between prepareRead's look and its open is
+// found once the file is open: the file opened is not the regular file at
+// the path read, so nothing is written to it (RD-74).
+func TestWriteAllLinkAtTheOpen(t *testing.T) { //nolint:paralleltest // sets beforeOpen.
+	file, change := readChange(t)
+	other := sameBeside(t, file)
+	opened := false
+	beforeOpen = func(string) {
+		opened = true
+		linkedBy(os.Symlink)(t, file, other)
+	}
+	t.Cleanup(func() { beforeOpen = nil })
+	if err := WriteAll(
+		[]Change{change},
+		t.TempDir(),
+		nil,
+	); !opened ||
+		!errors.Is(err, ErrLeadsElsewhere) {
+		t.Errorf("error %v, reached the open %v; want ErrLeadsElsewhere after it", err, opened)
+	}
+	if got := readTestFile(t, other); got != "same\n" {
+		t.Errorf("the other file holds %q", got)
+	}
+}
+
+// A New file that appeared as a hard link to a file elsewhere is not asked
+// about: nothing is written there (RD-74).
+func TestWriteAllNewHardLink(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file, other := filepath.Join(dir, "new.conf"), filepath.Join(dir, "other")
+	if err := os.WriteFile(other, []byte("theirs\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(other, file); err != nil {
+		t.Fatal(err)
+	}
+	changes := []Change{{File: file, Content: []byte("N\n"), New: true}}
+	if err := WriteAll(changes, t.TempDir(), nil); !errors.Is(err, ErrLeadsElsewhere) {
+		t.Errorf("error %v, want ErrLeadsElsewhere", err)
+	}
+	if got := readTestFile(t, other); got != "theirs\n" {
+		t.Errorf("the other file holds %q", got)
+	}
+}
+
+// statInfo is a file's information with the owner and number of names
+// given, as a test cannot make a file another user owns.
+type statInfo struct {
+	fs.FileInfo
+	st *syscall.Stat_t
+}
+
+func (i statInfo) Sys() any {
+	if i.st == nil {
+		return nil
+	}
+	return i.st
+}
+
+// A replacement is asked about only with one name and the read file's
+// owner; a file whose owner is unknown is not (RD-74).
+func TestPlainReplacement(t *testing.T) {
+	t.Parallel()
+	read := statInfo{st: &syscall.Stat_t{Nlink: 1, Uid: 1000}}
+	for _, tt := range []struct {
+		name string
+		now  statInfo
+		want bool
+	}{
+		{"one name, same owner", statInfo{st: &syscall.Stat_t{Nlink: 1, Uid: 1000}}, true},
+		{"two names", statInfo{st: &syscall.Stat_t{Nlink: 2, Uid: 1000}}, false},
+		{"another owner", statInfo{st: &syscall.Stat_t{Nlink: 1, Uid: 0}}, false},
+		{"owner unknown", statInfo{}, false},
+	} {
+		if got := plainReplacement(tt.now, read); got != tt.want {
+			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
+		}
 	}
 }

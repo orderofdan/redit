@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -121,11 +122,26 @@ type Change struct {
 	// still be this one, opened without following a link, and the copy of
 	// what it holds now gets no record, since that is not an original.
 	Expect os.FileInfo
+	// Read is the file redit read and sent, for a file that existed, and
+	// Resolved the path its name led to then, links followed (RD-74). A
+	// name that leads to another path now is ErrLeadsElsewhere; another file at
+	// that path, as an editor that saves a new file and renames it over the
+	// old one leaves, is a conflict whatever it holds, until the user agrees
+	// to write it and Read becomes that file. After the user agrees to write
+	// over a New file that appeared, Read is that file too.
+	Read     os.FileInfo
+	Resolved string
 }
 
 // ErrReplaced is a file put back from its kept original that is no longer
 // the file the record names.
 var ErrReplaced = errors.New("the file was replaced since")
+
+// ErrLeadsElsewhere is a file whose name leads to another file than the one
+// redit read, other than one an editor's save leaves at the same path:
+// through another path, as a link changed since, or a file with another
+// owner or more than one name, as a hard link to a file elsewhere (RD-74).
+var ErrLeadsElsewhere = errors.New("the name leads to another file than redit read")
 
 // ErrLinkAppeared is a link that appeared at a New file's name after redit
 // opened it, which redit does not write through.
@@ -153,6 +169,22 @@ func (e *FolderGoneError) Unwrap() error {
 type ConflictError struct {
 	Files []string
 	Holds [][]byte
+	// Infos are the files the question is about, which a write over them
+	// must still find (RD-74); Replaced says one is another file than redit
+	// read.
+	Infos    []os.FileInfo
+	Replaced bool
+}
+
+// Agree applies the user's O to the changes: each file the question named is
+// written over what it held then, and only that file, so another put there
+// since is asked about again (RD-74).
+func (e *ConflictError) Agree(changes []Change) {
+	for i := range changes {
+		if at := slices.Index(e.Files, changes[i].File); at >= 0 {
+			changes[i].Original, changes[i].Agreed, changes[i].Read = e.Holds[at], true, e.Infos[at]
+		}
+	}
 }
 
 func (e *ConflictError) Error() string {
@@ -223,7 +255,8 @@ func WriteAll(changes []Change, copies string, stop <-chan struct{}) error {
 		return err
 	}
 	defer closeAll(opened)
-	for i, c := range changes {
+	for i := range changes {
+		c := &changes[i]
 		if opened[i].done {
 			continue
 		}
@@ -290,13 +323,17 @@ func prepareOnce(changes []Change, copies string) ([]*pending, error) {
 		opened[i], made = p, append(made, p)
 	}
 	conflict := &ConflictError{}
-	for i, c := range changes {
+	for i := range changes {
+		c := &changes[i]
 		p := opened[i]
 		// What the file holds now is read through the file that is written.
 		p.done = bytes.Equal(p.original, c.Content)
-		if !p.done && (!bytes.Equal(p.original, c.Original) || p.appeared && !c.Agreed) {
+		if !p.done &&
+			(!bytes.Equal(p.original, c.Original) || p.appeared && !c.Agreed || p.replaced) {
 			conflict.Files = append(conflict.Files, c.File)
 			conflict.Holds = append(conflict.Holds, p.original)
+			conflict.Infos = append(conflict.Infos, p.info)
+			conflict.Replaced = conflict.Replaced || p.replaced
 		}
 	}
 	if len(conflict.Files) > 0 {
@@ -319,7 +356,8 @@ func prepareOnce(changes []Change, copies string) ([]*pending, error) {
 func newLast(changes []Change) []int {
 	order := make([]int, 0, len(changes))
 	for _, created := range []bool{false, true} {
-		for i, c := range changes {
+		for i := range changes {
+			c := &changes[i]
 			if c.New == created {
 				order = append(order, i)
 			}
@@ -337,7 +375,7 @@ func prepareChange(c Change, copies string) (*pending, error) {
 		return prepareExpected(c, copies)
 	}
 	if !c.New {
-		return prepare(c.File, copies, 0)
+		return prepareRead(c, copies)
 	}
 	p, err := create(c.File)
 	if err == nil {
@@ -361,9 +399,54 @@ func prepareChange(c Change, copies string) (*pending, error) {
 	case err != nil:
 		return nil, err
 	}
+	if !oneName(p.info) { // a hard link to a file elsewhere, never asked about (RD-74)
+		p.letGo()
+		return nil, fmt.Errorf("%s: %w", c.File, ErrLeadsElsewhere)
+	}
 	p.appeared = true
+	p.replaced = c.Read != nil &&
+		!os.SameFile(p.info, c.Read) // not the file the user agreed to write over
 	return p, nil
 }
+
+// prepareRead opens a file that existed when redit read it (RD-74). A name
+// that leads to another path now, such as a link changed to point
+// elsewhere, is ErrLeadsElsewhere before anything there is opened; a name
+// that leads nowhere is the error that says why. Another file than the one
+// read is asked about only when it is the regular file at the path read,
+// looked at once it is open, so a link swapped in for the open and out
+// again is found, with one name and the read file's owner, as an editor's
+// save leaves; it is marked replaced, a conflict whatever it holds.
+func prepareRead(c Change, copies string) (*pending, error) {
+	if c.Resolved != "" {
+		now, err := filepath.EvalSymlinks(c.File)
+		if err != nil {
+			return nil, fmt.Errorf("open %s for writing: %w", c.File, err)
+		}
+		if now != c.Resolved {
+			return nil, fmt.Errorf("%s: %w", c.File, ErrLeadsElsewhere)
+		}
+	}
+	if beforeOpen != nil {
+		beforeOpen(c.File)
+	}
+	p, err := prepare(c.File, copies, 0)
+	if err != nil || c.Read == nil || os.SameFile(p.info, c.Read) {
+		return p, err
+	}
+	at, err := os.Lstat(c.Resolved)
+	if err != nil || !at.Mode().IsRegular() || !os.SameFile(at, p.info) ||
+		!plainReplacement(p.info, c.Read) {
+		p.letGo()
+		return nil, fmt.Errorf("%s: %w", c.File, ErrLeadsElsewhere)
+	}
+	p.replaced = true
+	return p, nil
+}
+
+// beforeOpen is called between prepareRead's look at a name and its open;
+// only tests set it, to change the name as another program could then.
+var beforeOpen func(file string)
 
 // prepareExpected opens a file a kept original is put back into: not through
 // a link, and only while it is the file the record names.
@@ -376,8 +459,7 @@ func prepareExpected(c Change, copies string) (*pending, error) {
 		return nil, err
 	}
 	if !os.SameFile(p.info, c.Expect) {
-		p.dropKept()
-		_ = p.f.Close()
+		p.letGo()
 		return nil, fmt.Errorf("%s: %w", c.File, ErrReplaced)
 	}
 	return p, nil
@@ -451,6 +533,7 @@ type pending struct {
 	created  bool
 	made     os.FileInfo
 	appeared bool
+	replaced bool        // another file than the one redit read, or than the user agreed to write over
 	info     os.FileInfo // the file opened, for its record
 	wrote    []byte      // what WriteAll wrote, which putBack expects to find
 	record   *os.File    // the kept original's record, locked while WriteAll runs
@@ -498,6 +581,13 @@ func prepare(file, copies string, flags int) (*pending, error) {
 		info:     info,
 		kept:     kept,
 	}, nil
+}
+
+// letGo closes a file prepare opened, which nothing was written to, and
+// removes its copy.
+func (p *pending) letGo() {
+	p.dropKept()
+	_ = p.f.Close()
 }
 
 // restoreTime gives the file its modification time back.

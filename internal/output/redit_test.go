@@ -112,6 +112,13 @@ func TestRedit(t *testing.T) {
 				"Find out who made it and remove it, then run redit again.",
 		},
 		{
+			"replaced",
+			LeadsElsewhere("/etc/nginx/nginx.conf", CopyStays),
+			"Problem: /etc/nginx/nginx.conf now leads to another file than the one redit opened, such as through " +
+				"a link changed since, so nothing was written. Your edited copy stays on your computer. Look at " +
+				"what /etc/nginx/nginx.conf leads to now, then run redit again.",
+		},
+		{
 			"parent not a folder",
 			ParentNotFolder("/etc/hosts/x", "/etc/hosts"),
 			"Problem: /etc/hosts is a file, not a folder, so /etc/hosts/x cannot be in it. " +
@@ -470,21 +477,39 @@ func TestRedit(t *testing.T) {
 		},
 		{
 			"conflict",
-			Conflict(one, 1),
+			Conflict(one, 1, false),
 			"Problem: nginx.conf changed on the server since redit opened it. " +
 				"Press O to write your edit over it, or C to cancel and keep your edited copy.",
 		},
 		{
 			"conflict in several",
-			Conflict(two, 2),
+			Conflict(two, 2, false),
 			"Problem: a.conf and b.conf changed on the server since redit opened them. " +
 				"Press O to write your edits over them, or C to cancel and keep your edited copies.",
 		},
 		{
 			"conflict in one of several",
-			Conflict(one, 3),
+			Conflict(one, 3, false),
 			"Problem: nginx.conf changed on the server since redit opened it. Press O to write all your " +
 				"edits, over that too, or C to cancel all of them and keep your edited copies.",
+		},
+		{
+			"conflict, replaced",
+			Conflict(one, 1, true),
+			"Problem: nginx.conf was replaced by another file on the server since redit opened it. " +
+				"Press O to write your edit over it, or C to cancel and keep your edited copy.",
+		},
+		{
+			"conflict, replaced in one of several",
+			Conflict(one, 3, true),
+			"Problem: nginx.conf was replaced by another file on the server since redit opened it. Press O to " +
+				"write all your edits, over that too, or C to cancel all of them and keep your edited copies.",
+		},
+		{
+			"conflict, replaced in several",
+			Conflict(two, 2, true),
+			"Problem: a.conf and b.conf changed on the server, or were replaced by other files, since redit " +
+				"opened them. Press O to write your edits over them, or C to cancel and keep your edited copies.",
 		},
 		{
 			"none written",

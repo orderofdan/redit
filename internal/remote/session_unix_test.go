@@ -1267,7 +1267,7 @@ func TestEditConflict(t *testing.T) {
 				t.Fatal(err)
 			}
 			e.answer(t, "\r")
-			e.waitForScreen(t, output.Conflict([]string{"hosts"}, 1))
+			e.waitForScreen(t, output.Conflict([]string{"hosts"}, 1, false))
 			e.answer(t, tt.key)
 			if status := e.finish(t); status != tt.wantStatus {
 				t.Errorf("status %d, problems %q", status, e.errs.String())
@@ -1280,6 +1280,86 @@ func TestEditConflict(t *testing.T) {
 				t.Errorf("outcome %q", o)
 			}
 		})
+	}
+}
+
+// A file another program saved as a new file while it was open, renamed over
+// it with the same content, is asked about as replaced: O writes that file,
+// and C leaves it (RD-74).
+func TestEditReplaced(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"o", "c"} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+			h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+			e := newEditTest(t, h)
+			e.start(e.file)
+			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil, false))
+			other := writeTestFile(t, "old\n")
+			if err := os.Rename(other, e.file); err != nil {
+				t.Fatal(err)
+			}
+			e.answer(t, "\r")
+			e.waitForScreen(t, output.Conflict([]string{"hosts"}, 1, true))
+			e.answer(t, key)
+			want, status := "new\n", 0
+			if key == "c" {
+				want, status = "old\n", 1
+			}
+			if got := e.finish(t); got != status {
+				t.Errorf("status %d, problems %q", got, e.errs.String())
+			}
+			if got := readTestFile(t, e.file); got != want {
+				t.Errorf("file holds %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// A name that leads elsewhere through a link by the time the user applies
+// ends the session with nothing written, and the helper keeps the copy
+// (RD-74).
+func TestEditReplacedByLink(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+	e := newEditTest(t, h)
+	e.start(e.file)
+	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil, false))
+	other := writeTestFile(t, "old\n")
+	if err := os.Remove(e.file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, e.file); err != nil {
+		t.Fatal(err)
+	}
+	e.answer(t, "\r")
+	if status := e.finish(t); status != 1 ||
+		!strings.Contains(e.errs.String(), output.LeadsElsewhere(e.file, output.CopyStays)) {
+		t.Errorf("status %d, problems %q", status, e.errs.String())
+	}
+	if got := readTestFile(t, other); got != "old\n" || outcomeOf(t, h) != proto.OutcomeFailed {
+		t.Errorf("the other file holds %q, outcome %q", got, outcomeOf(t, h))
+	}
+}
+
+// A file removed after redit opened it is said to be missing, not to lead
+// elsewhere, and the helper keeps the copy (RD-74).
+func TestEditRemovedMeanwhile(t *testing.T) {
+	t.Parallel()
+	h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
+	e := newEditTest(t, h)
+	e.start(e.file)
+	e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil, false))
+	if err := os.Remove(e.file); err != nil {
+		t.Fatal(err)
+	}
+	e.answer(t, "\r")
+	if status := e.finish(t); status != 1 ||
+		!strings.Contains(e.errs.String(), output.Missing(e.file, output.CopyStays)) {
+		t.Errorf("status %d, problems %q", status, e.errs.String())
+	}
+	if o := outcomeOf(t, h); o != proto.OutcomeFailed {
+		t.Errorf("outcome %q", o)
 	}
 }
 
@@ -1303,7 +1383,7 @@ func TestEditConflictInOneOfSeveral(t *testing.T) {
 				t.Fatal(err)
 			}
 			e.answer(t, "\r")
-			e.waitForScreen(t, output.Conflict([]string{"b.conf"}, 3))
+			e.waitForScreen(t, output.Conflict([]string{"b.conf"}, 3, false))
 			e.answer(t, key)
 			want := []string{"A\n", "B\n", "C\n"}
 			if key == "c" {

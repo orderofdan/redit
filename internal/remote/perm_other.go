@@ -19,6 +19,19 @@ func ownedBy(fs.FileInfo, int) bool {
 	return true
 }
 
+// plainReplacement says whether a file put in place of the one redit read
+// is as an editor's save leaves it; Windows, where redit only builds and
+// tests, has no Unix owners, so every file counts.
+func plainReplacement(fs.FileInfo, fs.FileInfo) bool {
+	return true
+}
+
+// oneName says whether a file has a single name; on Windows, where redit
+// only builds and tests, every file counts.
+func oneName(fs.FileInfo) bool {
+	return true
+}
+
 // openKey opens a key file; Windows, where this version only builds for
 // tests, has no pipes or links in the way the Unix version guards against.
 func openKey(file string) (*os.File, error) {

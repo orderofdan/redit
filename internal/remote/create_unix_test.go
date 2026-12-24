@@ -99,7 +99,7 @@ func TestEditCreateConflict(t *testing.T) {
 				t.Fatal(err)
 			}
 			e.answer(t, "\r")
-			e.waitForScreen(t, output.Conflict([]string{"new.conf"}, 1))
+			e.waitForScreen(t, output.Conflict([]string{"new.conf"}, 1, false))
 			e.answer(t, key)
 			if key == "o" { // written over theirs, not made
 				e.waitForScreen(t, output.Saved("new.conf", core.Repairs{}))

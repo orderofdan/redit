@@ -21,6 +21,23 @@ func ownedBy(info fs.FileInfo, uid int) bool {
 	return ok && int(st.Uid) == uid
 }
 
+// plainReplacement says whether a file put in place of the one redit read
+// is as an editor's save leaves it: one name, so not a hard link to a file
+// elsewhere, and the same owner (RD-74).
+func plainReplacement(now, read fs.FileInfo) bool {
+	a, okNow := now.Sys().(*syscall.Stat_t)
+	b, okRead := read.Sys().(*syscall.Stat_t)
+	return okNow && okRead && oneName(now) && a.Uid == b.Uid
+}
+
+// oneName says whether a file has a single name, so it is not a hard link
+// to a file elsewhere, which FreeBSD and macOS let anyone make to another
+// user's file (RD-74).
+func oneName(info fs.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Nlink == 1
+}
+
 // openKey opens a key file without following a link or waiting on a pipe; a
 // link is errKeyNotFile. Linux and macOS refuse a link with ELOOP, FreeBSD
 // with EMLINK, which an open gives for nothing else (RD-52.3).

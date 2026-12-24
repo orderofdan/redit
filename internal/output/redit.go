@@ -169,15 +169,21 @@ func Unchanged(names []string) string {
 	return "Unchanged: " + List(names) + ". Nothing was written."
 }
 
-// Conflict says files changed on the server since redit opened them, and asks
-// whether to write the edits over them (owner, 2026-12-20). Enter does
-// nothing at this question, so it is not offered. When the session has other
-// files too, it says that O and C are about all of them, since redit writes
-// all of a session's files or none.
-func Conflict(names []string, files int) string {
+// Conflict says files changed on the server since redit opened them, or,
+// when replaced, that one may be another file now, as an editor that saves a
+// new file leaves (RD-74), and asks whether to write the edits over them
+// (owner, 2026-12-20). Enter does nothing at this question, so it is not
+// offered. When the session has other files too, it says that O and C are
+// about all of them, since redit writes all of a session's files or none.
+func Conflict(names []string, files int, replaced bool) string {
 	what := " changed on the server since redit opened it. "
-	if len(names) > 1 {
+	switch {
+	case len(names) > 1 && replaced:
+		what = " changed on the server, or were replaced by other files, since redit opened them. "
+	case len(names) > 1:
 		what = " changed on the server since redit opened them. "
+	case replaced:
+		what = " was replaced by another file on the server since redit opened it. "
 	}
 	switch {
 	case files == 1:
@@ -285,6 +291,17 @@ func LinkAppeared(file string, extra ...string) string {
 		"a link appeared at "+file+" after redit opened it, and redit does not write through it, "+
 			"so nothing was written",
 		"Find out who made it and remove it, then run redit again.",
+		extra...)
+}
+
+// LeadsElsewhere says the name of a file redit opened leads to another file
+// now, through a link changed since or as a hard link, which redit does not
+// write (RD-74).
+func LeadsElsewhere(file string, extra ...string) string {
+	return problem(
+		file+" now leads to another file than the one redit opened, such as through a link changed since, "+
+			"so nothing was written",
+		"Look at what "+file+" leads to now, then run redit again.",
 		extra...)
 }
 

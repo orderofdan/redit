@@ -2,6 +2,7 @@ package remote
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -453,6 +454,11 @@ func TestWriteProblem(t *testing.T) {
 			output.MissingFolder(file, "/etc/gone", output.CopyStays),
 		},
 		{"link appeared", ErrLinkAppeared, output.LinkAppeared(file, output.CopyStays)},
+		{
+			"replaced",
+			fmt.Errorf("%s: %w", file, ErrLeadsElsewhere),
+			output.LeadsElsewhere(file, output.CopyStays),
+		},
 
 		{
 			"created, not removed",

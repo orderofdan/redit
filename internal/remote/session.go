@@ -289,6 +289,7 @@ type target struct {
 	file, shown, name string
 	original          []byte
 	info              os.FileInfo
+	resolved          string // the path the name led to when read, links followed (RD-74)
 	isNew             bool
 }
 
@@ -362,7 +363,16 @@ func readTarget(file string) (target, string) {
 	if err != nil {
 		return target{}, FileProblem(file, err)
 	}
-	return target{file: file, original: original, info: info}, ""
+	// The path the name leads to, which must be the file just read, so a link
+	// changed meanwhile is not taken for it (RD-74).
+	resolved, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		return target{}, FileProblem(file, err)
+	}
+	if at, err := os.Stat(resolved); err != nil || !os.SameFile(at, info) {
+		return target{}, output.LeadsElsewhere(file)
+	}
+	return target{file: file, original: original, info: info, resolved: resolved}, ""
 }
 
 // newFileProblem says why a file that does not exist cannot be created, or
@@ -638,6 +648,8 @@ func (s *session) write(decisions []core.Decision) int {
 					Content:  decision.Content,
 					Original: t.original,
 					New:      t.isNew,
+					Read:     t.info,
+					Resolved: t.resolved,
 				},
 			)
 		} else {
@@ -658,8 +670,8 @@ func (s *session) write(decisions []core.Decision) int {
 // those that existed apart from new ones left empty.
 func (s *session) sayWritten(decisions []core.Decision, changes []Change, unchanged []target) {
 	agreed := map[string]bool{}
-	for _, c := range changes {
-		agreed[c.File] = c.Agreed
+	for i := range changes {
+		agreed[changes[i].File] = changes[i].Agreed
 	}
 	for i, decision := range decisions {
 		switch t := s.targets[i]; {
@@ -697,11 +709,7 @@ func (s *session) writeAll(changes []Change) (int, bool) {
 		}
 		// Write over what each file held when the user was asked, and over
 		// nothing else: a change made during the question is asked about too.
-		for i := range changes {
-			if at := slices.Index(conflict.Files, changes[i].File); at >= 0 {
-				changes[i].Original, changes[i].Agreed = conflict.Holds[at], true
-			}
-		}
+		conflict.Agree(changes)
 	}
 }
 
@@ -715,7 +723,7 @@ func (s *session) askOverwrite(conflict *ConflictError) (int, bool) {
 			names = append(names, t.name)
 		}
 	}
-	s.ed.say(output.Conflict(names, len(s.targets)))
+	s.ed.say(output.Conflict(names, len(s.targets), conflict.Replaced))
 	answer, err := AskConflict(s.ed.TTY, s.ctx.Done())
 	switch {
 	case err != nil:
