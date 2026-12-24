@@ -349,21 +349,34 @@ func StartupNoRedit(host string) string {
 }
 
 // KeyDirOpen says setup did not give host its own key, as other
-// users may change what is in ~/.redit there, and so replace the key or
-// anything setup stages beside it (RD-65.4).
+// users may change what is in ~/.redit or its keys folder there, and so
+// replace the key or anything setup stages beside it (RD-65.4, RD-82).
 func KeyDirOpen(host string) string {
-	return "Skipped: giving " + host + " its key, because other users may change what is in ~/.redit there. Run " +
-		"setup again and agree to make ~/.redit readable only by you."
+	return "Skipped: giving " + host + " its key, because other users may change what is in ~/.redit or its " +
+		"keys folder there. Run setup again and agree to make them readable only by you."
 }
 
-// StartupDirOpen says ~/.redit on host stays open to others, and setup
-// stages the startup file there.
+// StartupDirOpen says ~/.redit or its keys folder on host stays open to
+// others, and setup stages the startup file in ~/.redit (RD-82).
 func StartupDirOpen(host string) string {
 	return startupSkipped(
 		host,
-		"~/.redit there, where setup prepares the file, stays open to other users",
-		"Run setup again and agree to make it readable only by you; then it can set VISUAL and EDITOR.",
+		"~/.redit or its keys folder there, where setup prepares the file, stays open to other users",
+		"Run setup again and agree to make them readable only by you; then it can set VISUAL and EDITOR.",
 	)
+}
+
+// KeptKeyUnusable says a key this computer keeps for host, in file, cannot
+// be used, as other users can read it, so host gets a new key, or uses its
+// other kept key when it has one, and the file is the user's to delete
+// (RD-83).
+func KeptKeyUnusable(host, file string, other bool) string {
+	instead := " gets a new key instead."
+	if other {
+		instead = " uses its other kept key."
+	}
+	return "Skipped: the key kept for " + host + " in " + file + ", because other users can read it; " + host +
+		instead + " Delete " + file + "."
 }
 
 // StartupUnreadable says setup cannot read the startup file on host.

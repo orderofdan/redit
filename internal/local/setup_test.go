@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -79,7 +80,7 @@ func (s aSetup) keyText(t *testing.T) []byte {
 // serverKeyText is web1's own key as the server holds it, which keyText made.
 func (s aSetup) serverKeyText(t *testing.T) []byte {
 	t.Helper()
-	key, err := findServerKey(serverKeysFolder(s.KeyFile), "web1")
+	key, _, err := findServerKey(serverKeysFolder(s.KeyFile), "web1")
 	if err != nil || key == nil {
 		t.Fatalf("web1's key: %v", err)
 	}
@@ -1143,7 +1144,7 @@ func TestSetupCheck(t *testing.T) {
 				s.err,
 			)
 		}
-		if key, _ := findServerKey(serverKeysFolder(s.KeyFile), "web1"); key != nil {
+		if key, _, _ := findServerKey(serverKeysFolder(s.KeyFile), "web1"); key != nil {
 			t.Error("doctor's check kept a key")
 		}
 	})
@@ -1232,7 +1233,7 @@ func TestSetupGivesTheServerItsOwnKey(t *testing.T) {
 		}
 		s.server.answers = []string{probeAnswer("", core.Sum(testProgram), core.DirPrivate), ""}
 		s.Run(t.Context())
-		key, err := findServerKey(serverKeysFolder(s.KeyFile), "web1")
+		key, _, err := findServerKey(serverKeysFolder(s.KeyFile), "web1")
 		switch {
 		case err != nil:
 			t.Fatal(err)
@@ -1260,5 +1261,71 @@ func TestSetupGivesTheServerItsOwnKey(t *testing.T) {
 				)
 			}
 		}
+	}
+}
+
+// A key kept for the host that other users can read is not used: setup and
+// doctor HOST, which runs setup as a check, say so, naming the file to
+// delete, without counting it as a change skipped, and the host gets a new
+// key, or uses its other kept key; keys of other hosts are left alone
+// (RD-83).
+func TestSetupKeptKeyUnusable(t *testing.T) {
+	t.Parallel()
+	keyFile := filepath.Join(t.TempDir(), "key")
+	folder := serverKeysFolder(keyFile)
+	old := bytes.Repeat([]byte{1}, proto.KeySize)
+	other := bytes.Repeat([]byte{2}, proto.KeySize)
+	for host, key := range map[string][]byte{"web1": old, "web2": other} {
+		if err := writeServerKey(folder, host, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shared := serverKeyFile(folder, old)
+	shareWithOthers(t, shared)
+	key, unusable, err := findServerKey(folder, "WEB1")
+	if err != nil || key != nil || !slices.Equal(unusable, []string{shared}) {
+		t.Errorf(
+			"found %x, unusable %q, error %v; want none and the shared file",
+			key,
+			unusable,
+			err,
+		)
+	}
+	for _, check := range []bool{false, true} {
+		var out strings.Builder
+		s := &Setup{Host: "web1", KeyFile: keyFile, Out: &out, Check: check}
+		text, ok := s.serverKeyText()
+		if !ok || strings.Contains(string(text), proto.KeyText(old)) || !s.serverKeyNew ||
+			s.skipped != 0 {
+			t.Errorf(
+				"check %v: setup gives %q, new %v, skipped %d",
+				check,
+				text,
+				s.serverKeyNew,
+				s.skipped,
+			)
+		}
+		if out.String() != output.KeptKeyUnusable("web1", shared, false)+"\n" {
+			t.Errorf("check %v: setup said %q", check, out.String())
+		}
+	}
+	// Once web1 has a new key, the shared file is still said, with the key
+	// that is used.
+	fresh := bytes.Repeat([]byte{3}, proto.KeySize)
+	if err := writeServerKey(folder, "web1", fresh); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	s := &Setup{Host: "web1", KeyFile: keyFile, Out: &out}
+	if text, _ := s.serverKeyText(); string(text) != proto.KeyText(fresh) ||
+		out.String() != output.KeptKeyUnusable("web1", shared, true)+"\n" {
+		t.Errorf("with a new key kept too: setup gives %q, said %q", text, out.String())
+	}
+	if key, unusable, _ := findServerKey(
+		folder,
+		"web2",
+	); !bytes.Equal(key, other) ||
+		unusable != nil {
+		t.Errorf("web2: found %x, unusable %q", key, unusable)
 	}
 }

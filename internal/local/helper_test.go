@@ -997,7 +997,16 @@ func TestReadServerKey(t *testing.T) {
 		})
 	}
 	shareWithOthers(t, serverKeyFile(folder, key))
-	if _, err := readServerKey(folder, id); !errors.Is(err, errKeyNotPrivate) {
-		t.Errorf("a file others can read: %v, want errKeyNotPrivate", err)
+	// Named, so setup can say whose it is, but never with its key (RD-83).
+	if sk, err := readServerKey(
+		folder,
+		id,
+	); !errors.Is(err, errKeyNotPrivate) || sk.key != nil ||
+		sk.host != "web1" {
+		t.Errorf(
+			"a file others can read: %+v, %v; want web1's name, no key and errKeyNotPrivate",
+			sk,
+			err,
+		)
 	}
 }

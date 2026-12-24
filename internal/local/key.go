@@ -183,42 +183,48 @@ var errServerKeyText = errors.New("it does not hold a key and a server's name")
 // one others can read, as this computer's key is.
 func readServerKey(folder, id string) (serverKey, error) {
 	text, shared, err := readKeyText(serverKeyPath(folder, id))
-	switch {
-	case err != nil:
+	if err != nil {
 		return serverKey{}, err
-	case shared:
-		return serverKey{}, errKeyNotPrivate
 	}
 	first, rest, _ := strings.Cut(string(text), "\n")
 	key, err := proto.ParseKey([]byte(first))
 	host := strings.TrimSpace(rest)
-	if err != nil || core.CheckHost(host) != nil || proto.KeyID(key) != id {
+	switch {
+	case err != nil || core.CheckHost(host) != nil || proto.KeyID(key) != id:
 		return serverKey{}, errServerKeyText
+	case shared: // named, so setup can say which server's key it is (RD-83)
+		return serverKey{host: host}, errKeyNotPrivate
 	}
 	return serverKey{key: key, host: host}, nil
 }
 
 // findServerKey finds the key this computer keeps for host, named as setup
 // was given it, in any letter case, as ssh matches it; nil when it keeps
-// none. A file it cannot use is left out, as the helper leaves it out.
-func findServerKey(folder, host string) ([]byte, error) {
+// none. A file it cannot use is left out, as the helper leaves it out, and
+// one for host that others can read is named in unusable (RD-83).
+func findServerKey(folder, host string) (key []byte, unusable []string, err error) {
 	entries, err := os.ReadDir(folder)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("list the server keys: %w", err)
+		return nil, nil, fmt.Errorf("list the server keys: %w", err)
 	}
 	for _, entry := range entries {
 		id, ok := strings.CutSuffix(entry.Name(), ".key")
 		if !ok {
 			continue
 		}
-		if sk, err := readServerKey(folder, id); err == nil && strings.EqualFold(sk.host, host) {
-			return sk.key, nil
+		sk, err := readServerKey(folder, id)
+		switch {
+		case !strings.EqualFold(sk.host, host):
+		case err == nil && key == nil:
+			key = sk.key
+		case errors.Is(err, errKeyNotPrivate):
+			unusable = append(unusable, serverKeyPath(folder, id))
 		}
 	}
-	return nil, nil
+	return key, unusable, nil
 }
 
 // writeServerKey keeps a server's key in folder, made private, in a new

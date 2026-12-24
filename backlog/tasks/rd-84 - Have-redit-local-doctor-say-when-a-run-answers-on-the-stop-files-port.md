@@ -1,7 +1,7 @@
 ---
-id: DRAFT-41
+id: RD-84
 title: Have redit-local doctor say when a run answers on the stop file's port
-status: Draft
+status: To Do
 assignee: []
 created_date: '2026-12-24T05:03:34Z'
 labels: []

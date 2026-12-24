@@ -117,7 +117,7 @@ func TestSetupThroughSSH(t *testing.T) {
 	}
 	// The server holds its own key, which this computer keeps for web1, not
 	// this computer's (RD-67).
-	key, _ := findServerKey(serverKeysFolder(filepath.Join(local, "key")), base.Host)
+	key, _, _ := findServerKey(serverKeysFolder(filepath.Join(local, "key")), base.Host)
 	onServer, _ := readTestFile(filepath.Join(home, ".redit", "keys", "pc.key"))
 	program, _ := readTestFile(filepath.Join(home, ".local", "bin", "redit"))
 	if string(onServer) != proto.KeyText(key) || !bytes.Equal(program, testProgram) {

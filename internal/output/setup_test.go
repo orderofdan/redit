@@ -199,15 +199,32 @@ func TestSetup(t *testing.T) {
 		{
 			"key, ~/.redit open",
 			KeyDirOpen("web1"),
-			"Skipped: giving web1 its key, because other users may change what is in ~/.redit there. Run setup " +
-				"again and agree to make ~/.redit readable only by you.",
+			"Skipped: giving web1 its key, because other users may change what is in ~/.redit or its keys folder " +
+				"there. Run setup again and agree to make them readable only by you.",
 		},
 		{
 			"startup, ~/.redit open",
 			StartupDirOpen("web1"),
-			"Skipped: setting VISUAL and EDITOR on web1, because ~/.redit there, where setup prepares the file, stays " +
-				"open to other users. Run setup again and agree to make it readable only by you; then it can set VISUAL " +
-				"and EDITOR.",
+			"Skipped: setting VISUAL and EDITOR on web1, because ~/.redit or its keys folder there, where setup " +
+				"prepares the file, stays open to other users. Run setup again and agree to make them readable only " +
+				"by you; then it can set VISUAL and EDITOR.",
+		},
+		{
+			"kept key unusable",
+			KeptKeyUnusable(
+				"web1",
+				"/home/u/.local/state/redit/servers/0123456789abcdef.key",
+				false,
+			),
+			"Skipped: the key kept for web1 in /home/u/.local/state/redit/servers/0123456789abcdef.key, because " +
+				"other users can read it; web1 gets a new key instead. Delete " +
+				"/home/u/.local/state/redit/servers/0123456789abcdef.key.",
+		},
+		{
+			"kept key unusable, another kept",
+			KeptKeyUnusable("web1", "/s/0123456789abcdef.key", true),
+			"Skipped: the key kept for web1 in /s/0123456789abcdef.key, because other users can read it; web1 uses " +
+				"its other kept key. Delete /s/0123456789abcdef.key.",
 		},
 		{
 			"startup unreadable",

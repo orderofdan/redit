@@ -227,9 +227,13 @@ func (s *Setup) keys(ctx context.Context) ([]byte, bool) {
 // the one this computer keeps for the server, or a new one, kept only when
 // setup installs it (RD-67), so a check makes nothing.
 func (s *Setup) serverKeyText() ([]byte, bool) {
-	key, err := findServerKey(serverKeysFolder(s.KeyFile), s.Host)
+	key, unusable, err := findServerKey(serverKeysFolder(s.KeyFile), s.Host)
 	if err != nil {
 		return nil, s.fail(output.SetupFailed(s.Host, err))
+	}
+	for _, file := range unusable {
+		// Said, not counted as a change skipped: the key used is fine (RD-83).
+		s.say(output.KeptKeyUnusable(s.Host, file, key != nil))
 	}
 	if key == nil {
 		key = make([]byte, proto.KeySize)
