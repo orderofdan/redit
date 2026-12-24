@@ -1,25 +1,18 @@
 ---
-id: RD-68
-title: Ask which computer when redit cannot prove the connection's
-status: To Do
+id: DRAFT-42
+title: Offer the terminal editor at the which-computer question
+status: Draft
 assignee: []
-created_date: '2026-12-24T06:06:14Z'
+created_date: '2026-12-24T06:57:05Z'
 labels: []
 dependencies: []
-ordinal: 101000
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Owner's choice, 2026-12-24, from the outside review of 2026-12-23. Today, when no socket is proven to be this SSH connection's (inside tmux or screen, or when the ancestor check fails) and one helper passes, redit opens the files there without asking (owner, 2026-12-20). The new default: when the connection is not proven, redit asks which computer even when only one helper answers, naming it, so files never open on another person's screen by surprise; a proven socket is still used without a question. REDIT_CHOOSE_COMPUTER=ask still asks every time; decide whether a value keeps the old behaviour, and record the change in DESIGN.md, SETTINGS.md and a dated Update to the decision or design entry of 2026-12-20.
+From RD-68's review. When redit asks which computer (several answer, or REDIT_CHOOSE_COMPUTER=ask with one unproven), C cancels with no way to the terminal editor, so a user at a computer without redit-local, inside tmux, cannot edit there. Offer it, for example 'or T to use nano here', with the wording pinned in output.
 <!-- SECTION:DESCRIPTION:END -->
-
-## Acceptance Criteria
-<!-- AC:BEGIN -->
-- [ ] #1 With no proven socket and one helper answering, redit asks before opening, naming the computer, and a proven socket is used without a question, tested.
-- [ ] #2 REDIT_CHOOSE_COMPUTER, DESIGN.md, SETTINGS.md and the README describe the new default.
-<!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->

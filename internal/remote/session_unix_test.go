@@ -1629,27 +1629,39 @@ func TestEditOnlyDeadConnectionSocket(t *testing.T) {
 }
 
 // One helper that is not proven to be on the user's computer opens the files
-// and is named; with AskForOne, the user is asked first, even for one.
+// and is named; with AskForOne, as REDIT_CHOOSE_COMPUTER=ask sets, the user
+// is asked first, even for one; a helper proven to be the user's opens them
+// without a question either way (RD-68).
 func TestEditUnprovenComputer(t *testing.T) {
 	t.Parallel()
-	for _, ask := range []bool{false, true} {
+	for _, tt := range []struct {
+		name        string
+		ask, proven bool
+		asked       bool
+		named       string
+	}{
+		{"unproven, asked", true, false, true, ""},
+		{"unproven, by default", false, false, false, "pc"},
+		{"proven", true, true, false, ""},
+	} {
 		h := newFakeHelper(make([]byte, proto.KeySize), "new\n")
 		e := newEditTest(t, h)
-		e.ed.mine = func(net.Conn) bool { return false }
-		e.ed.AskForOne = ask
+		e.ed.mine = func(net.Conn) bool { return tt.proven }
+		e.ed.AskForOne = tt.ask
 		e.start(e.file)
-		if ask {
+		if tt.asked {
 			for _, line := range output.ChooseComputer([]string{"pc"}) {
 				e.waitForScreen(t, line)
 			}
 			e.answer(t, "1")
-			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "", nil, false))
-		} else {
-			e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", "pc", nil, false))
 		}
+		e.waitForScreen(t, output.Opened([]string{"hosts"}, "Fake", tt.named, nil, false))
 		e.answer(t, "c")
 		if status := e.finish(t); status != 1 {
-			t.Errorf("ask %v: status %d, problems %q", ask, status, e.errs.String())
+			t.Errorf("%s: status %d, problems %q", tt.name, status, e.errs.String())
+		}
+		if !tt.asked && strings.Contains(e.screen.String(), "Choose: ") {
+			t.Errorf("%s: asked which computer", tt.name)
 		}
 	}
 }

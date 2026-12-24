@@ -41,3 +41,8 @@ How redit picks a socket is settled (RD-3.5). It connects to every `redit-NAME.s
 ## Update 2026-12-21
 
 Besides `redit-NAME.sock`, `redit` now also connects through `redit-NAME.ID.sock`, a socket `redit-local ssh` forwards for one connection; decision 0008, Update 2026-12-21, has the details (RD-4.5.1).
+
+## Update 2026-12-24, asking when unproven, reconsidered
+
+An outside review recommended that redit ask which computer whenever it cannot prove the connection's, even when only one helper answers. The owner first chose it, then, once it was clear that it asks not only inside tmux or screen but also in a second plain `ssh HOST` window to the same server, whose forward cannot be the proven one, chose to keep the default of 2026-12-20: one helper that answers is used and named in the Opened line, and `REDIT_CHOOSE_COMPUTER=ask` asks even then (RD-68). `redit-local ssh` gives each connection its own proven socket for those who want neither.
+
