@@ -336,7 +336,7 @@ func TestNoFollowOnlyForNew(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if p, err := prepare(link, t.TempDir(), noFollow); err == nil {
+	if p, err := prepare(link, t.TempDir(), noFollow, nil); err == nil {
 		_ = p.f.Close()
 		t.Error("a link was opened without following refused")
 	}
@@ -980,5 +980,102 @@ func TestNoWaitingWhenStopped(t *testing.T) { //nolint:paralleltest // sets floc
 	)
 	if !errors.Is(err, ErrStopped) || waited {
 		t.Errorf("error %v, waiting said %v; want ErrStopped and no waiting", err, waited)
+	}
+}
+
+// A file put in place of the one redit read that is not an editor's save is
+// refused as soon as it is opened, before it is locked, read or copied: a
+// hard link to another file that another program holds a lock on is said to
+// lead elsewhere at once, not waited for (RD-91).
+func TestWriteAllRefusedBeforeLocking(t *testing.T) {
+	t.Parallel()
+	file, change := readChange(t)
+	other := sameBeside(t, file)
+	linkedBy(os.Link)(t, file, other)
+	for _, locked := range []bool{false, true} {
+		if locked {
+			holdLock(t, other)
+		}
+		copies := filepath.Join(t.TempDir(), "copies")
+		if err := WriteAll([]Change{change}, copies, nil, nil); !errors.Is(err, ErrLeadsElsewhere) {
+			t.Errorf("locked %v: error %v, want ErrLeadsElsewhere", locked, err)
+		}
+		// Not even made for a moment: the folder comes with the first copy.
+		if _, err := os.Stat(copies); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("locked %v: the copies folder was made: %v", locked, err)
+		}
+	}
+}
+
+// A folder above the file swapped for a link to another folder between the
+// look and the open, holding a file that passes for an editor's save, is
+// found by the folder's identity: nothing is written there (RD-91).
+func TestWriteAllFolderSwapped(t *testing.T) { //nolint:paralleltest // sets beforeOpen.
+	top := resolvedTemp(t)
+	sub, decoy := filepath.Join(top, "sub"), filepath.Join(top, "decoy")
+	for _, dir := range []string{sub, decoy} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(sub, "file")
+	for _, f := range []string{file, filepath.Join(decoy, "file")} {
+		if err := os.WriteFile(f, []byte("same\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, err := os.Stat(sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeOpen = func(string) {
+		if renameErr := os.Rename(sub, sub+".aside"); renameErr != nil {
+			t.Error(renameErr)
+		}
+		if linkErr := os.Symlink(decoy, sub); linkErr != nil {
+			t.Error(linkErr)
+		}
+	}
+	t.Cleanup(func() { beforeOpen = nil })
+	change := Change{
+		File: file, Content: []byte("new\n"), Original: []byte("same\n"),
+		Read: read, Resolved: file, Folder: folder,
+	}
+	if err = WriteAll([]Change{change}, t.TempDir(), nil, nil); !errors.Is(err, ErrLeadsElsewhere) {
+		t.Errorf("error %v, want ErrLeadsElsewhere", err)
+	}
+	if got := readTestFile(t, filepath.Join(decoy, "file")); got != "same\n" {
+		t.Errorf("the decoy holds %q", got)
+	}
+}
+
+// A record names the path the name led to when redit read the file, so a
+// file reached through a link to its folder is recorded by its real path,
+// which a later run puts the original back into without a link (RD-90).
+func TestRecordedNameThroughAFolderLink(t *testing.T) {
+	t.Parallel()
+	top := resolvedTemp(t)
+	realDir, link := filepath.Join(top, "real"), filepath.Join(top, "link")
+	if err := os.Mkdir(realDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realDir, link); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(realDir, "f")
+	if err := os.WriteFile(file, []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := recordedName(Change{File: filepath.Join(link, "f"), Resolved: file}, info)
+	if err != nil || got != file {
+		t.Errorf("recorded %q, %v; want %q", got, err, file)
 	}
 }

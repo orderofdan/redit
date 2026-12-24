@@ -6,6 +6,8 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- After a crash, the question about a file you edited through a link to its folder names the real file.
+- redit refuses a file put in place of the one you edit in a folder that was itself swapped meanwhile, and no longer copies such a file before refusing it.
 - After you answer R or D about every file of an interrupted write that held the edit, redit also clears the kept copies of that write's untouched files in the same run, rather than leaving them for a later one.
 - redit-local log and history no longer leave lines out when redit-local run moves its log aside at the moment they read it.
 - On Windows, redit-local run no longer fails to write its stop file when redit-local stop, or a second redit-local run, reads the old stop file at the moment the run starts.

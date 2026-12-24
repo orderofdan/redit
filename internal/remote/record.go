@@ -44,7 +44,7 @@ func writeRecords(opened []*pending, changes []Change) error {
 			c.Expect != nil { // nothing to write, or a copy that is not an original
 			continue
 		}
-		file, err := recordedName(c.File, p.info)
+		file, err := recordedName(c, p.info)
 		if err == nil {
 			dev, inode := fileID(p.info)
 			r := core.KeptRecord{
@@ -76,10 +76,20 @@ func writeRecords(opened []*pending, changes []Change) error {
 // recordedName is the file a record names: the absolute name, or the file it
 // leads to when that name is a link, which the write followed, since a later
 // run puts an original back only into a regular file, never through a link
-// (RD-60). Only while that file is the one the write opened: a link pointed
-// elsewhere or removed meanwhile keeps its own name, which the next run sees
-// as changed or gone and offers only D and Enter for.
-func recordedName(file string, opened os.FileInfo) (string, error) {
+// (RD-60). That is the path the name led to when redit read the file, links
+// in its folders followed too (RD-90), or, for a change without one, the
+// link's target found again. Only while that file is the one the write
+// opened: a link pointed elsewhere or removed meanwhile keeps its own name,
+// which the next run sees as changed or gone and offers only D and Enter for.
+func recordedName(c Change, opened os.FileInfo) (string, error) {
+	if c.Resolved != "" {
+		if abs, err := filepath.Abs(c.Resolved); err == nil {
+			if now, err := os.Lstat(abs); err == nil && os.SameFile(now, opened) { // never a link
+				return abs, nil
+			}
+		}
+	}
+	file := c.File
 	abs, err := filepath.Abs(file)
 	if err != nil {
 		return "", fmt.Errorf("name the file: %w", err)

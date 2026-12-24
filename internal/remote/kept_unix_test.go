@@ -22,7 +22,7 @@ import (
 func keptFor(t *testing.T, copies, file, shown, holds string) string {
 	t.Helper()
 	writeOver(t, file, "old\n")
-	p, err := prepare(file, copies, 0)
+	p, err := prepare(file, copies, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestWriteRecords(t *testing.T) {
 	t.Parallel()
 	copies := filepath.Join(t.TempDir(), "copies")
 	file := writeTestFile(t, "old\n")
-	p, err := prepare(file, copies, 0)
+	p, err := prepare(file, copies, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestKeptLinkMovedBeforeTheRecord(t *testing.T) {
 	copies := filepath.Join(t.TempDir(), "copies")
 	target, link := linkedTestFile(t)
 	writeOver(t, target, "old\n")
-	p, err := prepare(link, copies, 0)
+	p, err := prepare(link, copies, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +370,7 @@ func TestCallerReal(t *testing.T) {
 func TestWriteRecordsFails(t *testing.T) {
 	t.Parallel()
 	file := writeTestFile(t, "old\n")
-	p, err := prepare(file, filepath.Join(t.TempDir(), "copies"), 0)
+	p, err := prepare(file, filepath.Join(t.TempDir(), "copies"), 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

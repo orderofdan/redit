@@ -295,8 +295,15 @@ type target struct {
 	file, shown, name string
 	original          []byte
 	info              os.FileInfo
-	resolved          string // the path the name led to when read, links followed (RD-74)
+	at                *readAt // where the name led when read; nil for a new file
 	isNew             bool
+}
+
+// readAt is where a file's name led when redit read it: the path, links
+// followed (RD-74), and that path's folder then (RD-91).
+type readAt struct {
+	resolved string
+	folder   os.FileInfo
 }
 
 // callerReal is the real file behind a caller's copy, or "" for a file the
@@ -375,10 +382,14 @@ func readTarget(file string) (target, string) {
 	if err != nil {
 		return target{}, FileProblem(file, err)
 	}
-	if at, err := os.Stat(resolved); err != nil || !os.SameFile(at, info) {
+	if at, statErr := os.Stat(resolved); statErr != nil || !os.SameFile(at, info) {
 		return target{}, output.LeadsElsewhere(file)
 	}
-	return target{file: file, original: original, info: info, resolved: resolved}, ""
+	folder, err := os.Stat(filepath.Dir(resolved))
+	if err != nil { // only a race at the read: the folder check must not turn off (RD-91)
+		return target{}, FileProblem(file, err)
+	}
+	return target{file: file, original: original, info: info, at: &readAt{resolved, folder}}, ""
 }
 
 // newFileProblem says why a file that does not exist cannot be created, or
@@ -645,22 +656,22 @@ func (s *session) write(decisions []core.Decision) int {
 	var unchanged []target
 	for i, decision := range decisions {
 		t := s.targets[i]
-		if decision.Changed {
-			changes = append(
-				changes,
-				Change{
-					File:     t.file,
-					Shown:    t.callerReal(),
-					Content:  decision.Content,
-					Original: t.original,
-					New:      t.isNew,
-					Read:     t.info,
-					Resolved: t.resolved,
-				},
-			)
-		} else {
+		if !decision.Changed {
 			unchanged = append(unchanged, t)
+			continue
 		}
+		change := Change{
+			File:     t.file,
+			Shown:    t.callerReal(),
+			Content:  decision.Content,
+			Original: t.original,
+			New:      t.isNew,
+			Read:     t.info,
+		}
+		if t.at != nil { // a file that existed (RD-74, RD-91)
+			change.Resolved, change.Folder = t.at.resolved, t.at.folder
+		}
+		changes = append(changes, change)
 	}
 	if status, written := s.writeAll(changes); !written {
 		return status

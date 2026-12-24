@@ -156,6 +156,10 @@ type Change struct {
 	// over a New file that appeared, Read is that file too.
 	Read     os.FileInfo
 	Resolved string
+	// Folder is the folder of Resolved when redit read the file, so a
+	// replacement in a folder swapped for another meanwhile is not taken
+	// for an editor's save (RD-91).
+	Folder os.FileInfo
 }
 
 // ErrReplaced is a file put back from its kept original that is no longer
@@ -462,16 +466,19 @@ func prepareChange(c Change, copies string) (*pending, error) {
 	if isLink(c.File) {
 		return nil, fmt.Errorf("%s: %w", c.File, ErrLinkAppeared)
 	}
-	p, err = prepare(c.File, copies, noFollow)
+	p, err = prepare(c.File, copies, noFollow, func(info os.FileInfo) error {
+		if !oneName(
+			info,
+		) { // a hard link to a file elsewhere, never asked about (RD-74), nor copied (RD-91)
+			return fmt.Errorf("%s: %w", c.File, ErrLeadsElsewhere)
+		}
+		return nil
+	})
 	switch {
 	case err != nil && isLink(c.File): // made a link between the two looks
 		return nil, fmt.Errorf("%s: %w", c.File, ErrLinkAppeared)
 	case err != nil:
 		return nil, err
-	}
-	if !oneName(p.info) { // a hard link to a file elsewhere, never asked about (RD-74)
-		p.letGo()
-		return nil, fmt.Errorf("%s: %w", c.File, ErrLeadsElsewhere)
 	}
 	p.appeared = true
 	p.replaced = c.Read != nil &&
@@ -500,18 +507,36 @@ func prepareRead(c Change, copies string) (*pending, error) {
 	if beforeOpen != nil {
 		beforeOpen(c.File)
 	}
-	p, err := prepare(c.File, copies, 0)
-	if err != nil || c.Read == nil || os.SameFile(p.info, c.Read) {
-		return p, err
+	replaced := false
+	p, err := prepare(c.File, copies, 0, func(info os.FileInfo) error {
+		if c.Read == nil || os.SameFile(info, c.Read) {
+			return nil
+		}
+		if !plainReplacementAt(c, info) {
+			return fmt.Errorf("%s: %w", c.File, ErrLeadsElsewhere)
+		}
+		replaced = true
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	at, err := os.Lstat(c.Resolved)
-	if err != nil || !at.Mode().IsRegular() || !os.SameFile(at, p.info) ||
-		!plainReplacement(p.info, c.Read) {
-		p.letGo()
-		return nil, fmt.Errorf("%s: %w", c.File, ErrLeadsElsewhere)
-	}
-	p.replaced = true
+	p.replaced = replaced
 	return p, nil
+}
+
+// plainReplacementAt says whether a file opened in place of the one redit
+// read is one an editor's save leaves: the regular file at the path read,
+// in the folder that was there then, so one swapped above it is found too,
+// with one name and the read file's owner (RD-74, RD-91).
+func plainReplacementAt(c Change, opened os.FileInfo) bool {
+	at, err := os.Lstat(c.Resolved)
+	if err != nil || !at.Mode().IsRegular() || !os.SameFile(at, opened) ||
+		!plainReplacement(opened, c.Read) {
+		return false
+	}
+	folder, err := os.Stat(filepath.Dir(c.Resolved))
+	return c.Folder == nil || err == nil && os.SameFile(folder, c.Folder)
 }
 
 // beforeOpen is called between a look at a name and its open, in
@@ -525,15 +550,12 @@ func prepareExpected(c Change, copies string) (*pending, error) {
 	if isLink(c.File) {
 		return nil, fmt.Errorf("%s: %w", c.File, ErrReplaced)
 	}
-	p, err := prepare(c.File, copies, noFollow)
-	if err != nil {
-		return nil, err
-	}
-	if !os.SameFile(p.info, c.Expect) {
-		p.letGo()
-		return nil, fmt.Errorf("%s: %w", c.File, ErrReplaced)
-	}
-	return p, nil
+	return prepare(c.File, copies, noFollow, func(info os.FileInfo) error {
+		if !os.SameFile(info, c.Expect) {
+			return fmt.Errorf("%s: %w", c.File, ErrReplaced)
+		}
+		return nil
+	})
 }
 
 // isLink says whether a name is a link now.
@@ -626,8 +648,11 @@ type openFile interface {
 
 // prepare opens a file for writing and keeps a copy of its content, changing
 // nothing in it. A special file is refused before it is opened: opening some
-// devices has effects of its own. The open file is checked again.
-func prepare(file, copies string, flags int) (*pending, error) {
+// devices has effects of its own. The open file is checked again. The
+// function accept, when not nil, is asked about the file opened before
+// anything else is done with it, so one that is not the file wanted is not locked, read or copied,
+// as under sudo a file only root may read would be (RD-91).
+func prepare(file, copies string, flags int, accept func(os.FileInfo) error) (*pending, error) {
 	if info, err := os.Stat(file); err == nil && !info.Mode().IsRegular() && !info.IsDir() {
 		return nil, fmt.Errorf("%s %w", file, ErrNotRegular)
 	}
@@ -635,6 +660,10 @@ func prepare(file, copies string, flags int) (*pending, error) {
 	f, err := os.OpenFile(file, os.O_RDWR|syscall.O_NONBLOCK|flags, 0)
 	if err != nil {
 		return nil, fmt.Errorf("open %s for writing: %w", file, err)
+	}
+	if err = acceptOpened(f, accept); err != nil {
+		_ = f.Close()
+		return nil, err
 	}
 	if err = lockTarget(f); err != nil {
 		_ = f.Close()
@@ -660,11 +689,16 @@ func prepare(file, copies string, flags int) (*pending, error) {
 	}, nil
 }
 
-// letGo closes a file prepare opened, which nothing was written to, and
-// removes its copy.
-func (p *pending) letGo() {
-	p.dropKept()
-	_ = p.f.Close()
+// acceptOpened asks accept, if any, about the file f opened.
+func acceptOpened(f *os.File, accept func(os.FileInfo) error) error {
+	if accept == nil {
+		return nil
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("look at %s: %w", f.Name(), err)
+	}
+	return accept(info)
 }
 
 // restoreTime gives the file its modification time back.
