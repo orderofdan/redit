@@ -43,11 +43,19 @@ func TestNewSession(t *testing.T) {
 	for i, tt := range tests {
 		paths[i] = tt.path
 	}
-	s, err := NewSession(root, paths, sessionTime)
+	s, err := NewSession(root, "web1", paths, sessionTime)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
+	// It says what it is before anything else is in it (RD-70).
+	if a, ok := aboutOf(
+		t,
+		s.Dir,
+	); !ok || !a.Open || a.Host != "web1" ||
+		!slices.Equal(a.Paths, paths) {
+		t.Errorf("the new folder says %+v, %v", a, ok)
+	}
 	if !strings.HasPrefix(filepath.Base(s.Dir), "20261219-153000-") || filepath.Dir(s.Dir) != root {
 		t.Errorf("session folder %s", s.Dir)
 	}
@@ -72,7 +80,7 @@ func TestNewSession(t *testing.T) {
 	if len(seen) != len(tests) {
 		t.Error("two files share a path")
 	}
-	other, err := NewSession(root, paths, sessionTime)
+	other, err := NewSession(root, "", paths, sessionTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +163,7 @@ func TestFillFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "1"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if s, err := fill(dir, []string{"/etc/hosts"}); err == nil {
+	if s, err := fill(dir, "", []string{"/etc/hosts"}); err == nil {
 		_ = s.Close()
 		t.Error("a session was filled over a file named 1")
 	}
@@ -168,6 +176,7 @@ func leaveDropped(t *testing.T, root string, count int) {
 	for i := range count {
 		s, err := NewSession(
 			root,
+			"",
 			[]string{"/etc/hosts"},
 			time.Now().Add(-time.Duration(i)*time.Second),
 		)
@@ -193,12 +202,12 @@ func TestCountDropped(t *testing.T) {
 		t.Errorf("no folder: %d", got)
 	}
 	leaveDropped(t, root, 3)
-	kept, err := NewSession(root, []string{"/etc/hosts"}, now.Add(time.Hour)) // a cancel's
+	kept, err := NewSession(root, "", []string{"/etc/hosts"}, now.Add(time.Hour)) // a cancel's
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = kept.Close()
-	old, err := NewSession(root, []string{"/etc/hosts"}, now.Add(-sessionAge-time.Hour))
+	old, err := NewSession(root, "", []string{"/etc/hosts"}, now.Add(-sessionAge-time.Hour))
 	if err != nil || old.MarkDropped() != nil {
 		t.Fatal("could not leave an old marked folder")
 	}

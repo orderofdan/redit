@@ -184,6 +184,12 @@ func (a *answerReader) read(ctx context.Context) (string, bool) {
 
 func (a *answerReader) stop() { close(a.requests) }
 
+// yes is whether an answer to output.Ask agrees: y or yes, in any case.
+func yes(answer string) bool {
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "y" || answer == "yes"
+}
+
 // key reads this computer's key, or makes it when there is none, or a new one
 // when the file does not hold a key, or makes it private, keeping it, when
 // others can read it (owner, 2026-12-21), each when the user agrees; without
@@ -584,8 +590,7 @@ func (s *Setup) ask(ctx context.Context, change string, counts bool) bool {
 		s.cancelled = true
 		return false
 	}
-	answer = strings.ToLower(strings.TrimSpace(answer))
-	if answer != "y" && answer != "yes" {
+	if !yes(answer) {
 		return false
 	}
 	if counts {

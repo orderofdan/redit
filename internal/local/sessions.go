@@ -3,6 +3,7 @@ package local
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/orderofdan/redit/internal/core"
+	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
 )
 
@@ -32,6 +34,97 @@ type Session struct {
 	Files []string
 	root  *os.Root
 	names []string // each file's name inside the folder, such as 1/hosts
+	about sessionAbout
+}
+
+// aboutFile is the file in a session's folder that says what the session
+// is, for redit-local sessions (RD-70). Each file of a session is in a
+// numbered folder, so no name meets it.
+const aboutFile = "about"
+
+// sessionAbout is what a session's folder says of it: the server its files
+// came from, as the key that passed names it, their paths there, whether it
+// is open now, and why its copies were kept, as a word keptWords gives, or
+// none.
+type sessionAbout struct {
+	Host  string   `json:"host,omitzero"`
+	Paths []string `json:"paths"`
+	Open  bool     `json:"open,omitzero"`
+	Kept  string   `json:"kept,omitzero"`
+}
+
+// keptWords are the words an about file gives for why a session's copies
+// were kept, which stay the same whatever output.KeptBecause's order.
+var keptWords = map[output.KeptBecause]string{
+	output.KeptConnectionEnded: "dropped",
+	output.KeptCancelled:       "cancelled",
+	output.KeptFailed:          "failed",
+	output.KeptStopped:         "stopped",
+	output.KeptNotAllOpened:    "not-all-opened",
+}
+
+// keptWhy is why an about file says a session's copies were kept; false for
+// a word it does not know, or none.
+func keptWhy(word string) (output.KeptBecause, bool) {
+	for why, w := range keptWords {
+		if w == word {
+			return why, true
+		}
+	}
+	return 0, false
+}
+
+// copyName is the name inside a session's folder of the copy of its i'th
+// file, whose path on the server is p.
+func copyName(i int, p string) string {
+	return path.Join(strconv.Itoa(i+1), core.SafeName(path.Base(p)))
+}
+
+// Describe writes what the session is into its folder, under a new name and
+// renamed, so a reader finds it whole or not at all.
+func (s *Session) Describe(a sessionAbout) error {
+	text, err := json.Marshal(a)
+	if err == nil {
+		err = s.root.WriteFile(aboutFile+".new", text, 0o600)
+	}
+	if err == nil {
+		err = s.root.Rename(aboutFile+".new", aboutFile)
+	}
+	if err != nil {
+		return fmt.Errorf("describe the session: %w", err)
+	}
+	s.about = a
+	return nil
+}
+
+// aboutIn reads what a session's folder says of it; false for a folder
+// without it, as one from before RD-70.
+func aboutIn(r *os.Root) (sessionAbout, bool) {
+	text, err := r.ReadFile(aboutFile)
+	var a sessionAbout
+	if err != nil || json.Unmarshal(text, &a) != nil {
+		return sessionAbout{}, false
+	}
+	return a, true
+}
+
+// clearOpen says of every session under root that it is not open, as none
+// is when redit-local run starts; a helper that ended without saying so
+// leaves its sessions marked open.
+func clearOpen(root string) {
+	folders, _ := sessionFolders(root) // RemoveOld, just before, said a folder it cannot list
+	for _, f := range folders {
+		r, err := os.OpenRoot(filepath.Join(root, f.name))
+		if err != nil {
+			continue
+		}
+		if a, ok := aboutIn(r); ok && a.Open {
+			a.Open = false
+			s := &Session{Dir: r.Name(), root: r}
+			_ = s.Describe(a) // a mark left says open; redit-local sessions then leaves it alone
+		}
+		_ = r.Close()
+	}
 }
 
 // NewSession makes a new private folder under root for the files redit sent,
@@ -40,7 +133,7 @@ type Session struct {
 // and the screen reader say the real name, and two files never share a path,
 // even when their names match or differ only in case. A folder left half made
 // by a failure is removed.
-func NewSession(root string, paths []string, now time.Time) (*Session, error) {
+func NewSession(root, host string, paths []string, now time.Time) (*Session, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, fmt.Errorf("make the sessions folder: %w", err)
 	}
@@ -50,7 +143,7 @@ func NewSession(root string, paths []string, now time.Time) (*Session, error) {
 	if err := makePrivateDir(dir); err != nil {
 		return nil, fmt.Errorf("make the session folder: %w", err)
 	}
-	s, err := fill(dir, paths)
+	s, err := fill(dir, host, paths)
 	if err != nil {
 		_ = os.RemoveAll(dir) // the error that matters is the one returned
 		return nil, err
@@ -58,20 +151,24 @@ func NewSession(root string, paths []string, now time.Time) (*Session, error) {
 	return s, nil
 }
 
-// fill opens a new session folder as a root and makes a subfolder per file.
-func fill(dir string, paths []string) (*Session, error) {
+// fill opens a new session folder as a root, says in it that the session is
+// open, before anything else is in it, and makes a subfolder per file.
+func fill(dir, host string, paths []string) (*Session, error) {
 	r, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, fmt.Errorf("open the session folder: %w", err)
 	}
 	s := &Session{Dir: dir, root: r}
+	if err := s.Describe(sessionAbout{Host: host, Paths: paths, Open: true}); err != nil {
+		_ = r.Close()
+		return nil, err
+	}
 	for i, p := range paths {
-		sub := strconv.Itoa(i + 1)
-		if err := r.Mkdir(sub, 0o700); err != nil {
+		if err := r.Mkdir(strconv.Itoa(i+1), 0o700); err != nil {
 			_ = r.Close()
 			return nil, fmt.Errorf("make the session folder: %w", err)
 		}
-		name := path.Join(sub, core.SafeName(path.Base(p)))
+		name := copyName(i, p)
 		s.names = append(s.names, name)
 		s.Files = append(s.Files, filepath.Join(dir, filepath.FromSlash(name)))
 	}

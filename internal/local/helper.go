@@ -380,7 +380,7 @@ func (h *Helper) refusal(s *serving, begun, full bool, names []string, host stri
 // save its copy, so the folder stays, for RemoveOld, and the helper says
 // where the copies are and that nothing is written from them.
 func (h *Helper) open(m proto.Message, paths, names []string) (openSession, error) {
-	s, err := NewSession(h.Sessions, paths, time.Now())
+	s, err := NewSession(h.Sessions, m.Host, paths, time.Now())
 	if err != nil {
 		return openSession{}, err
 	}
@@ -403,8 +403,7 @@ func (h *Helper) open(m proto.Message, paths, names []string) (openSession, erro
 		_ = s.Remove() // a failure leaves the copies for RemoveOld
 		return openSession{}, err
 	case err != nil:
-		_ = s.Close() // the folder stays; only the handle goes
-		h.say(output.HelperKept(names, s.Files, output.KeptNotAllOpened))
+		h.keep(s, names, output.KeptNotAllOpened)
 		return openSession{}, err
 	}
 	return openSession{session: s, editor: editor, closed: closed}, nil
@@ -552,8 +551,7 @@ func (h *Helper) finish(
 		if why == output.KeptConnectionEnded {
 			_ = s.MarkDropped() // unmarked, it is not counted, as the copies stay either way
 		}
-		_ = s.Close() // the folder stays; only the handle goes
-		h.say(output.HelperKept(names, s.Files, why))
+		h.keep(s, names, why)
 		return
 	}
 	removeErr := s.Remove()
@@ -562,6 +560,18 @@ func (h *Helper) finish(
 	if removeErr != nil {
 		h.problemLine(output.HelperNotRemoved(names, s.Dir, removeErr))
 	}
+}
+
+// keep lets go of a session whose copies stay, says in its folder why, and
+// says where they are.
+func (h *Helper) keep(s *Session, names []string, why output.KeptBecause) {
+	kept := s.about
+	kept.Open, kept.Kept = false, keptWords[why]
+	// When this fails the folder still says open, so redit-local sessions
+	// leaves it alone until the next redit-local run starts.
+	_ = s.Describe(kept)
+	_ = s.Close() // the folder stays; only the handle goes
+	h.say(output.HelperKept(names, s.Files, why))
 }
 
 // keptBecause is why a session keeps its copies: redit's outcome, the

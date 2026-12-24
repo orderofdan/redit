@@ -28,8 +28,9 @@ const (
 
 // Main runs redit-local with its arguments and returns its exit status: run,
 // the helper, setup HOST, editor, which chooses the editor, doctor, which
-// checks this computer, doctor HOST, which checks a server too, log, which
-// says the latest lines of run, stop, which stops run, login on or off,
+// checks this computer, doctor HOST, which checks a server too, sessions,
+// which lists, opens or removes kept copies, log, which says the latest lines
+// of run, stop, which stops run, login on or off,
 // which start run at login or stop that, or ssh, which connects as ssh does
 // with a socket of its own, or version, which says which build it is.
 func Main(args []string, in io.Reader, out, errs io.Writer) int {
@@ -49,6 +50,8 @@ func Main(args []string, in io.Reader, out, errs io.Writer) int {
 		return RunLogin(ctx, args[1] == "on", out, errs)
 	case len(args) > 0 && args[0] == "ssh":
 		return RunSSH(ctx, args[1:], in, out, errs)
+	case len(args) > 0 && args[0] == "sessions":
+		return RunSessions(ctx, args[1:], in, out, errs)
 	case len(args) == 1 && args[0] == "log":
 		return RunLog(ctx, out, errs)
 	case len(args) == 1 && args[0] == "editor":
@@ -258,6 +261,7 @@ func Run(ctx context.Context, out, errs io.Writer) int {
 	if oldErr := RemoveOld(h.Sessions, time.Now()); oldErr != nil {
 		h.problemLine(output.OldNotRemoved(h.Sessions, oldErr))
 	}
+	clearOpen(h.Sessions) // none is open yet
 	removeSecret := h.keepStopSecret(stopFileBeside(h.Sessions))
 	defer removeSecret()
 	h.say(output.HelperReady(h.Settings.Port, inTerminal()))

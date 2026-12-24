@@ -195,6 +195,12 @@ func TestHelperSession(t *testing.T) {
 			if string(got) != "a\n" {
 				t.Errorf("the copy holds %q", got)
 			}
+			// The folder says what the session is, for redit-local sessions (RD-70).
+			dir := filepath.Dir(filepath.Dir(copyFile))
+			if a, ok := aboutOf(t, dir); !ok || a.Host != "web1" || !a.Open || a.Kept != "" ||
+				len(a.Paths) != 1 {
+				t.Errorf("while open, the folder says %+v, %v", a, ok)
+			}
 			if err := os.WriteFile(copyFile, []byte("b\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -223,8 +229,17 @@ func TestHelperSession(t *testing.T) {
 			if _, err := os.Stat(copyFile); (err == nil) != tt.kept {
 				t.Errorf("the copy is there: %v, want %v", err == nil, tt.kept)
 			}
+			if tt.kept {
+				if a, ok := aboutOf(
+					t,
+					dir,
+				); !ok || a.Open || a.Kept != keptWords[tt.why] ||
+					a.Host != "web1" {
+					t.Errorf("once kept, the folder says %+v, %v", a, ok)
+				}
+			}
 			// Only a dropped connection marks the folder it leaves (RD-40).
-			mark := filepath.Join(filepath.Dir(filepath.Dir(copyFile)), droppedMark)
+			mark := filepath.Join(dir, droppedMark)
 			if _, err := os.Stat(
 				mark,
 			); (err == nil) != (tt.kept && tt.why == output.KeptConnectionEnded) {

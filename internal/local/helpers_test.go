@@ -26,7 +26,7 @@ import (
 // test ends, so an open folder never blocks the folder's cleanup on Windows.
 func newSession(t *testing.T, paths ...string) *Session {
 	t.Helper()
-	s, err := NewSession(t.TempDir(), paths, sessionTime)
+	s, err := NewSession(t.TempDir(), "", paths, sessionTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,4 +424,15 @@ func (n *notices) all() []notification {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return slices.Clone(n.seen)
+}
+
+// aboutOf reads what a session's folder says of it (RD-70).
+func aboutOf(t *testing.T, dir string) (sessionAbout, bool) {
+	t.Helper()
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close() //nolint:errcheck // read only.
+	return aboutIn(r)
 }

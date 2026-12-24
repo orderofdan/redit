@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -104,5 +105,25 @@ func shareWithOthers(t *testing.T, file string) {
 	//nolint:gosec // G302: a key others can read, as the test needs.
 	if err := os.Chmod(file, 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// redit-local sessions says a sessions folder it cannot list, rather than
+// that none is kept (RD-70).
+func TestSessionsNotRead(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads anything")
+	}
+	root := t.TempDir()
+	//nolint:gosec // G302: a folder that cannot be listed.
+	if err := os.Chmod(root, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	//nolint:gosec // G302: lets the test folder go.
+	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
+	c, out, errs := sessionsFor(t, root, "", "")
+	if status := c.run(t.Context(), nil); status != exitFailed ||
+		!strings.HasPrefix(errs.String(), "Problem: redit-local could not list "+root+" (") {
+		t.Errorf("status %d, said %q, %q", status, out, errs)
 	}
 }
