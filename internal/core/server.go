@@ -20,7 +20,11 @@ const (
 	ServerReditDir  = ".redit"
 	ServerKeysDir   = ServerReditDir + "/keys"
 	ServerCopiesDir = ServerReditDir + "/copies"
-	serverProgram   = ".local/bin/redit"
+	// CopiesLook is the file in the copies folder whose lock a run holds
+	// while it looks at the kept originals, which stays there; its name is
+	// neither a copy's nor a record's (RD-65.1).
+	CopiesLook    = "looking.lock"
+	serverProgram = ".local/bin/redit"
 	// RootCopy is the copy of redit only root may change that the README
 	// gives for sudo visudo and sudo systemctl edit; setup checks it and
 	// never changes it (RD-36).

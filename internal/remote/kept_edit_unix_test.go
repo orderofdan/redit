@@ -329,7 +329,7 @@ func leftInCopies(copies string) []string {
 	entries, _ := os.ReadDir(copies)
 	var left []string
 	for _, entry := range entries {
-		if entry.Name() != lookLock {
+		if entry.Name() != core.CopiesLook {
 			left = append(left, entry.Name())
 		}
 	}

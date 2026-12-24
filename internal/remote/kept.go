@@ -306,7 +306,7 @@ func (ed Editor) offerKept(ctx context.Context) {
 // originals and asks about them, so two runs started together do not each
 // see part of one session's records and word it differently (RD-65.1); a run
 // that finds it locked offers nothing, as another run is asking. The lock is
-// on a file of its own in the folder, lookLock, as NFS locks only a file
+// on a file of its own in the folder, core.CopiesLook, as NFS locks only a file
 // opened for writing; a folder that is not the user's own, or a file system
 // without locks, takes no lock and goes on, and keptWrites reads no such
 // folder anyway.
@@ -315,7 +315,11 @@ func lockCopies(copies string) (*os.File, bool) {
 		return nil, true
 	}
 	//nolint:gosec // G304: a file in redit's own copies folder, checked above.
-	f, err := os.OpenFile(filepath.Join(copies, lookLock), os.O_RDWR|os.O_CREATE|noFollow, 0o600)
+	f, err := os.OpenFile(
+		filepath.Join(copies, core.CopiesLook),
+		os.O_RDWR|os.O_CREATE|noFollow,
+		0o600,
+	)
 	if err != nil {
 		return nil, true
 	}
@@ -329,10 +333,6 @@ func lockCopies(copies string) (*os.File, bool) {
 	}
 	return f, true
 }
-
-// lookLock is the file in the copies folder whose lock a run holds while it
-// looks at the kept originals; its name is neither a copy's nor a record's.
-const lookLock = "looking.lock"
 
 // askKept asks about one kept original and does what the user answers.
 func (ed Editor) askKept(ctx context.Context, l *keptLook) {

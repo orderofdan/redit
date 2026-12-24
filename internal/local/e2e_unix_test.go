@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -121,11 +122,12 @@ func TestEditThroughSSHD(t *testing.T) {
 			if text, err := readTestFile(file); err != nil || string(text) != tt.wantText {
 				t.Errorf("the file holds %q, %v; want %q", text, err, tt.wantText)
 			}
-			if copies, _ := os.ReadDir(
-				filepath.Join(srv.home, ".redit", "copies"),
-			); len(
+			copies, _ := os.ReadDir(filepath.Join(srv.home, ".redit", "copies"))
+			copies = slices.DeleteFunc(
 				copies,
-			) != 0 {
+				func(e os.DirEntry) bool { return e.Name() == core.CopiesLook },
+			)
+			if len(copies) != 0 {
 				t.Errorf("copies of originals were left: %v", copies)
 			}
 		})
