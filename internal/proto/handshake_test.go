@@ -2,10 +2,14 @@ package proto
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -68,8 +72,17 @@ func TestWrongKeyFailsOnBothSides(t *testing.T) {
 func helperReply(key []byte) Message {
 	return Message{
 		Type: TypeChallenge, Version: Version, Challenge: zeroChallenge,
-		Proof: proof(key, helperLabel, zeroChallenge, zeroChallenge),
+		Proof: proof(key, helperLabel, reditChallenge(testKey), zeroChallenge),
 	}
+}
+
+// reditChallenge is the challenge redit with key sends with zeros as its
+// randomness: its key's KeyID, then zeros (RD-67).
+func reditChallenge(key []byte) []byte {
+	challenge := make([]byte, ChallengeSize)
+	id, _ := hex.DecodeString(KeyID(key))
+	copy(challenge, id)
+	return challenge
 }
 
 // redit proves nothing and sends nothing but its hello to a helper with the
@@ -437,57 +450,73 @@ func TestReceiveAdmitted(t *testing.T) {
 	}
 }
 
-// The helper proves with the key the hello names: a server's own, found by
-// its KeyID, which the connection then carries; a KeyID it holds no key for
-// is a wrong key, said before it sends its challenge (RD-67).
+// shakeKeys runs redit's handshake with reditKey against the helper's with
+// keys, over an in-memory connection, and gives each side's error.
+func shakeKeys(
+	t *testing.T,
+	reditKey []byte,
+	keys func(id string) []byte,
+) (reditErr, helperErr error) {
+	t.Helper()
+	reditEnd, helperEnd := net.Pipe()
+	t.Cleanup(func() { _ = reditEnd.Close(); _ = helperEnd.Close() })
+	var wg sync.WaitGroup
+	wg.Go(func() { _, reditErr = HandshakeRedit(reditEnd, reditKey, rand.Reader) })
+	wg.Go(func() { _, helperErr = HandshakeHelperKeys(helperEnd, keys, rand.Reader) })
+	wg.Wait()
+	return reditErr, helperErr
+}
+
+// The helper proves with the key that the KeyID at the start of redit's
+// challenge names: a server's own; for any other, this computer's, as a
+// redit from before per-server keys sends a challenge random throughout; and
+// a key that then does not prove is a wrong key on both sides (RD-67).
 func TestHandshakeHelperKeys(t *testing.T) {
 	t.Parallel()
-	keys := func(id string) ([]byte, bool) {
-		for _, key := range [][]byte{testKey, otherKey} {
-			if id == KeyID(key) {
-				return key, true
-			}
+	third := bytes.Repeat([]byte{3}, KeySize)
+	keys := func(id string) []byte {
+		if id == KeyID(otherKey) {
+			return otherKey
 		}
-		return nil, false
+		return testKey
 	}
-	hello := zeroHello
-	hello.KeyID = KeyID(otherKey)
-	s := newScript(
-		t,
-		hello,
-		Message{Type: TypeProof, Proof: proof(otherKey, reditLabel, zeroChallenge, zeroChallenge)},
-	)
-	c, err := HandshakeHelperKeys(s, keys, zeros{})
-	if err != nil || c.KeyID != KeyID(otherKey) {
-		t.Fatalf("connection %+v, error %v; want the other key's", c, err)
-	}
-	hello.KeyID = "0123456789abcdef"
-	s = newScript(t, hello)
-	if _, err := HandshakeHelperKeys(s, keys, zeros{}); !errors.Is(err, ErrWrongKey) {
-		t.Errorf("an unknown key: %v, want ErrWrongKey", err)
-	}
-	if got := s.sent(t); len(got) != 1 || got[0].Code != CodeWrongKey {
-		t.Errorf("sent %+v; want only the wrong-key error", got)
+	for _, tt := range []struct {
+		name string
+		key  []byte
+		ok   bool
+	}{
+		{"a server's own key", otherKey, true},
+		{"this computer's key", testKey, true},
+		{"a key the helper does not hold", third, false},
+	} {
+		reditErr, helperErr := shakeKeys(t, tt.key, keys)
+		if (reditErr == nil) != tt.ok || (helperErr == nil) != tt.ok {
+			t.Errorf("%s: redit %v, helper %v", tt.name, reditErr, helperErr)
+		}
+		if !tt.ok && (!errors.Is(reditErr, ErrWrongKey) || !errors.Is(helperErr, ErrWrongKey)) {
+			t.Errorf(
+				"%s: redit %v, helper %v; want a wrong key on both",
+				tt.name,
+				reditErr,
+				helperErr,
+			)
+		}
 	}
 }
 
-// KeyID is 16 lowercase hexadecimal digits that differ between keys, and
-// redit names its key in its hello; OneKey finds the one key for its own
-// KeyID and for none, as from a redit before per-server keys, and no other.
+// KeyID is 16 hexadecimal digits that differ between keys, and redit's
+// challenge starts with its key's, the rest random.
 func TestKeyID(t *testing.T) {
 	t.Parallel()
-	if id := KeyID(testKey); !isKeyID(id) || id == KeyID(otherKey) {
+	id := KeyID(testKey)
+	if b, err := hex.DecodeString(id); err != nil || len(b) != keyIDSize || id == KeyID(otherKey) {
 		t.Errorf("KeyID %q", id)
 	}
-	one := OneKey(testKey)
-	for id, want := range map[string]bool{"": true, KeyID(testKey): true, KeyID(otherKey): false} {
-		if _, ok := one(id); ok != want {
-			t.Errorf("OneKey(%q): %v, want %v", id, ok, want)
-		}
-	}
-	h := connect(t, testKey, testKey)
-	if h.reditErr != nil || h.helperErr != nil || h.redit.KeyID != KeyID(testKey) ||
-		h.helper.KeyID != KeyID(testKey) {
-		t.Errorf("redit %+v, helper %+v, errors %v, %v", h.redit, h.helper, h.reditErr, h.helperErr)
+	s := newScript(t)
+	_, _ = HandshakeRedit(s, testKey, rand.Reader) // the script answers nothing
+	sent := s.sent(t)
+	if len(sent) != 1 || hex.EncodeToString(sent[0].Challenge[:keyIDSize]) != id ||
+		bytes.Equal(sent[0].Challenge[keyIDSize:], make([]byte, ChallengeSize-keyIDSize)) {
+		t.Errorf("redit's hello %+v; want its key's id, then random bytes", sent)
 	}
 }

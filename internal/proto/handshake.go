@@ -89,33 +89,26 @@ const (
 // have proved they hold the key.
 type Conn struct {
 	rw io.ReadWriter
-	// KeyID is the key the handshake passed with, as redit named it, or ""
-	// for a redit from before per-server keys, which names none (RD-67).
-	KeyID string
 }
 
-// KeyID names a key without telling it: the first 8 bytes of its SHA-256, as
-// 16 lowercase hexadecimal digits, which redit sends in its hello, before
-// either side has proved anything, so the helper knows which key to prove
-// with; a key cannot be found from it (RD-67).
+// KeyID names a key without telling it: the first 8 bytes of its SHA-256,
+// which redit puts at the start of its challenge, so a helper that keeps a
+// key for each server knows which to prove with, while one that keeps a
+// single key takes them as part of a random challenge, as before (RD-67).
+// A key cannot be found from it.
 func KeyID(key []byte) string {
 	sum := sha256.Sum256(key)
-	return hex.EncodeToString(sum[:8])
+	return hex.EncodeToString(sum[:keyIDSize])
 }
 
-// isKeyID says whether text could be a KeyID.
-func isKeyID(text string) bool {
-	b, err := hex.DecodeString(text)
-	return err == nil && len(b) == 8 && strings.ToLower(text) == text
-}
+// keyIDSize is the bytes of a KeyID at the start of redit's challenge; the
+// rest, 24 bytes, stays random, more than any challenge needs.
+const keyIDSize = 8
 
-// OneKey is the key lookup for a side that holds one key: it finds key for
-// its own KeyID and for none, as from a redit before per-server keys.
-func OneKey(key []byte) func(id string) ([]byte, bool) {
-	own := KeyID(key)
-	return func(id string) ([]byte, bool) {
-		return key, id == "" || id == own
-	}
+// OneKey is the key lookup for a helper that keeps one key: it gives that
+// key whatever the challenge names.
+func OneKey(key []byte) func(id string) []byte {
+	return func(string) []byte { return key }
 }
 
 // Send sends one session message.
@@ -174,7 +167,9 @@ func HandshakeRedit(rw io.ReadWriter, key []byte, random io.Reader) (*Conn, erro
 	if err != nil {
 		return nil, err
 	}
-	hello := Message{Type: TypeHello, Version: Version, Challenge: ours, KeyID: KeyID(key)}
+	id, _ := hex.DecodeString(KeyID(key)) // never fails: KeyID gives hex
+	copy(ours, id)
+	hello := Message{Type: TypeHello, Version: Version, Challenge: ours}
 	err = send(rw, hello, maxHandshakeFrame)
 	if err != nil {
 		return nil, err
@@ -193,7 +188,7 @@ func HandshakeRedit(rw io.ReadWriter, key []byte, random io.Reader) (*Conn, erro
 	if _, err := expect(rw, TypeReady); err != nil {
 		return nil, err
 	}
-	return &Conn{rw: rw, KeyID: hello.KeyID}, nil
+	return &Conn{rw: rw}, nil
 }
 
 // HandshakeHelper runs the helper's side of the handshake on the owner's
@@ -202,22 +197,21 @@ func HandshakeHelper(rw io.ReadWriter, key []byte, random io.Reader) (*Conn, err
 	return HandshakeHelperKeys(rw, OneKey(key), random)
 }
 
-// HandshakeHelperKeys is HandshakeHelper with the key the hello names, which
-// keys finds: a server's own key, or this computer's (RD-67). A key it does
-// not find is a wrong key, said as such, as a key that does not prove is.
+// HandshakeHelperKeys is HandshakeHelper with the key that keys gives for
+// the KeyID at the start of redit's challenge: a server's own, or this
+// computer's for any other, as a redit from before per-server keys sends a
+// challenge that is random throughout (RD-67). A key that does not prove is
+// a wrong key, whichever it was.
 func HandshakeHelperKeys(
 	rw io.ReadWriter,
-	keys func(id string) ([]byte, bool),
+	keys func(id string) []byte,
 	random io.Reader,
 ) (*Conn, error) {
 	hello, err := receiveFirst(rw, TypeHello)
 	if err != nil {
 		return nil, err
 	}
-	key, found := keys(hello.KeyID)
-	if !found {
-		return nil, refuseKey(rw)
-	}
+	key := keys(hex.EncodeToString(hello.Challenge[:keyIDSize]))
 	ours, err := newChallenge(key, random)
 	if err != nil {
 		return nil, err
@@ -242,7 +236,7 @@ func HandshakeHelperKeys(
 	if err := send(rw, Message{Type: TypeReady}, maxHandshakeFrame); err != nil {
 		return nil, err
 	}
-	return &Conn{rw: rw, KeyID: hello.KeyID}, nil
+	return &Conn{rw: rw}, nil
 }
 
 // newChallenge checks the key and reads a fresh challenge.
