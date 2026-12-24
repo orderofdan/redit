@@ -1,11 +1,11 @@
 ---
 id: RD-65
 title: Smaller fixes from the outside review of 2026-12-23
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-24T00:22:54Z'
-updated_date: '2026-12-24T03:16:08Z'
+updated_date: '2026-12-24T05:46:26Z'
 labels: []
 dependencies: []
 ordinal: 90000
@@ -19,7 +19,7 @@ The findings of the outside review of 2026-12-23 that were checked against the c
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every subtask is done or explained.
+- [x] #1 Every subtask is done or explained.
 <!-- AC:END -->
 
 ## Definition of Done
@@ -32,3 +32,9 @@ The findings of the outside review of 2026-12-23 that were checked against the c
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The eight smaller fixes from the outside review of 2026-12-23 are done: one run at a time looks at kept originals (RD-65.1), the cut-off question says another program may have changed the file (RD-65.2), the first read of a file is bounded (RD-65.3), setup's staging names cannot be redirected and the key never goes into an open ~/.redit (RD-65.4), the SSH config is put back only while it holds setup's write (RD-65.5), the helper keeps listening after running out of file handles and a port change cannot strand it (RD-65.6), old session folders go while the helper runs and doctor counts them (RD-65.7), and the sshd timer removes only its own drop-in (RD-65.8). Follow-ups are drafts 35 to 41.
+<!-- SECTION:FINAL_SUMMARY:END -->

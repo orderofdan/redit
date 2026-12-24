@@ -36,7 +36,8 @@ try-reload-or-restart) [ ! -e "$d/reloadfails" ] ;;
 stop) [ ! -e "$d/stopfails" ] ;;
 esac
 `,
-	"systemd-run": "#!/bin/sh\nd=$(dirname \"$0\")/..; echo \"systemd-run $*\" >> \"$d/log\"; [ ! -e \"$d/runfails\" ]\n",
+	"systemd-run": "#!/bin/sh\nd=$(dirname \"$0\")/..; echo \"systemd-run $*\" >> \"$d/log\"; " +
+		"for a; do last=$a; done; printf '%s' \"$last\" > \"$d/timer\"; [ ! -e \"$d/runfails\" ]\n",
 	"runuser": "#!/bin/sh\necho \"runuser $*\" >> \"$(dirname \"$0\")/../log\"\n" +
 		"while [ \"$1\" != -- ]; do shift; done; shift; exec \"$@\"\n",
 	"sudo": "#!/bin/sh\nexec \"$@\"\n",
@@ -59,10 +60,10 @@ type unlinkCase struct {
 // unlinkRun runs the root script, through UnlinkCommand and the fake sudo,
 // with the fakes in a folder of its own, as c says. It gives what the script
 // said, "kept" when the drop-in is there after, "proof left" when the proof
-// file is, and the log.
-func unlinkRun(t *testing.T, c unlinkCase) (said []string, log string) {
+// file is, and the log, and the folder it ran in.
+func unlinkRun(t *testing.T, c unlinkCase) (said []string, log, dir string) {
 	t.Helper()
-	dir := t.TempDir()
+	dir = t.TempDir()
 	bin := filepath.Join(dir, "bin")
 	for _, folder := range []string{bin, filepath.Join(dir, "sshd_config.d")} {
 		if err := os.Mkdir(folder, 0o700); err != nil {
@@ -154,14 +155,14 @@ func unlinkRun(t *testing.T, c unlinkCase) (said []string, log string) {
 		said = append(said, "kept")
 		text, _ := os.ReadFile(step.DropIn)
 		if info.Size() > 0 &&
-			(string(text) != UnlinkDropInText("bob") || info.Mode().Perm() != 0o644) {
+			(string(text) != unlinkOwn(step.Nonce)+"\n"+UnlinkDropInText("bob") || info.Mode().Perm() != 0o644) {
 			t.Errorf("the drop-in is %q, mode %v", text, info.Mode().Perm())
 		}
 	}
 	if _, err := os.Stat(step.OKFile); err == nil {
 		said = append(said, "proof left")
 	}
-	return said, string(logged)
+	return said, string(logged), dir
 }
 
 // The root script adds the drop-in only where sshd does not already replace
@@ -263,7 +264,7 @@ func TestUnlinkScript(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			said, log := unlinkRun(t, tt.c)
+			said, log, _ := unlinkRun(t, tt.c)
 			if strings.Join(said, "; ") != strings.Join(tt.said, "; ") {
 				t.Errorf("said %q, want %q", said, tt.said)
 			}
@@ -279,5 +280,55 @@ func TestUnlinkScript(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The timer that undoes the change removes the drop-in and reloads sshd only
+// while the drop-in holds its run's own line, so it never removes one a
+// later run, with its own line, or an administrator wrote meanwhile
+// (RD-65.8).
+func TestUnlinkTimerOwnOnly(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, text string
+		removes    bool
+	}{
+		{"its own", "", true},
+		{"a later run's", unlinkOwn("fedcba9876543210") + "\n" + UnlinkDropInText("bob"), false},
+		{"an administrator's", UnlinkDropInText("bob"), false},
+	} {
+		_, log, dir := unlinkRun(t, unlinkCase{login: true, systemd: true})
+		record := filepath.Join(dir, "timer")
+		timer, err := os.ReadFile(record) //nolint:gosec // G304: the fake's own record.
+		if err != nil {
+			t.Fatal(err)
+		}
+		dropIn := filepath.Join(dir, "sshd_config.d", "90-redit-bob.conf")
+		if tt.text != "" {
+			if err := os.WriteFile(dropIn, []byte(tt.text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		//nolint:gosec // G204: the timer's command, from the script under test.
+		cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", string(timer))
+		cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: the timer's command: %v: %s", tt.name, err, out)
+		}
+		if _, err := os.Stat(dropIn); (err == nil) == tt.removes {
+			t.Errorf("%s: the drop-in is there: %v", tt.name, err == nil)
+		}
+		logFile := filepath.Join(dir, "log")
+		after, _ := os.ReadFile(logFile) //nolint:gosec // G304: the fakes' own log.
+		reload := "systemctl try-reload-or-restart ssh"
+		if reloads := strings.Count(
+			string(after),
+			reload,
+		) - strings.Count(
+			log,
+			reload,
+		); (reloads == 1) != tt.removes {
+			t.Errorf("%s: %d more reloads", tt.name, reloads)
+		}
 	}
 }

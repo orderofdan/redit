@@ -119,7 +119,10 @@ func UnlinkStepFor(user, nonce, okFile string, wait int) UnlinkStep {
 }
 
 // unlinkScript is the root script; UnlinkScript fills in each @NAME@. It
-// arms the timer that undoes the change before it writes anything, and its
+// arms the timer that undoes the change, only while the drop-in holds this
+// run's own line (unlinkOwn), before it writes anything; the timer's command
+// must hold no $ once the script's own double quotes have expanded it, since
+// systemd-run expands $ in its arguments itself; and its
 // trap undoes what was done when the connection drops or the user stops it.
 // The drop-in is created only where nothing is, and kept only when sshd -t
 // passes, sshd -T says yes for the user and the same as before for another
@@ -142,11 +145,11 @@ if [ -e "$f" ] || [ -L "$f" ]; then say @OVERRIDDEN@; exit 3; fi
 if [ ! -d "$d" ] || ! grep -qi '^[[:space:]]*Include[[:space:]].*sshd_config\.d' @MAIN@; then say @NODIR@; exit 3; fi
 if systemctl is-active --quiet ssh.service; then unit=ssh; elif systemctl is-active --quiet sshd.service; then unit=sshd; else say @NOSYSTEMD@; exit 5; fi
 before=$(others)
-if ! systemd-run --quiet --on-active=@UNDO@ --unit="$timer" /bin/sh -c "rm -f '$f'; systemctl try-reload-or-restart $unit"; then say @FAILED@; exit 4; fi
+if ! systemd-run --quiet --on-active=@UNDO@ --unit="$timer" /bin/sh -c "if grep -qxF '@OWN@' '$f'; then rm -f '$f'; systemctl try-reload-or-restart $unit; fi"; then say @FAILED@; exit 4; fi
 umask 022
 if ! (set -C; : > "$f"); then undo; say @FAILED@; exit 4; fi
 wrote=1
-if ! printf '%s' @TEXT@ > "$f"; then undo; say @FAILED@; exit 4; fi
+if ! printf '%s\n%s' '@OWN@' @TEXT@ > "$f"; then undo; say @FAILED@; exit 4; fi
 if ! "$sshd" -t; then undo; say @INVALID@; exit 4; fi
 if ! on || [ "$(others)" != "$before" ]; then undo; say @OVERRIDDEN@; exit 3; fi
 reloaded=1
@@ -163,6 +166,14 @@ while [ $i -lt @WAIT@ ]; do
 done
 undo; say @UNDONE@; exit 6
 `
+
+// unlinkOwn is the comment line the root script writes first into the
+// drop-in, naming its run, so the timer that undoes the change removes the
+// drop-in only while it is this run's, not one a later run or an
+// administrator wrote meanwhile (RD-65.8).
+func unlinkOwn(nonce string) string {
+	return "# Added by redit-local setup, run " + nonce
+}
 
 // UnlinkScript is the shell script setup runs as root through sudo to add
 // the drop-in safely; a change that stopped new logins undoes itself. It
@@ -224,6 +235,8 @@ func unlinkValues(u UnlinkStep) []string {
 		ShellQuote(UnlinkDropInText(u.User)),
 		"@NONCE@",
 		u.Nonce,
+		"@OWN@",
+		unlinkOwn(u.Nonce),
 		"@WAIT@",
 		strconv.Itoa(u.Wait),
 		"@UNDO@",

@@ -39,3 +39,8 @@ The first version used one file, `/etc/ssh/sshd_config.d/90-redit.conf`, holding
 ## Update 2026-12-22, Linux servers only (RD-52)
 
 With redit on macOS and FreeBSD servers too, setup offers the change through sudo on Linux only, where systemd runs sshd and the timer can undo it. On macOS it gives the lines for the user's drop-in, which macOS's sshd reads and starts for each connection, so the next connection takes it; on FreeBSD, whose sshd reads no drop-ins, the lines for the end of `/etc/ssh/sshd_config` and `service sshd reload`. The probe also counts the user's Match line in the main file, so doctor sees a change made that way.
+
+## Update 2026-12-24, the timer removes only its own drop-in
+
+An outside review found that the timer removed the drop-in by its path alone, so a timer left by a run killed without its trap could remove a drop-in that a later run, or an administrator, wrote within its three minutes. The drop-in now starts with a comment line naming its run, "# Added by redit-local setup, run NONCE", and the timer removes it and reloads sshd only while that line is there (RD-65.8). The lines setup shows and sshd reads are unchanged. The worst case before was the state before setup when a later run wrote the drop-in, or the loss of an administrator's own file at that path; the window is narrow, and the check is cheap.
+
