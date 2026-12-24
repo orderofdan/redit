@@ -195,16 +195,74 @@ func logLinesFor(command string, errs io.Writer) (file string, lines []string, o
 }
 
 // readLog reads the log's older and current parts; a part that is not there
-// is empty.
+// is empty. A running redit-local run moves the current part aside when it
+// grows too large, and a move between the two reads would leave its lines out, so the
+// reads are made again, a few times at most, when the current part read is
+// not the one that was there before the older was read (RD-87).
 func readLog(file string) (older, newer []byte, err error) {
-	for _, part := range []struct {
-		name string
-		text *[]byte
-	}{{file + ".1", &older}, {file, &newer}} {
-		*part.text, err = os.ReadFile(part.name)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, nil, fmt.Errorf("read %s: %w", part.name, err)
+	for range logReads {
+		before := openedInfo(file)
+		if older, _, err = readLogPart(file + ".1"); err != nil {
+			return nil, nil, err
+		}
+		if betweenLogReads != nil {
+			betweenLogReads()
+		}
+		var now os.FileInfo
+		if newer, now, err = readLogPart(file); err != nil {
+			return nil, nil, err
+		}
+		// A current part gone or another one since was moved aside; one
+		// not there at first was being made, with its lines in the older.
+		if before == nil || now != nil && os.SameFile(before, now) {
+			break
 		}
 	}
 	return older, newer, nil
+}
+
+// logReads is how many times readLog reads the log's parts at most, should
+// redit-local run move one aside each time.
+const logReads = 3
+
+// betweenLogReads is called between readLog's reads of the older and the
+// current part; only tests set it, to move the log aside as a run could.
+var betweenLogReads func()
+
+// openedInfo is the file at name as an open handle sees it, so that on
+// Windows, where a FileInfo from os.Stat finds its file by name only when it
+// is compared, it still names the file that was there; nil when none is.
+func openedInfo(name string) os.FileInfo {
+	f, err := os.Open(name) //nolint:gosec // G304: redit-local's own log, at its fixed place.
+	if err != nil {
+		return nil
+	}
+	defer f.Close() //nolint:errcheck // read only.
+	info, err := f.Stat()
+	if err != nil {
+		return nil
+	}
+	return info
+}
+
+// readLogPart reads one part of the log and gives the file it read, or
+// nothing for a part that is not there.
+func readLogPart(name string) ([]byte, os.FileInfo, error) {
+	f, err := os.Open(name) //nolint:gosec // G304: redit-local's own log, at its fixed place.
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("read %s: %w", name, err)
+	}
+	defer f.Close() //nolint:errcheck // read only.
+	info, err := f.Stat()
+	if err != nil {
+		return nil, nil, fmt.Errorf("read %s: %w", name, err)
+	}
+	text, err := io.ReadAll(f)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read %s: %w", name, err)
+	}
+	return text, info, nil
 }

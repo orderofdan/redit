@@ -215,3 +215,55 @@ func TestAppendLogTogether(t *testing.T) {
 		t.Errorf("the log holds %q", text)
 	}
 }
+
+// A log moved aside between readLog's two reads, as redit-local run does when
+// it grows too large, is read again, so no line is left out, also when the
+// new current part is not made yet; a log moved aside at every read is read
+// a few times at most (RD-87).
+func TestReadLogMovedAside(t *testing.T) { //nolint:paralleltest // sets betweenLogReads.
+	for _, tt := range []struct {
+		name         string
+		makeNew      bool
+		always       bool
+		older, newer string
+	}{
+		{"made again", true, false, "b\n", "c\n"},
+		{"not made yet", false, false, "b\n", ""},
+		{"moved at every read", true, true, "", ""},
+	} {
+		file := filepath.Join(t.TempDir(), "redit-local.log")
+		writeFiles(t, map[string]string{file + ".1": "a\n", file: "b\n"})
+		moves := 0
+		betweenLogReads = func() {
+			if moves > 0 && !tt.always {
+				return
+			}
+			moves++
+			if err := os.Rename(file, file+".1"); err != nil {
+				t.Error(err)
+			}
+			if tt.makeNew {
+				writeFiles(t, map[string]string{file: "c" + strconv.Itoa(moves) + "\n"})
+			}
+		}
+		older, newer, err := readLog(file)
+		betweenLogReads = nil
+		switch {
+		case err != nil:
+			t.Errorf("%s: %v", tt.name, err)
+		case tt.always:
+			if moves != logReads {
+				t.Errorf("%s: read %d times, want %d", tt.name, moves, logReads)
+			}
+		case string(older) != tt.older || string(newer) != strings.ReplaceAll(tt.newer, "c", "c1"):
+			t.Errorf(
+				"%s: read %q and %q, want %q and %q",
+				tt.name,
+				older,
+				newer,
+				tt.older,
+				tt.newer,
+			)
+		}
+	}
+}
