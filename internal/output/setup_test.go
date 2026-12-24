@@ -210,6 +210,13 @@ func TestSetup(t *testing.T) {
 				"by you; then it can set VISUAL and EDITOR.",
 		},
 		{
+			"config block ignored",
+			ConfigBlockIgnored("/home/u/.ssh/config", "web1"),
+			"Problem: ssh does not use setup's lines for web1 in /home/u/.ssh/config, though they are there. " +
+				"Check that /home/u/.ssh/config is the config this ssh reads, and that no earlier line in it turns " +
+				"forwarding off for web1.",
+		},
+		{
 			"kept key unusable",
 			KeptKeyUnusable(
 				"web1",

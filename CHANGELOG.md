@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- redit-local setup ends with a problem, rather than saying the server is set up, when its lines are in your SSH config but ssh ignores them, as after another program changed the config.
 - Two redit-local runs started at the same moment no longer both serve your sessions folder, and redit-local sessions open no longer races the hourly removal of old sessions.
 - After a crash, the question about a file you edited through a link to its folder names the real file.
 - redit refuses a file put in place of the one you edit in a folder that was itself swapped meanwhile, and no longer copies such a file before refusing it.

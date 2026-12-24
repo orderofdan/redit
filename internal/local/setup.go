@@ -56,8 +56,11 @@ type Setup struct {
 	cancelled    bool   // the user stopped setup at a question
 	afterEnd     string // a line said after setup's last line, or "" for none
 	skipped      int    // in a check, changes setup cannot make, said as Skipped lines
-	needed       int    // changes to the server and the config listed
-	agreed       int    // of those, the ones agreed to
+	// forwardIgnored is setup's block already in the config, which ssh does
+	// not use (RD-95).
+	forwardIgnored bool
+	needed         int // changes to the server and the config listed
+	agreed         int // of those, the ones agreed to
 }
 
 // Run prepares the server and returns setup's exit status.
@@ -93,6 +96,7 @@ func (s *Setup) Run(ctx context.Context) int {
 	if !ok {
 		return exitFailed
 	}
+	s.checkForward(ctx, config)
 	install := s.planServer(ctx, probe, keyText, program)
 	config.agreed = config.changed && s.ask(ctx, config.question, true)
 	if s.cancelled || ctx.Err() != nil {
@@ -534,6 +538,8 @@ func (s *Setup) apply(ctx context.Context, in core.Install, config configChange)
 	case s.Check:
 		s.say(output.DoctorServerReady(s.Host))
 		return exitOK
+	case s.needed == 0 && s.forwardIgnored:
+		return s.problem(output.ConfigBlockIgnored(s.ConfigFile, s.Host))
 	case s.needed == 0:
 		s.say(output.SetupUnchanged(s.Host))
 		s.sayAfterEnd()
@@ -558,9 +564,19 @@ func (s *Setup) apply(ctx context.Context, in core.Install, config configChange)
 	if config.agreed && !s.writeConfig(ctx, config) {
 		return exitFailed
 	}
-	if s.agreed < s.needed {
+	return s.end(config)
+}
+
+// end says how setup ended once the agreed changes are made: a problem when
+// the server is set up but ssh ignores setup's lines (RD-95), otherwise done,
+// or done in part.
+func (s *Setup) end(config configChange) int {
+	switch {
+	case s.forwardIgnored:
+		return s.problem(output.ConfigBlockIgnored(s.ConfigFile, s.Host))
+	case s.agreed < s.needed:
 		s.say(output.SetupPartly(s.Host))
-	} else {
+	default:
 		s.say(output.SetupDone(s.Host, config.tagged))
 	}
 	s.sayAfterEnd()
@@ -626,6 +642,25 @@ func (s *Setup) fail(line string) bool {
 	return false
 }
 
+// checkForward checks, when setup's block for the host is already in the SSH
+// config, that ssh still forwards the socket, as another program may have
+// changed the config since so that ssh ignores the block; setup then ends
+// with a problem rather than say all is set up (RD-95). A check, redit-local
+// doctor HOST, leaves it to doctor's own look at the forward, which says it.
+// An ssh that cannot read the config is left to the other checks.
+func (s *Setup) checkForward(ctx context.Context, c configChange) {
+	if c.changed || s.Check {
+		return // writeConfig checks it once written
+	}
+	resolved, err := s.Resolve(ctx, s.Host)
+	s.forwardIgnored = err == nil && ctx.Err() == nil && !forwardsSocket(resolved, c.socket)
+}
+
+// forwardsSocket says whether what ssh -G prints forwards socket.
+func forwardsSocket(resolved, socket string) bool {
+	return strings.Contains(resolved, "\nremoteforward "+socket+" ")
+}
+
 // writeConfig writes the SSH config, after checking nothing changed it since
 // setup read it and keeping a private copy of it, then checks with ssh -G
 // that ssh reads it and the forward is there; on any failure or a stop it
@@ -660,7 +695,7 @@ func (s *Setup) writeConfig(ctx context.Context, c configChange) bool {
 		undo.line, undo.why, undo.stopped = output.SetupStoppedBeforeConfig(
 			s.Host,
 		), output.WhyStopped, true
-	case resolveErr == nil && strings.Contains(resolved, "\nremoteforward "+c.socket+" "):
+	case resolveErr == nil && forwardsSocket(resolved, c.socket):
 		removeCopy(backup)
 		return true
 	case resolveErr == nil:

@@ -155,31 +155,67 @@ func TestSetupSharedKey(t *testing.T) {
 }
 
 // A server and config already set up need nothing, and nothing is asked;
-// a check, redit-local doctor HOST, says the server is ready.
+// a check, redit-local doctor HOST, says the server is ready. Setup's lines
+// there that ssh ignores make setup end with that problem; a check leaves it
+// to doctor's look at the forward, and an ssh -G that fails to other checks
+// (RD-95).
 func TestSetupUnchanged(t *testing.T) {
 	t.Parallel()
-	for check, want := range map[bool]string{
-		false: output.SetupUnchanged("web1"),
-		true:  output.DoctorUnlink("web1", "bob", core.UnlinkYes, true) + "\n" + output.DoctorServerReady("web1"),
+	ready := output.DoctorUnlink(
+		"web1",
+		"bob",
+		core.UnlinkYes,
+		true,
+	) + "\n" + output.DoctorServerReady(
+		"web1",
+	) + "\n"
+	for _, tt := range []struct {
+		name      string
+		check     bool
+		resolved  string // what ssh -G prints; "" keeps the usual answer
+		resolveOK bool
+		status    int
+		out, errs string
+	}{
+		{"set up", false, "", true, exitOK, output.SetupUnchanged("web1") + "\n", ""},
+		{"set up, a check", true, "", true, exitOK, ready, ""},
+		{"lines ignored", false, "\nuser bob\n", true, exitFailed, "", "ignored"},
+		{"lines ignored, a check", true, "\nuser bob\n", true, exitOK, ready, ""},
+		{"ssh -G fails", false, "\n", false, exitOK, output.SetupUnchanged("web1") + "\n", ""},
 	} {
-		s := newSetup(t, "", &scripted{})
-		s.Check = check
-		key := s.keyText(t)
-		s.server.answers = []string{
-			probeAnswer(core.Sum(key), core.Sum(testProgram), core.DirPrivate),
-		}
-		config, _, _ := core.SetHostBlock("", "web1", []string{forward}, false)
-		s.config(t, config)
-		if s.Run(t.Context()) != exitOK || s.out.String() != want+"\n" ||
-			len(s.server.scripts) != 1 {
-			t.Errorf(
-				"check %v: said %q, errors %q, %d scripts",
-				check,
-				s.out,
-				s.err,
-				len(s.server.scripts),
-			)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := newSetup(t, "", &scripted{})
+			s.Check = tt.check
+			key := s.keyText(t)
+			s.server.answers = []string{
+				probeAnswer(core.Sum(key), core.Sum(testProgram), core.DirPrivate),
+			}
+			config, _, _ := core.SetHostBlock("", "web1", []string{forward}, false)
+			s.config(t, config)
+			if tt.resolved != "" {
+				s.Resolve = func(context.Context, string) (string, error) {
+					if !tt.resolveOK {
+						return "", errors.New("ssh: no such config")
+					}
+					return tt.resolved, nil
+				}
+			}
+			errs := tt.errs
+			if errs == "ignored" {
+				errs = output.ConfigBlockIgnored(s.ConfigFile, "web1") + "\n"
+			}
+			if got := s.Run(t.Context()); got != tt.status || s.out.String() != tt.out ||
+				s.err.String() != errs || len(s.server.scripts) != 1 {
+				t.Errorf(
+					"status %d, said %q, errors %q, %d scripts",
+					got,
+					s.out,
+					s.err,
+					len(s.server.scripts),
+				)
+			}
+		})
 	}
 }
 

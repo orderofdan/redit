@@ -596,12 +596,24 @@ func ConfigRestored(file, said string) string {
 	)
 }
 
+// ConfigBlockIgnored says setup's lines for host are in the SSH config, but
+// ssh does not use them, so it forwards no socket there (RD-95).
+func ConfigBlockIgnored(file, host string) string {
+	return problem("ssh does not use setup's lines for "+host+" in "+file+", though they are there",
+		checkConfig(file, host)+".")
+}
+
+// checkConfig is what to check when ssh does not use setup's lines.
+func checkConfig(file, host string) string {
+	return "Check that " + file + " is the config this ssh reads, and that no earlier line in it turns " +
+		"forwarding off for " + host
+}
+
 // ConfigNotUsed says ssh reads its settings for the host without setup's
 // lines, so setup put the old config back.
 func ConfigNotUsed(file, host string) string {
 	return problem(
 		"ssh reads its settings for "+host+" without setup's lines in "+file+", so setup put the old one back",
-		"Check that "+file+" is the config this ssh reads, and that no earlier line in it turns forwarding off for "+
-			host+", then run setup again.",
+		checkConfig(file, host)+", then run setup again.",
 	)
 }

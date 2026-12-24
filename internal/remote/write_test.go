@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
+	"github.com/orderofdan/redit/internal/testutil"
 )
 
 func TestWriteInPlace(t *testing.T) {
@@ -723,5 +725,33 @@ func TestOpenProblemReported(t *testing.T) {
 		if got := OpenProblem(names, &proto.RemoteError{Code: code}); got != want {
 			t.Errorf("%s: %q, want %q", code, got, want)
 		}
+	}
+}
+
+// The lock wait and redit's own timeouts that SECURITY.md and DESIGN.md
+// quote are the ones the code has (RD-94).
+func TestDocTimes(t *testing.T) {
+	t.Parallel()
+	seconds := func(d time.Duration) int { return int(d / time.Second) }
+	for name, phrases := range map[string][]string{
+		"SECURITY.md": {fmt.Sprintf("A lock held by another program is waited on for %d seconds", seconds(lockWait))},
+		"docs/DESIGN.md": {
+			fmt.Sprintf("redit tries again for up to %d seconds", seconds(lockWait)),
+			fmt.Sprintf("It waits %d seconds for a socket to accept and %d seconds for the handshake",
+				seconds(dialTimeout), seconds(handshakeTimeout)),
+		},
+	} {
+		doc := testutil.RepoDoc(t, name)
+		for _, want := range phrases {
+			if !strings.Contains(doc, want) {
+				t.Errorf("%s does not say %q", name, want)
+			}
+		}
+	}
+	if openTimeout != time.Minute {
+		t.Errorf(
+			"DESIGN.md says redit waits a minute for the editor to open, but it waits %v",
+			openTimeout,
+		)
 	}
 }

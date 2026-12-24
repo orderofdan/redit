@@ -8,6 +8,8 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -124,4 +126,16 @@ func Handshaken(t *testing.T, redit, helper io.ReadWriter) (reditConn, helperCon
 // BigFiles is one 4 MiB file, which takes many pieces of a Slow connection.
 func BigFiles() []proto.File {
 	return []proto.File{{Path: "/etc/big", Content: bytes.Repeat([]byte("a\n"), 2<<20)}}
+}
+
+// RepoDoc is a document at the repo's root, read from a package two folders
+// below it, as every package in internal is, with every run of spaces and
+// line breaks made one space, so a phrase is found wherever its lines break.
+func RepoDoc(t *testing.T, name string) string {
+	t.Helper()
+	text, err := os.ReadFile("../../" + name) //nolint:gosec // G304: the repo's own document.
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(strings.Fields(string(text)), " ")
 }
