@@ -48,7 +48,7 @@ After `ready`, the session's messages may be sent, and the handshake's messages 
 
 ## Stopping the helper
 
-`redit-local stop` connects to the helper on the user's own computer and passes the handshake as redit does, then sends `stop` with the secret the helper wrote into its stop file, `redit-local.stop` beside its log, when it started. Every server holds the key, but never that file, so only this computer can stop the helper (decision 0010). The helper refuses a `stop` with any other secret with `error` and the code `wrong-secret`, says so on its own side, and goes on.
+`redit-local stop` connects to the helper on the user's own computer and passes the handshake as redit does, then sends `stop` with the secret the helper wrote into its stop file, `redit-local.stop` beside its log, when it started; it connects on the port that file names when this computer's helper answers there, and otherwise on the port setting (RD-65.6). Every server holds the key, but never that file, so only this computer can stop the helper (decision 0010). The helper refuses a `stop` with any other secret with `error` and the code `wrong-secret`, says so on its own side, and goes on.
 
 The helper reads its `stop` setting from its settings file when the `stop` comes, so a changed setting needs no restart.
 

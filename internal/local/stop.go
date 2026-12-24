@@ -67,6 +67,9 @@ type stopper struct {
 	key          []byte
 	noKey        error // this computer has no key yet, so nothing it started can be running
 	stopFile     string
+	secret       []byte // read once from the stop file, with the port it names
+	secretErr    error
+	filePort     int
 	sessions     string // the sessions folder, where the copies of open files stay
 	out, errs    io.Writer
 	endTimeout   time.Duration // how long to wait for the end; tests shorten it
@@ -113,7 +116,10 @@ func RunStop(ctx context.Context, out, errs io.Writer) int {
 // run connects, asks, and says how it went. Without a key, nothing answering
 // on the port is the usual Not running, and something answering is the
 // missing key (RD-48).
-func (s stopper) run(ctx context.Context) int {
+func (s *stopper) run(ctx context.Context) int {
+	s.secret, s.filePort, s.secretErr = readStopFile(
+		s.stopFile,
+	) // once, so the port and the secret are one run's
 	if s.noKey != nil {
 		switch {
 		case s.gone(ctx):
@@ -122,6 +128,9 @@ func (s stopper) run(ctx context.Context) int {
 			return exitFailed
 		}
 		return sayProblem(s.errs, startProblem(s.noKey, s.settingsFile))
+	}
+	if s.filePort != 0 && s.filePort != s.port && helperAnswers(ctx, s.filePort, s.key) {
+		s.port = s.filePort // the running helper's, from before the port setting changed (RD-65.6)
 	}
 	c, err := connectHelper(ctx, s.port, s.key)
 	if c.raw == nil {
@@ -170,16 +179,25 @@ func dialHelper(ctx context.Context, port int) (net.Conn, error) {
 	return dialer.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 }
 
+// helperAnswers says whether this computer's redit-local run answers on the
+// port: it passes the handshake with the key.
+func helperAnswers(ctx context.Context, port int, key []byte) bool {
+	c, err := connectHelper(ctx, port, key)
+	if c.raw != nil {
+		c.Close()
+	}
+	return err == nil
+}
+
 // ask sends the stop with the secret and says the answer: busy, or stopping,
 // after which it waits for the end unless redit-local run waits for open
 // files.
 func (s stopper) ask(ctx context.Context, c helperConn) int {
-	secret, err := readStopSecret(s.stopFile)
-	if err != nil {
-		return sayProblem(s.errs, output.StopNoSecret(s.stopFile, err, stopHint))
+	if s.secretErr != nil {
+		return sayProblem(s.errs, output.StopNoSecret(s.stopFile, s.secretErr, stopHint))
 	}
 	_ = c.raw.SetDeadline(time.Now().Add(stopReplyTimeout))
-	err = c.conn.Send(proto.Message{Type: proto.TypeStop, Proof: secret})
+	err := c.conn.Send(proto.Message{Type: proto.TypeStop, Proof: s.secret})
 	var reply proto.Message
 	if err == nil {
 		reply, err = c.conn.Receive()

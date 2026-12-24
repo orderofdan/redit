@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -292,15 +294,16 @@ func stopFileBeside(sessions string) string {
 	return filepath.Join(filepath.Dir(sessions), "redit-local.stop")
 }
 
-// keepStopSecret writes a new stop secret for this run into its file,
-// readable only by this user, and gives the function that removes it again
-// as the run ends, unless another run has replaced it meanwhile. When it
-// cannot be written, the helper says so and cannot be stopped with
-// redit-local stop.
+// keepStopSecret writes a new stop secret for this run into its file, with
+// the port it listens on, so redit-local stop and a second redit-local run
+// find it after the port setting changed (RD-65.6), readable only by this
+// user, and gives the function that removes it again as the run ends, unless
+// another run has replaced it meanwhile. When it cannot be written, the
+// helper says so and cannot be stopped with redit-local stop.
 func (h *Helper) keepStopSecret(file string) func() {
 	secret := make([]byte, proto.StopSecretSize)
 	_, _ = rand.Read(secret) // never fails (crypto/rand)
-	text := []byte(hex.EncodeToString(secret) + "\n")
+	text := stopFileText(secret, h.Settings.Port)
 	err := os.Remove(file)
 	if err == nil || errors.Is(err, fs.ErrNotExist) {
 		err = writePrivateFile(file, text)
@@ -318,12 +321,28 @@ func (h *Helper) keepStopSecret(file string) func() {
 	}
 }
 
-// readStopSecret reads the secret redit-local run keeps in its file.
-func readStopSecret(file string) ([]byte, error) {
+// readStopFile reads the secret redit-local run keeps in its file, and the
+// port it listens on, 0 when the file names none, as one from before RD-65.6.
+func readStopFile(file string) ([]byte, int, error) {
 	//nolint:gosec // G304: redit-local's own file, at its fixed place.
 	text, err := os.ReadFile(file)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // the caller names the file.
+		return nil, 0, err //nolint:wrapcheck // the caller names the file.
 	}
-	return proto.ParseStopSecret(text)
+	first, rest, _ := strings.Cut(string(text), "\n")
+	secret, err := proto.ParseStopSecret([]byte(first))
+	if err != nil {
+		return nil, 0, err
+	}
+	port, err := strconv.Atoi(strings.TrimSpace(rest))
+	if err != nil || port < 1 || port > 65535 { // none, or damaged: the setting's
+		port = 0
+	}
+	return secret, port, nil
+}
+
+// stopFileText is what the stop file holds: the secret, as hexadecimal
+// digits, and the port the run listens on, each on a line of its own.
+func stopFileText(secret []byte, port int) []byte {
+	return []byte(hex.EncodeToString(secret) + "\n" + strconv.Itoa(port) + "\n")
 }

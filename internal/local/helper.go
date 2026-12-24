@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os/exec"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -42,6 +43,7 @@ type Helper struct {
 	Key          []byte
 	Out          io.Writer // status lines
 	Errors       io.Writer // problems
+	acceptSaid   time.Time // when an Accept problem was last said, by Serve's goroutine alone
 	// Notify shows a line as the system's notification, as the settings'
 	// notifications choose; nil shows none.
 	Notify func(text string, problem bool) error
@@ -87,6 +89,7 @@ func (h *Helper) Serve(ctx context.Context, ln net.Listener) error {
 	defer sessions.Wait()
 	stop := context.AfterFunc(s.ctx, func() { _ = ln.Close() })
 	defer stop()
+	var pause time.Duration
 	for {
 		conn, err := ln.Accept()
 		if s.ctx.Err() != nil || err != nil && s.hasEnded() {
@@ -95,6 +98,11 @@ func (h *Helper) Serve(ctx context.Context, ln net.Listener) error {
 			}
 			return nil
 		}
+		if err != nil && passing(err) {
+			pause = h.waitToAccept(s.ctx, pause, err)
+			continue
+		}
+		pause = 0
 		if err != nil {
 			_ = ln.Close() // no more connections, so new ones are refused, not left waiting
 			h.problemLine(output.AcceptFailed(err))
@@ -102,6 +110,31 @@ func (h *Helper) Serve(ctx context.Context, ln net.Listener) error {
 		}
 		sessions.Go(func() { h.serve(s, conn) })
 	}
+}
+
+// passing says whether an Accept error passes, as running out of file
+// handles does while connections end (RD-65.6).
+func passing(err error) bool {
+	return slices.ContainsFunc(acceptPassing, func(e error) bool { return errors.Is(err, e) })
+}
+
+// waitToAccept pauses before the next Accept after one that failed for a
+// while, twice as long each time up to a second, saying the problem at most
+// once a minute, since near the limit failures and successes take turns,
+// and gives the pause it waited.
+func (h *Helper) waitToAccept(ctx context.Context, pause time.Duration, err error) time.Duration {
+	if now := time.Now(); now.Sub(h.acceptSaid) >= time.Minute {
+		h.acceptSaid = now
+		h.problemLine(output.AcceptFailing(err))
+	}
+	pause = min(max(2*pause, 5*time.Millisecond), time.Second)
+	timer := time.NewTimer(pause)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	return pause
 }
 
 // serve runs one connection: the handshake, then one session, or a stop.

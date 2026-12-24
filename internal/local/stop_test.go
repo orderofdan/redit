@@ -1,6 +1,7 @@
 package local
 
 import (
+	"bytes"
 	"crypto/rand"
 	"io"
 	"io/fs"
@@ -819,4 +820,101 @@ func TestGreetWhenOpeningFull(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The stop file holds the run's secret and its port; one from before
+// RD-65.6, with the secret alone, reads with no port.
+func TestStopFilePort(t *testing.T) {
+	t.Parallel()
+	h := &Helper{Out: io.Discard, Errors: io.Discard, Settings: Settings{Port: 23400}}
+	file := filepath.Join(t.TempDir(), "redit-local.stop")
+	h.keepStopSecret(file)
+	secret, port, err := readStopFile(file)
+	if err != nil || !bytes.Equal(secret, h.stopSecret) || port != 23400 {
+		t.Errorf("read %x, port %d, %v", secret, port, err)
+	}
+	writeFiles(t, map[string]string{file: strings.Repeat("ab", proto.StopSecretSize) + "\n"})
+	if _, port, err := readStopFile(file); err != nil || port != 0 {
+		t.Errorf("a stop file without a port: port %d, %v", port, err)
+	}
+}
+
+// A second redit-local run does not start while one answers on the port its
+// stop file names, after the port setting changed; one that holds another
+// key, or nothing there, does not stop it (RD-65.6).
+func TestRunningElsewhere(t *testing.T) { // not parallel: startHelper sets the environment
+	running := startHelper(t)
+	dir := t.TempDir()
+	stopFile := filepath.Join(dir, "redit-local.stop")
+	writeFiles(t, map[string]string{
+		stopFile: strings.Repeat(
+			"ab",
+			proto.StopSecretSize,
+		) + "\n" + strconv.Itoa(
+			running.port(t),
+		) + "\n",
+	})
+	second := &Helper{
+		Key: running.Key, Sessions: filepath.Join(dir, "sessions"),
+		Settings: Settings{Port: running.port(t) + 1},
+	}
+	if got, want := second.runningElsewhere(t.Context()), output.HelperRunsElsewhere(
+		running.port(t), running.port(t)+1,
+	); got != want {
+		t.Errorf("said %q, want %q", got, want)
+	}
+	second.Key = make([]byte, proto.KeySize) // another key: not this computer's helper
+	if got := second.runningElsewhere(t.Context()); got != "" {
+		t.Errorf("with another key: %q", got)
+	}
+	second.Key, second.Settings.Port = running.Key, running.port(t)
+	if got := second.runningElsewhere(t.Context()); got != "" {
+		t.Errorf("on the same port, which Listen decides: %q", got)
+	}
+	writeFiles(
+		t,
+		map[string]string{
+			stopFile: string(stopFileText(make([]byte, proto.StopSecretSize), closedPort(t))),
+		},
+	)
+	second.Settings.Port = running.port(t) + 1
+	if got := second.runningElsewhere(t.Context()); got != "" {
+		t.Errorf("with nothing on the stop file's port: %q", got)
+	}
+}
+
+// redit-local stop asks on the port the stop file names when a helper of
+// this computer answers there, as one that runs from before the port setting
+// changed does; when none answers there, as after a crash left the file, it
+// asks on the setting's port (RD-65.6).
+func TestStopFindsThePort(t *testing.T) { // not parallel: startHelper sets the environment
+	for _, stale := range []bool{false, true} {
+		h := startHelperWith(t, Settings{Stop: stopNow})
+		elsewhere := closedPort(t)
+		filePort, settingPort := h.port(t), elsewhere
+		if stale {
+			filePort, settingPort = elsewhere, h.port(t)
+		}
+		writeFiles(t, map[string]string{h.stopFile: string(stopFileText(h.stopSecret, filePort))})
+		s, out, _ := newStopper(settingPort, h.Key, h.stopFile)
+		stopWith(t, s, exitOK)
+		says(t, out, output.StopDone(nil, "sessions"))
+		h.waitEnded(t)
+	}
+}
+
+// closedPort is a port on 127.0.0.1 where nothing listens, as far as a test
+// can tell: one that was just let go.
+func closedPort(t *testing.T) int {
+	t.Helper()
+	ln, err := Listen(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	_ = ln.Close()
+	if !ok {
+		t.Fatalf("Listen gave %v", ln.Addr())
+	}
+	return addr.Port
 }

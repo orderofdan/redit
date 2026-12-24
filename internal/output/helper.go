@@ -206,6 +206,22 @@ func PortPrivileged(port int, settingsFile string) string {
 	)
 }
 
+// HelperRunsElsewhere says a redit-local run already runs on the port it
+// started with, other than the port setting now, so this one does not start
+// (RD-65.6).
+func HelperRunsElsewhere(running, setting int) string {
+	return problem("redit-local run is already running, on port "+strconv.Itoa(running)+
+		", which it started with before the port setting became "+strconv.Itoa(setting),
+		"Stop it with redit-local stop, then start redit-local run again.")
+}
+
+// AcceptFailing says the helper cannot take a connection for now, as when
+// it ran out of file handles, and tries again (RD-65.6).
+func AcceptFailing(err error) string {
+	return problem("redit-local cannot take a connection for now: "+reason(err),
+		"It tries again; if this goes on, close other programs or restart redit-local run.")
+}
+
 // AcceptFailed says the helper stopped taking connections.
 func AcceptFailed(err error) string {
 	return problem(

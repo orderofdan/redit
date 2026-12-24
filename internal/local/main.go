@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -245,12 +246,13 @@ func Run(ctx context.Context, out, errs io.Writer) int {
 		h.problemLine(startProblem(err, h.SettingsFile))
 		return exitFailed
 	}
-	ln, err := Listen(ctx, h.Settings.Port)
-	if err != nil {
-		h.problemLine(startProblem(err, h.SettingsFile))
+	ln, line := h.listenAlone(ctx)
+	if line != "" {
+		h.problemLine(line)
 		return exitFailed
 	}
-	// Holding the port makes this the only redit-local run, so no session is
+	// Holding the port, with no run answering on the port its stop file
+	// names (listenAlone), makes this the only redit-local run, so no session is
 	// open yet and none of the old folders can be in use.
 	if oldErr := RemoveOld(h.Sessions, time.Now()); oldErr != nil {
 		h.problemLine(output.OldNotRemoved(h.Sessions, oldErr))
@@ -265,6 +267,34 @@ func Run(ctx context.Context, out, errs io.Writer) int {
 		return exitFailed
 	}
 	return exitOK
+}
+
+// listenAlone listens on the port setting, unless a redit-local run already
+// runs on another port, and gives the line that says why it did not.
+func (h *Helper) listenAlone(ctx context.Context) (net.Listener, string) {
+	if line := h.runningElsewhere(ctx); line != "" {
+		return nil, line
+	}
+	ln, err := Listen(ctx, h.Settings.Port)
+	if err != nil {
+		return nil, startProblem(err, h.SettingsFile)
+	}
+	return ln, ""
+}
+
+// runningElsewhere says, when a redit-local run already answers on the port
+// its stop file names, which differs from the port setting now, that it
+// runs there, so a second one does not start beside it (RD-65.6); "" when
+// none does. The same port is the port's own business: Listen fails.
+func (h *Helper) runningElsewhere(ctx context.Context) string {
+	_, port, err := readStopFile(stopFileBeside(h.Sessions))
+	if err != nil || port == 0 || port == h.Settings.Port {
+		return ""
+	}
+	if !helperAnswers(ctx, port, h.Key) {
+		return ""
+	}
+	return output.HelperRunsElsewhere(port, h.Settings.Port)
 }
 
 // defaultLine is what redit-local run says about the editor when none is

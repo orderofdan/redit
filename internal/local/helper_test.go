@@ -538,6 +538,47 @@ func (l *fakeListener) Close() error {
 
 func (*fakeListener) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
 
+// An Accept error that passes, as running out of file handles does, is said
+// once a minute at most, also when a connection comes between failures, and
+// tried again after a pause, rather than ending the helper; the helper then
+// ends only when asked (RD-65.6).
+func TestServeAcceptPasses(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		errs := make(lines, 5)
+		h := &Helper{Out: io.Discard, Errors: errs}
+		var tries atomic.Int32
+		ln := &fakeListener{closed: make(chan struct{})}
+		ln.accept = func() (net.Conn, error) {
+			switch tries.Add(1) {
+			case 1, 2, 4: // failures with a success between, as near the limit
+				return nil, acceptPassing[0]
+			case 3:
+				conn, other := net.Pipe()
+				_ = other.Close() // a connection that ends at once
+				return conn, nil
+			}
+			<-ln.closed
+			return nil, net.ErrClosed
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		served := make(chan error, 1)
+		go func() { served <- h.Serve(ctx, ln) }()
+		time.Sleep(time.Second) // longer than the pauses between the three tries
+		synctest.Wait()         // the fourth try waits for a connection
+		if n := tries.Load(); n != 5 {
+			t.Errorf("%d tries, want 5", n)
+		}
+		if line := errs.next(t); line != output.AcceptFailing(acceptPassing[0]) || len(errs) > 0 {
+			t.Errorf("said %q, then %d more lines", line, len(errs))
+		}
+		cancel()
+		if err := <-served; err != nil {
+			t.Errorf("Serve: %v", err)
+		}
+	})
+}
+
 // A listener that fails stops the helper at once: it is closed, the problem
 // is said, and Serve returns the error.
 func TestServeAcceptFails(t *testing.T) {

@@ -80,6 +80,18 @@ func TestHelper(t *testing.T) {
 			"Problem: Notepad++ ended unexpectedly, so redit-local did not apply hosts. Press Enter " +
 				"in the SSH terminal to apply what you saved, or C to cancel.",
 		},
+		{
+			"runs elsewhere",
+			HelperRunsElsewhere(23348, 23400),
+			"Problem: redit-local run is already running, on port 23348, which it started with before the port " +
+				"setting became 23400. Stop it with redit-local stop, then start redit-local run again.",
+		},
+		{
+			"accept failing",
+			AcceptFailing(errors.New("too many open files")),
+			"Problem: redit-local cannot take a connection for now: too many open files. It tries again; if this " +
+				"goes on, close other programs or restart redit-local run.",
+		},
 		{"saved", HelperFinished(hosts, "web1", true), "Saved hosts on web1."},
 		{"unchanged", HelperFinished(hosts, "web1", false), "Unchanged: hosts on web1."},
 		{

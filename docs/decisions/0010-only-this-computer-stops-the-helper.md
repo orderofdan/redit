@@ -24,3 +24,8 @@ Chosen: only this computer (owner, 2026-12-21). `redit-local run` writes 32 rand
 - Good: the secret is new for each run and needs no setup step.
 - Bad: one more file the helper writes outside its sessions folder, listed in `.claude/rules/safety.md`.
 - Bad: a `redit-local run` started with other folders, or by another user, cannot be stopped this way; `redit-local stop` says so and how to stop it by hand.
+
+## Update 2026-12-24, the port in the stop file
+
+The stop file now holds a second line, the port the run listens on (RD-65.6). A run started before the port setting changed went on listening on the old port, which `redit-local stop` never asked, and a second run on the new port started beside it and replaced the stop file. Now stop asks on the stop file's port when this computer's helper passes the handshake there, and otherwise on the setting's port, so a file a crash left behind does not lead it astray; and `redit-local run` does not start while a helper answers on the stop file's port, saying where it runs. The secret is unchanged; a stop file from before, with the secret alone, names no port and leaves the setting's.
+

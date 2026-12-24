@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/proto"
@@ -1058,6 +1059,11 @@ func remoteText(e *proto.RemoteError) string {
 func reason(err error) string {
 	if path, ok := errors.AsType[*fs.PathError](err); ok {
 		return path.Err.Error()
+	}
+	if errno, ok := errors.AsType[syscall.Errno](
+		err,
+	); ok { // as a socket's error, without its addresses
+		return errno.Error()
 	}
 	return err.Error()
 }
