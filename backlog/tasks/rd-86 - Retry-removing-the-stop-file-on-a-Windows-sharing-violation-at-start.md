@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-24T09:16:22Z'
-updated_date: '2026-12-24T18:41:07Z'
+updated_date: '2026-12-24T19:52:46Z'
 labels: []
 dependencies: []
 ---
@@ -36,6 +36,8 @@ From the RD-72 review, suspected: on Windows, redit-local run removes the old re
 
 <!-- SECTION:NOTES:BEGIN -->
 removeOldStopFile retries os.Remove for up to stopFileWait (1 second), every stopFileWait/50, while removePassing says the failure is ERROR_SHARING_VIOLATION (Windows; false elsewhere), which is what os.Remove gives for a file another process opened, since Go opens files without FILE_SHARE_DELETE. Run's start can wait up to a second only while another process holds the file. TestStopFileHeldAtStart, in a synctest bubble, holds the file for a fifth of the wait (replaced) and for twice it (on Windows said as not written after the wait; elsewhere removed at once), with openFilesRefuseRemoval per system in the private test files. Docs: DESIGN.md (redit-local stop), CHANGELOG. Review: no bugs; the longer hold, the unused wait and the changelog wording were fixed. verify --fast passed on Windows, where the test exercises the retry.
+
+Follow-up: TestStopFileHeldAtStart failed on Linux and macOS in CI, where the old stop file is removed at once: the goroutine that closes the held file was still sleeping when the test body ended, and synctest refuses a bubble whose goroutines outlive it. The test now waits for that goroutine. Windows, where the retry runs, passed all along; the fault was missed because the test was run only on Windows before the commit.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

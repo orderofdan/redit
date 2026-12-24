@@ -864,10 +864,13 @@ func TestStopFileHeldAtStart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			closed := make(chan struct{})
 			go func() {
 				time.Sleep(held)
 				_ = open.Close()
+				close(closed)
 			}()
+			defer func() { <-closed }() // the bubble ends only with every goroutine in it
 			errs := make(lines, 10)
 			h := &Helper{Out: io.Discard, Errors: errs, Settings: Settings{Port: 23400}}
 			start := time.Now()
