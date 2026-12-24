@@ -611,7 +611,7 @@ func TestHelperWaitsForProgress(t *testing.T) {
 		raw := idle.New(server)
 		greeted := make(chan *proto.Conn, 1)
 		go func() {
-			conn, _, _ := h.greet(raw)
+			conn, _, _ := h.greet(newServing(t.Context(), nil), raw)
 			greeted <- conn
 		}()
 		slow := testutil.Slow{

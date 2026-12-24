@@ -365,6 +365,12 @@ func TestRedit(t *testing.T) {
 				"redit asks again next time.",
 		},
 		{
+			"helper busy",
+			HelperBusy([]string{"hosts"}),
+			"Problem: redit-local was busy receiving other sessions' files, so it did not open hosts. " +
+				"Run redit again in a moment.",
+		},
+		{
 			"restore failed",
 			RestoreFailed("/etc/hosts", "/root/.redit/copies/hosts.123", diskFull),
 			"Problem: redit could not put the original of /etc/hosts back (no space left on device). " +

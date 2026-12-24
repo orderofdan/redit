@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/orderofdan/redit/internal/output"
+	"github.com/orderofdan/redit/internal/proto"
 )
 
 func TestWriteInPlace(t *testing.T) {
@@ -690,6 +691,21 @@ func TestCreatedRemoved(t *testing.T) {
 	for _, p := range []*pending{failed, written} {
 		if _, statErr := os.Stat(p.file); !errors.Is(statErr, fs.ErrNotExist) {
 			t.Errorf("%s was left: %v", p.file, statErr)
+		}
+	}
+}
+
+// A helper that was busy reading other sessions' files is said as such, and
+// one that could not open the files as before (RD-64).
+func TestOpenProblemReported(t *testing.T) {
+	t.Parallel()
+	names := []string{"hosts"}
+	for code, want := range map[proto.Code]string{
+		proto.CodeOpeningFull: output.HelperBusy(names),
+		proto.CodeNotOpened:   output.NotOpened(names),
+	} {
+		if got := OpenProblem(names, &proto.RemoteError{Code: code}); got != want {
+			t.Errorf("%s: %q, want %q", code, got, want)
 		}
 	}
 }

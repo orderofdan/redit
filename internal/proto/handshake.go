@@ -101,7 +101,32 @@ func (c *Conn) Send(m Message) error {
 
 // Receive receives one session message, or the error the other side reported.
 func (c *Conn) Receive() (Message, error) {
-	m, err := receive(c.rw, MaxFrame)
+	return c.receiveUpTo(MaxFrame)
+}
+
+// ReceiveSmall is Receive for a message that carries no files, at most
+// SmallFrame, so a peer cannot make this side hold a large one (RD-64).
+func (c *Conn) ReceiveSmall() (Message, error) {
+	return c.receiveUpTo(SmallFrame)
+}
+
+// ReceiveAdmitted is Receive that keeps a message larger than SmallFrame only
+// when admit says so, once its length is known; it drops one it does not,
+// and gives ErrNotAdmitted (RD-64).
+func (c *Conn) ReceiveAdmitted(admit func() bool) (Message, error) {
+	return c.receiveWith(MaxFrame, admit)
+}
+
+func (c *Conn) receiveUpTo(limit int) (Message, error) {
+	return c.receiveWith(limit, nil)
+}
+
+func (c *Conn) receiveWith(limit int, admit func() bool) (Message, error) {
+	body, err := readAdmitted(c.rw, limit, admit)
+	var m Message
+	if err == nil {
+		m, err = decode(body)
+	}
 	if err != nil {
 		return Message{}, err
 	}

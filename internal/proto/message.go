@@ -78,6 +78,9 @@ const (
 	CodeNotRead   Code = "not-read"
 	// CodeWrongSecret is a stop without the helper's stop secret.
 	CodeWrongSecret Code = "wrong-secret"
+	// CodeOpeningFull is a session the helper did not open because it was
+	// reading as many other sessions' files as it reads at once (RD-64).
+	CodeOpeningFull Code = "opening-full"
 )
 
 // ChallengeSize is the size of each side's random challenge, and proofSize the

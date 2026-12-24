@@ -894,6 +894,15 @@ func UnknownChooseSetting(value string) string {
 	)
 }
 
+// HelperBusy says redit-local was receiving as many other sessions' files as
+// it receives at once, so it did not open the files (RD-64).
+func HelperBusy(names []string) string {
+	return problem(
+		"redit-local was busy receiving other sessions' files, so it did not open "+List(names),
+		"Run redit again in a moment.",
+	)
+}
+
 // NotOpened says the helper could not open the files in the editor; it says
 // why on its own side.
 func NotOpened(names []string) string {

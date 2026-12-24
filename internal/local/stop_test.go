@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/orderofdan/redit/internal/idle"
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
 	"github.com/orderofdan/redit/internal/testutil"
@@ -722,5 +723,100 @@ func TestHelperRefusesTooFast(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(h.Sessions); len(entries) != 0 {
 		t.Errorf("a session folder was made: %v", entries)
+	}
+}
+
+// A place to read a large message is given back once the message is read,
+// whole or cut short (RD-64).
+func TestGreetGivesPlacesBack(t *testing.T) {
+	t.Parallel()
+	for _, cut := range []bool{false, true} {
+		key := make([]byte, proto.KeySize)
+		h := &Helper{Key: key, Sessions: t.TempDir(), Out: io.Discard, Errors: io.Discard}
+		s := newServing(t.Context(), &fakeListener{closed: make(chan struct{})})
+		helperEnd, reditEnd := net.Pipe()
+		greeted := make(chan bool, 1)
+		go func() {
+			_, _, ok := h.greet(s, idle.New(helperEnd))
+			greeted <- ok
+		}()
+		conn, err := proto.HandshakeRedit(reditEnd, key, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cut { // a length that promises a large body, then the end
+			_, _ = reditEnd.Write([]byte{0, 1, 0, 0, '{'})
+			_ = reditEnd.Close()
+		} else if err := conn.Send(proto.Message{Type: proto.TypeOpen, Files: []proto.File{
+			{Path: "/etc/hosts", Content: make([]byte, proto.SmallFrame)},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if ok := <-greeted; ok == cut {
+			t.Errorf("cut %v: greeted %v", cut, ok)
+		}
+		if len(s.opening) != 0 {
+			t.Errorf("cut %v: %d places still taken", cut, len(s.opening))
+		}
+		_ = helperEnd.Close()
+		_ = reditEnd.Close()
+	}
+}
+
+// With every place to read a large message taken, redit's open message with
+// files is read and dropped, and redit hears the helper was full, through
+// the deadlines greet sets; redit-local stop's small message still gets in
+// (RD-64).
+func TestGreetWhenOpeningFull(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		send proto.Message
+		ok   bool
+	}{
+		{"open", proto.Message{Type: proto.TypeOpen, Files: []proto.File{
+			{Path: "/etc/hosts", Content: make([]byte, proto.SmallFrame)},
+		}}, false},
+		{"stop", proto.Message{Type: proto.TypeStop, Proof: make([]byte, proto.StopSecretSize)}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			key := make([]byte, proto.KeySize)
+			h := &Helper{Key: key, Sessions: t.TempDir(), Out: io.Discard, Errors: io.Discard}
+			s := newServing(t.Context(), &fakeListener{closed: make(chan struct{})})
+			for range maxOpening {
+				s.opening <- struct{}{}
+			}
+			helperEnd, reditEnd := net.Pipe()
+			defer helperEnd.Close() //nolint:errcheck // a test pipe.
+			defer reditEnd.Close()  //nolint:errcheck // a test pipe.
+			greeted := make(chan bool, 1)
+			go func() {
+				_, _, ok := h.greet(s, idle.New(helperEnd))
+				greeted <- ok
+			}()
+			conn, err := proto.HandshakeRedit(reditEnd, key, rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := conn.Send(tt.send); err != nil {
+				t.Fatalf("send: %v", err)
+			}
+			if tt.ok {
+				if !<-greeted {
+					t.Error("a small message was not let in")
+				}
+				return
+			}
+			if _, err := conn.Receive(); !proto.Reported(err, proto.CodeOpeningFull) {
+				t.Errorf("redit heard %v, want opening-full", err)
+			}
+			if <-greeted {
+				t.Error("a large message was let in with every place taken")
+			}
+			if len(s.opening) != maxOpening {
+				t.Errorf("%d places taken, want %d as before", len(s.opening), maxOpening)
+			}
+		})
 	}
 }

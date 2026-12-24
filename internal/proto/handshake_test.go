@@ -364,3 +364,70 @@ func TestReported(t *testing.T) {
 		t.Error("Reported does not tell the codes apart")
 	}
 }
+
+// ReceiveSmall takes a message up to SmallFrame and refuses a larger one,
+// such as a message with files, which only Receive takes (RD-64).
+func TestReceiveSmall(t *testing.T) {
+	t.Parallel()
+	h := connect(t, testKey, testKey)
+	if h.reditErr != nil || h.helperErr != nil {
+		t.Fatal(h.reditErr, h.helperErr)
+	}
+	done := Message{Type: TypeDone, Outcome: OutcomeSaved}
+	go func() { _ = h.redit.Send(done) }()
+	if got, err := h.helper.ReceiveSmall(); err != nil || got.Type != TypeDone {
+		t.Errorf("a small message: %+v, %v", got, err)
+	}
+	large := Message{
+		Type:  TypeOpen,
+		Files: []File{{Path: "/etc/hosts", Content: make([]byte, SmallFrame)}},
+	}
+	go func() { _ = h.redit.Send(large) }()
+	if _, err := h.helper.ReceiveSmall(); !errors.As(err, new(*FrameSizeError)) {
+		t.Errorf("a message with a file: %v, want a FrameSizeError", err)
+	}
+}
+
+// ReceiveAdmitted keeps a large message only when admit says so; one it does
+// not is read and dropped, so the next message still arrives, and a small
+// one never asks (RD-64).
+func TestReceiveAdmitted(t *testing.T) {
+	t.Parallel()
+	h := connect(t, testKey, testKey)
+	if h.reditErr != nil || h.helperErr != nil {
+		t.Fatal(h.reditErr, h.helperErr)
+	}
+	large := Message{
+		Type:  TypeOpen,
+		Files: []File{{Path: "/etc/hosts", Content: make([]byte, SmallFrame)}},
+	}
+	small := Message{Type: TypeStop, Proof: make([]byte, StopSecretSize)}
+	sent := make(chan error, 3)
+	go func() {
+		for _, m := range []Message{large, small, large} {
+			sent <- h.redit.Send(m)
+		}
+	}()
+	asked := 0
+	refuse := func() bool { asked++; return false }
+	if _, err := h.helper.ReceiveAdmitted(refuse); !errors.Is(err, ErrNotAdmitted) {
+		t.Errorf("a large message refused: %v, want ErrNotAdmitted", err)
+	}
+	if got, err := h.helper.ReceiveAdmitted(refuse); err != nil || got.Type != TypeStop {
+		t.Errorf("the small message after it: %+v, %v", got, err)
+	}
+	if asked != 1 {
+		t.Errorf("admit was asked %d times, want once, for the large message only", asked)
+	}
+	if got, err := h.helper.ReceiveAdmitted(
+		func() bool { return true },
+	); err != nil ||
+		got.Type != TypeOpen {
+		t.Errorf("a large message let in: %+v, %v", got, err)
+	}
+	for range 3 {
+		if err := <-sent; err != nil {
+			t.Errorf("send: %v", err)
+		}
+	}
+}

@@ -36,7 +36,18 @@ type serving struct {
 	asked    []net.Conn            // the stop requests, answered by closing them at the end
 	begun    []time.Time           // when the sessions let in during the last minute began
 	said     time.Time             // when the limit of a minute was last said
+
+	opening chan struct{} // a place for each large open message being read, maxOpening in all
 }
+
+// maxOpening is the most open messages larger than proto.SmallFrame the
+// helper reads at once. Such a message carries a session's files, up to
+// proto.MaxFrame, and every message after it is at most proto.SmallFrame, so
+// a peer that holds the key, as a server does, can make the helper hold at
+// most this many large messages (RD-64). One more is read and dropped,
+// holding nothing, and redit is told the helper was full; a small message,
+// such as redit-local stop's, never needs a place.
+const maxOpening = 8
 
 // openFiles are the names of one open session's files, as the busy and
 // stopping messages say them.
@@ -46,7 +57,10 @@ type openFiles struct {
 
 func newServing(ctx context.Context, ln net.Listener) *serving {
 	ctx, cancel := context.WithCancel(ctx)
-	return &serving{ctx: ctx, cancel: cancel, ln: ln, greeting: map[net.Conn]struct{}{}}
+	return &serving{
+		ctx: ctx, cancel: cancel, ln: ln, greeting: map[net.Conn]struct{}{},
+		opening: make(chan struct{}, maxOpening),
+	}
 }
 
 // greet records a connection as in the handshake until done, and gives

@@ -168,8 +168,11 @@ func OpenProblem(names []string, err error) string {
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return output.OpenTimedOut(names)
 	}
-	if proto.Reported(err, proto.CodeNotOpened) {
+	switch {
+	case proto.Reported(err, proto.CodeNotOpened):
 		return output.NotOpened(names)
+	case proto.Reported(err, proto.CodeOpeningFull):
+		return output.HelperBusy(names)
 	}
 	return output.Problem(output.List(names), err)
 }

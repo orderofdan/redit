@@ -113,7 +113,7 @@ func (h *Helper) serve(s *serving, accepted net.Conn) {
 	var m proto.Message
 	ok := s.greet(raw)
 	if ok {
-		conn, m, ok = h.greet(raw)
+		conn, m, ok = h.greet(s, raw)
 		s.greeted(raw)
 	}
 	if ok && m.Type == proto.TypeStop {
@@ -148,6 +148,7 @@ func (h *Helper) session(s *serving, conn *proto.Conn, raw *idle.Conn, open prot
 		return
 	}
 	o, err := h.open(open, paths, names)
+	open.Files = nil // the copies hold them now, so a running session holds no message (RD-64)
 	if err != nil {
 		h.openProblem(err, names)
 		// redit reports it either way
@@ -169,7 +170,7 @@ func (h *Helper) session(s *serving, conn *proto.Conn, raw *idle.Conn, open prot
 // greet runs the handshake, then reads the files to open, or redit-local
 // stop's request, each under a deadline. A wrong key or another version is reported; anything else from a
 // program that did not pass the handshake is ignored.
-func (h *Helper) greet(raw *idle.Conn) (*proto.Conn, proto.Message, bool) {
+func (h *Helper) greet(s *serving, raw *idle.Conn) (*proto.Conn, proto.Message, bool) {
 	if raw.Within(handshakeTimeout) != nil { // small messages, from anyone: one deadline for all
 		return nil, proto.Message{}, false
 	}
@@ -182,12 +183,34 @@ func (h *Helper) greet(raw *idle.Conn) (*proto.Conn, proto.Message, bool) {
 	if err != nil || raw.Wait(openTimeout) != nil {
 		return nil, proto.Message{}, false
 	}
-	m, err := conn.Receive()
+	m, err := s.receiveOpen(conn)
+	if errors.Is(err, proto.ErrNotAdmitted) {
+		_ = conn.Send(proto.Message{Type: proto.TypeError, Code: proto.CodeOpeningFull})
+	}
 	wanted := m.Type == proto.TypeOpen || m.Type == proto.TypeStop
 	if err != nil || !wanted || raw.Wait(0) != nil {
 		return nil, proto.Message{}, false
 	}
 	return conn, m, true
+}
+
+// receiveOpen receives redit's open message, or redit-local stop's: a large
+// one only while one of maxOpening places is free, held while it is read
+// (RD-64), and ErrNotAdmitted when none is.
+func (s *serving) receiveOpen(conn *proto.Conn) (proto.Message, error) {
+	admitted := false
+	m, err := conn.ReceiveAdmitted(func() bool {
+		select {
+		case s.opening <- struct{}{}:
+			admitted = true
+		default:
+		}
+		return admitted
+	})
+	if admitted {
+		<-s.opening
+	}
+	return m, err
 }
 
 // An openSession is a session's folder, the editor that opened its files,
@@ -340,7 +363,7 @@ func editorStatus(err error) int {
 // says how the session ended. A connection that ends first gives no outcome.
 func (h *Helper) answer(out *sender, conn *proto.Conn, s *Session, names []string) proto.Outcome {
 	for {
-		m, err := conn.Receive()
+		m, err := conn.ReceiveSmall() // redit sends no files after its open message (RD-64)
 		if err != nil {
 			return ""
 		}

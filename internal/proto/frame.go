@@ -19,9 +19,12 @@ const (
 	// MaxFrame is the largest frame after the handshake. It holds several files
 	// at the largest size, which base64 makes a third bigger in JSON.
 	MaxFrame = 64 << 20
-	// Before the handshake succeeds, frames are at most maxHandshakeFrame, so
-	// that a stranger cannot make either side hold a large message.
-	maxHandshakeFrame = 4 << 10
+	// SmallFrame is the largest frame that carries no files: one of the
+	// handshake, before which a stranger cannot make either side hold a large
+	// message, or one redit sends after its files, such as fetch or done.
+	SmallFrame = 4 << 10
+	// The largest frame before the handshake succeeds.
+	maxHandshakeFrame = SmallFrame
 )
 
 // headerSize is the length prefix: 4 bytes, big-endian.
@@ -90,8 +93,18 @@ func writeFrame(w io.Writer, body []byte, limit int) error {
 }
 
 // readFrame reads one frame's body. It checks the length against the limit
-// before it reads or allocates the body.
+// before it reads the body, and lets the body grow as it arrives rather than
+// allocating what the length says, so a peer that sends a large length and
+// then little holds little of this side's memory (RD-64).
 func readFrame(r io.Reader, limit int) ([]byte, error) {
+	return readAdmitted(r, limit, nil)
+}
+
+// readAdmitted is readFrame that, for a body larger than SmallFrame, first
+// asks admit whether to keep it; one it does not is read and dropped, which
+// holds no memory and leaves the other side not stuck writing, and gives
+// ErrNotAdmitted.
+func readAdmitted(r io.Reader, limit int, admit func() bool) ([]byte, error) {
 	var header [headerSize]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
 		return nil, readError(err)
@@ -100,9 +113,22 @@ func readFrame(r io.Reader, limit int) ([]byte, error) {
 	if size == 0 || size > int64(limit) {
 		return nil, &FrameSizeError{Size: size, Limit: int64(limit)}
 	}
-	body := make([]byte, size)
-	if _, err := io.ReadFull(r, body); err != nil {
+	if size > SmallFrame && admit != nil && !admit() {
+		if _, err := io.CopyN(io.Discard, r, size); err != nil {
+			return nil, readError(err)
+		}
+		return nil, ErrNotAdmitted
+	}
+	body, err := io.ReadAll(io.LimitReader(r, size))
+	switch {
+	case err != nil:
 		return nil, readError(err)
+	case int64(len(body)) < size:
+		return nil, readError(io.ErrUnexpectedEOF)
 	}
 	return body, nil
 }
+
+// ErrNotAdmitted is a large message this side did not keep, as its places to
+// read one were all taken.
+var ErrNotAdmitted = errors.New("a large message came while every place to read one was taken")

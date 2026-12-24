@@ -1,24 +1,23 @@
 ---
-id: RD-64
-title: Cap the helper's connections after the handshake
+id: RD-66
+title: Take ENOTCONN as a socket that led nowhere, so redit falls back on macOS
 status: To Do
 assignee: []
-created_date: '2026-12-24T00:22:49Z'
+created_date: '2026-12-24T02:30:29Z'
 labels: []
 dependencies: []
-ordinal: 89000
+ordinal: 99000
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From the outside review of 2026-12-23 (finding 3.6), checked against the code. The helper's limits on sessions (20 at once, 20 a minute) are checked only after the open message is read, and Serve has no cap on connections. After the handshake a frame may be 64 MiB and readFrame allocates it from its length before reading, while the idle deadline resets on every byte, so a peer holding the key, such as root on a server set up for this computer, can hold many connections each with almost 64 MiB of memory. Cap the connections past the handshake and refuse more with a line the server prints, and keep the 4 KiB limit before the handshake.
+Found in CI for RD-63 (run 51490313835, macOS): in the end-to-end test's fallback step, with no helper running, sshd's forward failed ('channel 2: open failed: connect failed: Connection refused') and closed the socket redit had connected to; redit's first write then failed with ENOTCONN ('write: socket is not connected'), which connectionLost does not count, so redit said 'Problem: send a message ...' and exited 1 instead of starting the fallback editor. On Linux, and on macOS when the write wins the race, the same case gives EPIPE, a reset or a closed read, which do count. Add syscall.ENOTCONN to connectionLost, which isSilent and SessionProblem use.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Connections past the handshake beyond the cap are refused without reading their frames, and redit prints a problem that says the helper is busy, tested.
-- [ ] #2 A frame's memory is not allocated beyond what has arrived, or the total memory held by frames in progress is bounded, tested.
+- [ ] #1 A write that fails with ENOTCONN on a socket whose helper is not there is taken as no helper, and redit falls back, tested.
 <!-- AC:END -->
 
 ## Definition of Done

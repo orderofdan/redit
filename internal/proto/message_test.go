@@ -3,6 +3,8 @@ package proto
 import (
 	"bytes"
 	"errors"
+	"io"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -355,5 +357,26 @@ func TestSizeText(t *testing.T) {
 		if got := SizeText(n); got != want {
 			t.Errorf("SizeText(%d) = %q, want %q", n, got, want)
 		}
+	}
+}
+
+// A large length followed by little holds little: the body grows as it
+// arrives (RD-64). Not parallel, so the memory counted is this read's: the
+// parallel tests run after the others.
+func TestFrameGrowsAsItArrives(
+	t *testing.T,
+) { //nolint:paralleltest // counts the process's memory, as above.
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := readFrame(
+		io.MultiReader(bytes.NewReader([]byte{4, 0, 0, 0}), strings.NewReader("{}")),
+		MaxFrame,
+	)
+	runtime.ReadMemStats(&after)
+	if !errors.Is(err, ErrClosed) {
+		t.Errorf("a frame cut short: %v, want ErrClosed", err)
+	}
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 1<<20 {
+		t.Errorf("a frame that said 64 MiB and sent 2 bytes took %d bytes", grew)
 	}
 }
