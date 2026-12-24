@@ -317,11 +317,18 @@ func BrokenLink(file, target string) string {
 
 // Interrupted says a write of a file was cut off, or failed and was not put
 // back, so the file may be incomplete, and asks what to do with the original
-// redit kept (owner, 2026-12-22). Enter leaves it, so it is offered.
+// redit kept (owner, 2026-12-22). Enter leaves it, so it is offered. A file
+// another program changed within a minute of the write looks the same, so
+// the question says it may be that too, before R writes over it (RD-65.2).
 func Interrupted(file, kept string) string {
-	return didNotFinish(file) + ", so it may be incomplete; its original is kept at " +
-		kept + ". Press R to put the original back, D to delete the kept copy, or Enter to leave it for now."
+	return didNotFinish(file) + mayHold + "; its original is kept at " + kept +
+		". Press R to put the original back, D to delete the kept copy, or Enter to leave it for now."
 }
+
+// mayHold says what a file a write did not finish may hold: the write's
+// part, or a change another program made within a minute of it, which looks
+// the same and which R would write over or remove (RD-65.2).
+const mayHold = ", so it may be incomplete, or hold another program's later change"
 
 // keepOrLeave is the end of a question about a kept original that redit
 // will not put back.
@@ -403,9 +410,7 @@ func KeptLeft(file string) string {
 // InterruptedMade says a write that created a file did not finish, so the
 // file may be incomplete, and offers to remove it, as it was before (RD-61).
 func InterruptedMade(file string) string {
-	return didNotFinish(
-		file,
-	) + ", so it may be incomplete; redit created it in that write. " + removeOrKeep
+	return didNotFinish(file) + mayHold + "; redit created it in that write. " + removeOrKeep
 }
 
 // InterruptedMadePartial says a file a session created holds its edit, but

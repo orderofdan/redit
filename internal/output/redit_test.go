@@ -228,9 +228,9 @@ func TestRedit(t *testing.T) {
 		{
 			"interrupted",
 			Interrupted("/etc/hosts", "/root/.redit/copies/hosts.123"),
-			"Kept: a write of /etc/hosts did not finish, so it may be incomplete; its original is kept at " +
-				"/root/.redit/copies/hosts.123. Press R to put the original back, D to delete the kept copy, " +
-				"or Enter to leave it for now.",
+			"Kept: a write of /etc/hosts did not finish, so it may be incomplete, or hold another program's later " +
+				"change; its original is kept at /root/.redit/copies/hosts.123. Press R to put the original back, " +
+				"D to delete the kept copy, or Enter to leave it for now.",
 		},
 		{"restored", Restored("/etc/hosts"), "Restored: /etc/hosts holds its original again."},
 		{
@@ -289,8 +289,9 @@ func TestRedit(t *testing.T) {
 		{
 			"interrupted, created",
 			InterruptedMade("/etc/sudoers.d/new"),
-			"Kept: a write of /etc/sudoers.d/new did not finish, so it may be incomplete; redit created it in " +
-				"that write. Press R to remove it, D to keep it and stop asking, or Enter to leave it for now.",
+			"Kept: a write of /etc/sudoers.d/new did not finish, so it may be incomplete, or hold another " +
+				"program's later change; redit created it in that write. Press R to remove it, D to keep it and " +
+				"stop asking, or Enter to leave it for now.",
 		},
 		{
 			"interrupted, created, part of a session",
