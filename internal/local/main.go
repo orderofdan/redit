@@ -262,6 +262,8 @@ func Run(ctx context.Context, out, errs io.Writer) int {
 		h.problemLine(output.OldNotRemoved(h.Sessions, oldErr))
 	}
 	clearOpen(h.Sessions) // none is open yet
+	// Before Serve: redit-local stop reads the stop file once its handshake
+	// passed, which only Serve lets happen (RD-72).
 	removeSecret := h.keepStopSecret(stopFileBeside(h.Sessions))
 	defer removeSecret()
 	h.say(output.HelperReady(h.Settings.Port, inTerminal()))

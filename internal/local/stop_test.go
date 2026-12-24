@@ -929,3 +929,33 @@ func closedPort(t *testing.T) int {
 	}
 	return addr.Port
 }
+
+// redit-local stop reads the stop file once its handshake passed, so a
+// file written after it began, as by a run that just began listening, or
+// written over one a killed run left, gives the answering run's secret
+// (RD-72).
+func TestStopReadsSecretAfterHandshake(t *testing.T) {
+	h := startHelper(t)
+	file := filepath.Join(t.TempDir(), "redit-local.stop")
+	writeFiles(
+		t,
+		map[string]string{
+			file: string(stopFileText(bytes.Repeat([]byte{7}, proto.StopSecretSize), 0)),
+		},
+	)
+	s, out, _ := newStopper(h.port(t), h.Key, file)
+	c, err := connectHelper(t.Context(), s.port, s.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	text, err := os.ReadFile(h.stopFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, map[string]string{file: string(text)})
+	if status := s.ask(t.Context(), c); status != exitOK {
+		t.Errorf("status %d", status)
+	}
+	says(t, out, output.StopDone(nil, s.sessions))
+}

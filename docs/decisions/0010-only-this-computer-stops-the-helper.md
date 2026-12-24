@@ -32,3 +32,7 @@ The stop file now holds a second line, the port the run listens on (RD-65.6). A 
 ## Update 2026-12-24: servers hold keys of their own
 
 Servers no longer hold this computer's key, each its own (decision 0017), and a server's key still passes the handshake, so the stop file, which no server holds, is still what proves this computer.
+
+## Update 2026-12-24: the secret is read after the handshake
+
+`redit-local stop` read the stop file once, before it connected. In the moment after a run began listening, the file was not yet written, or Windows held it open while it was written, and stop said the run had no stop file; a file left by a run that was killed gave a secret the new run refused. CI met the first on Windows. Since `redit-local run` writes the file before it serves, and a handshake passes only once it serves, stop now reads the secret after its handshake passed, which always finds the answering run's own file; it still reads the port from the file before connecting (RD-72).

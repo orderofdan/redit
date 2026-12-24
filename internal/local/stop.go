@@ -67,9 +67,7 @@ type stopper struct {
 	key          []byte
 	noKey        error // this computer has no key yet, so nothing it started can be running
 	stopFile     string
-	secret       []byte // read once from the stop file, with the port it names
-	secretErr    error
-	filePort     int
+	filePort     int    // the port the stop file names, read before connecting
 	sessions     string // the sessions folder, where the copies of open files stay
 	out, errs    io.Writer
 	endTimeout   time.Duration // how long to wait for the end; tests shorten it
@@ -78,7 +76,12 @@ type stopper struct {
 // RunStop is redit-local stop.
 func RunStop(ctx context.Context, out, errs io.Writer) int {
 	f, err := localFiles()
-	s := stopper{settingsFile: f.settings, out: out, errs: errs, endTimeout: stopEndTimeout}
+	s := stopper{
+		settingsFile: f.settings,
+		out:          out,
+		errs:         errs,
+		endTimeout:   stopEndTimeout,
+	}
 	var settings Settings
 	if err == nil {
 		settings, err = loadForChoice(f.settings, noSystemEditor) // stop needs no editor
@@ -117,9 +120,8 @@ func RunStop(ctx context.Context, out, errs io.Writer) int {
 // on the port is the usual Not running, and something answering is the
 // missing key (RD-48).
 func (s *stopper) run(ctx context.Context) int {
-	s.secret, s.filePort, s.secretErr = readStopFile(
-		s.stopFile,
-	) // once, so the port and the secret are one run's
+	// Only the port here: the secret is read once the handshake passed, in ask.
+	_, s.filePort, _ = readStopFile(s.stopFile)
 	if s.noKey != nil {
 		switch {
 		case s.gone(ctx):
@@ -193,11 +195,16 @@ func helperAnswers(ctx context.Context, port int, key []byte) bool {
 // after which it waits for the end unless redit-local run waits for open
 // files.
 func (s stopper) ask(ctx context.Context, c helperConn) int {
-	if s.secretErr != nil {
-		return sayProblem(s.errs, output.StopNoSecret(s.stopFile, s.secretErr, stopHint))
+	// Read now, after the handshake passed: redit-local run writes its stop
+	// file before it serves, so this is the answering run's own, whole, even
+	// in the moment after it began listening, or over one a killed run left
+	// (RD-72).
+	secret, _, secretErr := readStopFile(s.stopFile)
+	if secretErr != nil {
+		return sayProblem(s.errs, output.StopNoSecret(s.stopFile, secretErr, stopHint))
 	}
 	_ = c.raw.SetDeadline(time.Now().Add(stopReplyTimeout))
-	err := c.conn.Send(proto.Message{Type: proto.TypeStop, Proof: s.secret})
+	err := c.conn.Send(proto.Message{Type: proto.TypeStop, Proof: secret})
 	var reply proto.Message
 	if err == nil {
 		reply, err = c.conn.Receive()
