@@ -44,13 +44,19 @@ const aboutFile = "about"
 
 // sessionAbout is what a session's folder says of it: the server its files
 // came from, as the key that passed names it, their paths there, whether it
-// is open now, and why its copies were kept, as a word keptWords gives, or
-// none.
+// is open now, why its copies were kept, as a word keptWords gives, or none,
+// and when redit-local sessions last opened them again, which keeps them 14
+// more days (RD-73).
 type sessionAbout struct {
-	Host  string   `json:"host,omitzero"`
-	Paths []string `json:"paths"`
-	Open  bool     `json:"open,omitzero"`
-	Kept  string   `json:"kept,omitzero"`
+	Host     string    `json:"host,omitzero"`
+	Paths    []string  `json:"paths"`
+	Open     bool      `json:"open,omitzero"`
+	Kept     string    `json:"kept,omitzero"`
+	Reopened time.Time `json:"reopened,omitzero"`
+	// Guessed is a folder from before RD-70, whose copies are found anew at
+	// each look, as an editor's file beside one can change which is taken;
+	// reopening it records only the time.
+	Guessed bool `json:"guessed,omitzero"`
 }
 
 // keptWords are the words an about file gives for why a session's copies
@@ -120,11 +126,30 @@ func clearOpen(root string) {
 		}
 		if a, ok := aboutIn(r); ok && a.Open {
 			a.Open = false
-			s := &Session{Dir: r.Name(), root: r}
-			_ = s.Describe(a) // a mark left says open; redit-local sessions then leaves it alone
+			_ = describeIn(r, a) // a mark left says open; redit-local sessions then leaves it alone
 		}
 		_ = r.Close()
 	}
+}
+
+// describeIn writes what a session's folder, open as r, says of it.
+func describeIn(r *os.Root, a sessionAbout) error {
+	s := &Session{Dir: r.Name(), root: r}
+	return s.Describe(a)
+}
+
+// lastUsed is when a session folder was made, or when redit-local sessions
+// last opened its copies again, whichever is later (RD-73).
+func lastUsed(dir string, made time.Time) time.Time {
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return made
+	}
+	defer r.Close() //nolint:errcheck // read only.
+	if a, ok := aboutIn(r); ok && a.Reopened.After(made) {
+		return a.Reopened
+	}
+	return made
 }
 
 // NewSession makes a new private folder under root for the files redit sent,
@@ -221,8 +246,9 @@ func (s *Session) MarkDropped() error {
 }
 
 // CountDropped counts the session folders under root that are marked as
-// left by a connection that dropped and are not yet as old as RemoveOld
-// removes.
+// left by a connection that dropped and were made in the last 14 days. A
+// folder opened again stops counting then, though RemoveOld keeps it 14
+// days from its reopening (RD-73).
 func CountDropped(root string, now time.Time) int {
 	folders, _ := sessionFolders(root) // none read, none counted
 	n := 0
@@ -318,8 +344,10 @@ func keptSessions(root string) (count int, size int64, err error) {
 // RemoveOld deletes session folders under root that were made more than two
 // weeks before now: kept after a cancel or a failure, and forgotten. The age
 // comes from the time in the folder's name, which editing a file inside does
-// not change. A folder that cannot be removed, such as one whose file an
-// editor still holds open on Windows, does not stop the others.
+// not change, or from when redit-local sessions last opened its copies
+// again, so copies being recovered stay (RD-73). A folder that cannot be
+// removed, such as one whose file an editor still holds open on Windows,
+// does not stop the others.
 func RemoveOld(root string, now time.Time) error {
 	folders, err := sessionFolders(root)
 	if err != nil {
@@ -327,10 +355,11 @@ func RemoveOld(root string, now time.Time) error {
 	}
 	var problems []error
 	for _, f := range folders {
-		if now.Sub(f.made) <= sessionAge {
-			continue // not old yet
+		dir := filepath.Join(root, f.name)
+		if now.Sub(f.made) <= sessionAge || now.Sub(lastUsed(dir, f.made)) <= sessionAge {
+			continue // not old yet, or opened again lately
 		}
-		if err := os.RemoveAll(filepath.Join(root, f.name)); err != nil {
+		if err := os.RemoveAll(dir); err != nil {
 			problems = append(problems, fmt.Errorf("remove an old session folder: %w", err))
 		}
 	}

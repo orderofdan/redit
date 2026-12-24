@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -271,6 +272,58 @@ func TestSessionsOpen(t *testing.T) { // not parallel: it sets the fake editor's
 	starts := readStarts(t, record)
 	if len(starts) != 1 || len(starts[0]) != 2 || starts[0][0] != made[1].Files[0] {
 		t.Errorf("the editor got %q, want the session's copies", starts)
+	}
+	// Opening again keeps the copies 14 more days (RD-73).
+	if a, _ := aboutOf(
+		t,
+		made[1].Dir,
+	); !a.Reopened.Equal(listedAt) || a.Host != "web1" ||
+		a.Kept != "cancelled" {
+		t.Errorf("the about file says %+v", a)
+	}
+}
+
+// Opening again a folder from before RD-70 gives it an about file that
+// records only the time, so it is kept 14 more days, and its copies are still
+// found anew at each look: an editor's swap file beside one while it was
+// reopened is not taken as the copy once it is gone (RD-73).
+func TestSessionsReopenOld(t *testing.T) {
+	t.Parallel()
+	root, made := keptFixture(t)
+	before, err := keptFolders(root, listedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	swap := filepath.Join(made[2].Dir, "1", ".crontab.swp")
+	writeFiles(t, map[string]string{swap: "swap"})
+	during, err := keptFolders(root, listedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = reopen(during[2], listedAt); err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := aboutOf(
+		t,
+		made[2].Dir,
+	); !ok || !a.Reopened.Equal(listedAt) || !a.Guessed ||
+		a.Paths != nil {
+		t.Errorf("the about file says %+v, %v", a, ok)
+	}
+	if err = os.Remove(swap); err != nil {
+		t.Fatal(err)
+	}
+	after, err := keptFolders(root, listedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want, got := output.Sessions(root, []output.KeptSession{before[2].shown}),
+		output.Sessions(
+			root,
+			[]output.KeptSession{after[2].shown},
+		); !slices.Equal(after[2].files, before[2].files) ||
+		!slices.Equal(got, want) {
+		t.Errorf("listed as %+v, was %+v", after[2], before[2])
 	}
 }
 

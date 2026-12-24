@@ -2,6 +2,7 @@ package local
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -118,7 +119,8 @@ func TestSessionFiles(t *testing.T) {
 }
 
 // Folders kept after a cancel or failure are removed two weeks after they
-// were made, judged by the time in their names; other entries stay.
+// were made, judged by the time in their names, or after they were last
+// opened again (RD-73); other entries stay.
 func TestRemoveOld(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -132,6 +134,21 @@ func TestRemoveOld(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Opened again 13 days ago, so kept; 15 days ago, so removed (RD-73).
+	for name, reopened := range map[string]time.Time{
+		"20261120-120000-eeeeeeee": now.Add(-13 * 24 * time.Hour),
+		"20261121-120000-ffffffff": now.Add(-15 * 24 * time.Hour),
+		// Exactly 14 days ago, so kept; and a time before the folder was
+		// made, which counts as never.
+		"20261122-120000-gggggggg": now.Add(-14 * 24 * time.Hour),
+		"20261123-120000-hhhhhhhh": time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+	} {
+		text, err := json.Marshal(sessionAbout{Paths: []string{"/etc/hosts"}, Reopened: reopened})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFiles(t, map[string]string{filepath.Join(root, name, aboutFile): string(text)})
+	}
 	if err := RemoveOld(root, now); err != nil {
 		t.Fatal(err)
 	}
@@ -142,6 +159,8 @@ func TestRemoveOld(t *testing.T) {
 	}
 	if want := []string{
 		"20261101-x",
+		"20261120-120000-eeeeeeee",
+		"20261122-120000-gggggggg",
 		"20261205-120000-dddddddd",
 		"20261218-120000-bbbbbbbb",
 		"notes",
@@ -193,7 +212,7 @@ func leaveDropped(t *testing.T, root string, count int) {
 }
 
 // Only the folders of sessions whose connection dropped are counted, and
-// only those not yet as old as RemoveOld removes.
+// only those made in the last 14 days.
 func TestCountDropped(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

@@ -63,13 +63,31 @@ func describeSession(k KeptSession) string {
 	return text
 }
 
-// SessionOpened says the kept copies of a session opened in the editor, and
-// that redit writes nothing from them.
+// SessionOpened says the kept copies of a session opened in the editor,
+// that redit writes nothing from them, and that they are kept 14 more days
+// (RD-73).
 func SessionOpened(names []string, editor string) string {
 	return "Opened " + List(
 		names,
 	) + " in " + editor + ". These are kept copies: redit writes nothing from them, " +
-		"so copy what you need into a file you open with redit."
+		"so copy what you need into a file you open with redit. They are now kept for 14 more days."
+}
+
+// SessionNotMarked says a session's copies were not opened, because its
+// folder could not note that they were opened again.
+func SessionNotMarked(number int, dir string, err error) string {
+	return problem(
+		"session "+strconv.Itoa(
+			number,
+		)+" was not opened, because redit-local could not write in "+dir+": "+
+			reason(
+				err,
+			),
+		"Check that you can change that folder, then run redit-local sessions open "+strconv.Itoa(
+			number,
+		)+
+			" again.",
+	)
 }
 
 // SessionOpenNow says a session is open now, so redit-local sessions leaves

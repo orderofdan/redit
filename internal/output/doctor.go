@@ -35,7 +35,7 @@ func DoctorKey(file string) string {
 
 // DoctorSessions says how many session folders redit-local keeps, and about
 // how much they hold, which redit-local run removes 14 days after each was
-// made (RD-65.7).
+// made or last opened again (RD-65.7, RD-73).
 func DoctorSessions(folder string, count int, size int64) string {
 	if count == 0 {
 		return "OK: no session folders are in " + folder + "."
@@ -45,7 +45,7 @@ func DoctorSessions(folder string, count int, size int64) string {
 		what = "1 session folder is"
 	}
 	return "OK: " + what + " in " + folder + ", holding " + proto.SizeAbout(size) +
-		"; redit-local run removes each 14 days after it was made."
+		"; redit-local run removes each 14 days after it was made or last opened again."
 }
 
 // DoctorSessionsUnreadable says doctor could not read the sessions folder.

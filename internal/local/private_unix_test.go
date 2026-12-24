@@ -127,3 +127,28 @@ func TestSessionsNotRead(t *testing.T) {
 		t.Errorf("status %d, said %q, %q", status, out, errs)
 	}
 }
+
+// A session whose folder cannot note that it was opened again is not opened,
+// so the cleanup cannot remove copies being recovered (RD-73).
+func TestSessionsOpenNotMarked(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes anything")
+	}
+	root, made := keptFixture(t)
+	//nolint:gosec // G302: a folder that cannot be written.
+	if err := os.Chmod(made[1].Dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	//nolint:gosec // G302: lets the test folder go.
+	t.Cleanup(func() { _ = os.Chmod(made[1].Dir, 0o700) })
+	// An editor named, which the test never reaches, as Linux may have no
+	// system editor to fall back on.
+	settings := filepath.Join(t.TempDir(), "settings.toml")
+	writeFiles(t, map[string]string{settings: "editor_command = ['/bin/false']\n"})
+	c, out, errs := sessionsFor(t, root, settings, "")
+	prefix := "Problem: session 2 was not opened, because redit-local could not write in " + made[1].Dir + ": "
+	if status := c.run(t.Context(), []string{"open", "2"}); status != exitFailed ||
+		!strings.HasPrefix(errs.String(), prefix) || out.Len() != 0 {
+		t.Errorf("status %d, said %q, %q", status, out, errs)
+	}
+}

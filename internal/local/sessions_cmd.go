@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -27,11 +28,12 @@ type sessionsCmd struct {
 	now          time.Time
 }
 
-// A keptFolder is a kept session's folder, its copies, and what it says of
-// itself.
+// A keptFolder is a kept session's folder, its copies, what it says of
+// itself, and what it is shown as.
 type keptFolder struct {
 	dir   string
 	files []string
+	about sessionAbout
 	shown output.KeptSession
 }
 
@@ -107,11 +109,28 @@ func (c sessionsCmd) open(n int, k keptFolder) int {
 	if err != nil {
 		return sayProblem(c.errs, startProblem(err, c.settingsFile))
 	}
+	if err := reopen(k, c.now); err != nil {
+		return sayProblem(c.errs, output.SessionNotMarked(n, k.dir, err))
+	}
 	rule := settings.ChosenEditor()
 	if _, err := rule.Start(k.files, settings.WindowPerFile); err != nil {
 		return sayProblem(c.errs, editorProblem(err, c.settingsFile))
 	}
 	return sayDone(c.out, output.SessionOpened(k.shown.Names, rule.Display))
+}
+
+// reopen notes in a session's folder that its copies were opened again now,
+// so the cleanup keeps them 14 more days (RD-73). A folder from before RD-70
+// gets an about file that says only that, and that its copies are guessed.
+func reopen(k keptFolder, now time.Time) error {
+	r, err := os.OpenRoot(k.dir)
+	if err != nil {
+		return fmt.Errorf("open the session's folder: %w", err)
+	}
+	defer r.Close() //nolint:errcheck // Describe renamed its file whole.
+	a := k.about
+	a.Reopened = now
+	return describeIn(r, a)
 }
 
 func (c sessionsCmd) remove(ctx context.Context, n int, k keptFolder) int {
@@ -182,9 +201,10 @@ func keptFolders(root string, now time.Time) ([]keptFolder, error) {
 }
 
 // readKept reads a session's folder through a root, so no name and no link
-// leads outside it. A folder from before RD-70, with no about file, is named
-// by its copies alone; one without it made in the last minute is taken as
-// open, as one being made has none for a moment.
+// leads outside it. A folder from before RD-70, with no about file, or one
+// that reopening gave it, is named by its copies alone, found anew each time;
+// one without it made in the last minute is taken as open, as one being made
+// has none for a moment.
 func readKept(dir string, made, now time.Time) keptFolder {
 	k := keptFolder{dir: dir, shown: output.KeptSession{Began: made}}
 	r, err := os.OpenRoot(dir)
@@ -195,11 +215,15 @@ func readKept(dir string, made, now time.Time) keptFolder {
 	a, ok := aboutIn(r)
 	if !ok {
 		k.shown.Open = now.Sub(made) < time.Minute
+		a.Guessed = true
+	}
+	k.about = a
+	if a.Guessed {
 		a.Paths = oldCopies(r)
 	}
 	for i, p := range a.Paths {
 		name := copyName(i, p)
-		if !ok {
+		if a.Guessed {
 			name = path.Join(strconv.Itoa(i+1), p)
 		}
 		if info, err := r.Lstat(name); err == nil && info.Mode().IsRegular() {

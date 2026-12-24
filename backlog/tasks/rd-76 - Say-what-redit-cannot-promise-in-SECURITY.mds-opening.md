@@ -1,23 +1,24 @@
 ---
-id: DRAFT-35
-title: Remove a created file through its folder's os.Root
-status: Draft
+id: RD-76
+title: Say what redit cannot promise in SECURITY.md's opening
+status: To Do
 assignee: []
-created_date: '2026-12-24T00:53:31Z'
-updated_date: '2026-12-24T01:02:18Z'
+created_date: '2026-12-24T15:00:49Z'
 labels: []
 dependencies: []
+ordinal: 112000
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From RD-61's review. uncreate (write.go) and removeIfSame (kept.go) check that a name still leads to the file redit made and then remove it by name. Under sudo, in a folder another user may write, a folder earlier in the path could be swapped for a link between the check and the removal, so root would unlink the same base name in another folder. Open the folder with os.OpenRoot and do the look, the read and the removal through it, so the unlink happens in the folder that was checked.
+From the fifth outside review (3.6). SECURITY.md's first section says every error leaves the file untouched and a session of several files is written all or none, and only the next section says a crash or a failed put-back can leave a file cut off. The opening should qualify those promises where they are made. It should also say that deleting a server's key in servers/ stops new sessions from that server at once but does not end one already open, which ends when its editor or connection does, or with redit-local stop.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 uncreate and removeIfSame look at, read and remove a created file through an os.Root of the folder they checked, tested with a folder swapped for a link between the steps.
+- [ ] #1 SECURITY.md's guarantees name their limits where they are made, pointing at the section that explains them.
+- [ ] #2 SECURITY.md says that deleting a server's key refuses its new sessions at once and that a session already open lasts until it ends or redit-local stop ends it, checked against helper.go.
 <!-- AC:END -->
 
 ## Definition of Done

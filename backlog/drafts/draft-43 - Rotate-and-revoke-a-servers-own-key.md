@@ -4,6 +4,7 @@ title: Rotate and revoke a server's own key
 status: Draft
 assignee: []
 created_date: '2026-12-24T08:17:32Z'
+updated_date: '2026-12-24T15:00:57Z'
 labels: []
 dependencies: []
 ---
@@ -24,3 +25,9 @@ From RD-67's review. setup always reuses the key this computer keeps for a host,
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From the fifth outside review (3.4): two setup runs for the same host at once can both find no kept key and each make one, and both files stay. Serializing setup per host, or keeping only the key the server holds once setup ends, belongs with this draft.
+<!-- SECTION:NOTES:END -->

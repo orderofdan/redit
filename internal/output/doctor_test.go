@@ -31,13 +31,13 @@ func TestDoctor(t *testing.T) {
 			"one session",
 			DoctorSessions(`C:\s`, 1, 3),
 			`OK: 1 session folder is in C:\s, holding 3 bytes; redit-local run removes each 14 days after it was ` +
-				`made.`,
+				`made or last opened again.`,
 		},
 		{
 			"sessions",
 			DoctorSessions(`C:\s`, 12, 5<<20+300<<10),
 			`OK: 12 session folders are in C:\s, holding about 5 MiB; redit-local run removes each 14 days after ` +
-				`it was made.`,
+				`it was made or last opened again.`,
 		},
 		{
 			"sessions unreadable",

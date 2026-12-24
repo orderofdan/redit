@@ -47,7 +47,14 @@ func TestSessionsLines(t *testing.T) {
 			"opened",
 			SessionOpened([]string{"hosts"}, "Notepad++"),
 			"Opened hosts in Notepad++. These are kept copies: redit writes nothing from them, so copy what you " +
-				"need into a file you open with redit.",
+				"need into a file you open with redit. They are now kept for 14 more days.",
+		},
+		{
+			"not marked",
+			SessionNotMarked(2, `C:\s\20261224-163200-aaaaaaaa`, errors.New("access is denied")),
+			`Problem: session 2 was not opened, because redit-local could not write in ` +
+				`C:\s\20261224-163200-aaaaaaaa: access is denied. Check that you can change that folder, then run ` +
+				"redit-local sessions open 2 again.",
 		},
 		{
 			"open now",
