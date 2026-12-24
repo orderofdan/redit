@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-23T22:27:47Z'
-updated_date: '2026-12-24T19:02:18Z'
+updated_date: '2026-12-24T19:10:23Z'
 labels: []
 dependencies: []
 ---
@@ -36,6 +36,8 @@ Found in the live RD-39 check on 2026-12-23: redit was killed while writing five
 
 <!-- SECTION:NOTES:BEGIN -->
 offerKept collects the looks it asks about, also those a signal skipped, and settleHeld then forgets each held file (one holding its original while another of its session held the edit) whose session has no asked file whose record is still there, so after R or D on every asked file of the session, its untouched files are settled in the same run. Enter, a failed R (the record is renamed back) and a signal leave a record, so the session stays partway. Tests: TestEditSettlesHeld (r and d leave nothing in the copies folder; Enter keeps both copies and records), TestSettleHeld (two sessions, one settled, one left). Docs: DESIGN.md (kept originals), decision 0004 (Update 2026-12-24, settling a session's untouched files in the same run), CHANGELOG. Review: no bugs; the decision Update, the wording, and the tests of the paths that keep a session open were added. verify --fast passed on Windows; the kept tests passed in WSL.
+
+Follow-up: TestEditRemovesMade expected the untouched file's record to stay after R or D on a created file that held the edit; with RD-88 it is settled in the same run, so the test now expects it only while the created file is left with Enter. A filtered WSL run missed this before the commit; the full remote run caught it.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

@@ -266,7 +266,8 @@ func TestEditRestoresThroughALink(t *testing.T) {
 
 // A session cut off after it created a file and before it wrote the other
 // asks about the created file, whose R removes it, while the other file,
-// which holds its original, is not settled before it (RD-61); D keeps the
+// which holds its original, is not settled before it (RD-61), but with it
+// once R or D settles it (RD-88); D keeps the
 // created file and forgets it, and Enter leaves both for the next run. A
 // created file still empty, as a crash before its write leaves it, is cut,
 // and R removes it too.
@@ -307,9 +308,12 @@ func TestEditRemovesMade(t *testing.T) {
 			if (recordErr == nil) != (tt.last == "left") {
 				t.Errorf("its record is there: %v", recordErr == nil)
 			}
-			if _, err := os.Stat(kept[1] + keptRecord); (err == nil) != (tt.holds != "") {
+			// The other file holds its original: it stays while the created
+			// file is left holding the edit, and is settled in the same run
+			// once R or D settled the created one (RD-88).
+			if _, err := os.Stat(kept[1] + keptRecord); (err == nil) != (tt.last == "left") {
 				t.Errorf(
-					"the other file's record is there: %v, want it while the created file held the edit",
+					"the other file's record is there: %v, want it only while the created file is left",
 					err == nil,
 				)
 			}
