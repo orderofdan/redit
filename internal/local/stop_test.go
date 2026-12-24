@@ -737,8 +737,9 @@ func TestHelperRefusesTooFast(t *testing.T) {
 	}
 }
 
-// A place to read a large message is given back once the message is read,
-// whole or cut short (RD-64).
+// A place to read a large message is given back once a message cut short
+// ends, and held for a whole one until the session lets it go, once its
+// files are on disk (RD-64, RD-89).
 func TestGreetGivesPlacesBack(t *testing.T) {
 	t.Parallel()
 	for _, cut := range []bool{false, true} {
@@ -747,10 +748,13 @@ func TestGreetGivesPlacesBack(t *testing.T) {
 		asServer(t, h)
 		s := newServing(t.Context(), &fakeListener{closed: make(chan struct{})})
 		helperEnd, reditEnd := net.Pipe()
-		greeted := make(chan bool, 1)
+		greeted := make(chan greeting, 1)
 		go func() {
-			_, _, ok := h.greet(s, idle.New(helperEnd))
-			greeted <- ok
+			g, ok := h.greet(s, idle.New(helperEnd))
+			if !ok {
+				g = greeting{}
+			}
+			greeted <- g
 		}()
 		conn, err := proto.HandshakeRedit(reditEnd, key, rand.Reader)
 		if err != nil {
@@ -764,11 +768,19 @@ func TestGreetGivesPlacesBack(t *testing.T) {
 		}}); err != nil {
 			t.Fatal(err)
 		}
-		if ok := <-greeted; ok == cut {
+		g := <-greeted
+		if ok := g.conn != nil; ok == cut {
 			t.Errorf("cut %v: greeted %v", cut, ok)
 		}
-		if len(s.opening) != 0 {
-			t.Errorf("cut %v: %d places still taken", cut, len(s.opening))
+		if want := map[bool]int{true: 0, false: 1}[cut]; len(s.opening) != want {
+			t.Errorf("cut %v: %d places taken, want %d", cut, len(s.opening), want)
+		}
+		if !cut {
+			g.release()
+			g.release() // once only
+			if len(s.opening) != 0 {
+				t.Errorf("released: %d places still taken", len(s.opening))
+			}
 		}
 		_ = helperEnd.Close()
 		_ = reditEnd.Close()
@@ -805,7 +817,7 @@ func TestGreetWhenOpeningFull(t *testing.T) {
 			defer reditEnd.Close()  //nolint:errcheck // a test pipe.
 			greeted := make(chan bool, 1)
 			go func() {
-				_, _, ok := h.greet(s, idle.New(helperEnd))
+				_, ok := h.greet(s, idle.New(helperEnd))
 				greeted <- ok
 			}()
 			conn, err := proto.HandshakeRedit(reditEnd, key, rand.Reader)

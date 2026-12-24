@@ -49,7 +49,7 @@ The helper bounds what a misbehaving server can cost you:
 - At most 20 files in a session, 8 MiB each and 40 MiB together.
 - At most 20 sessions open at once, refusing another with a line each time.
 - At most 20 sessions beginning in any minute, from all servers together, refusing more with a line at most once a minute.
-- At most 8 sessions' files being received at a time; past that, the SSH terminal says redit-local was busy receiving other sessions' files, and the helper itself says nothing, so many such lines mean a server is holding those places.
+- At most 8 sessions' files being received or written to disk at a time; past that, the SSH terminal says redit-local was busy receiving other sessions' files, and the helper itself says nothing, so many such lines mean a server is holding those places.
 - 10 seconds for the handshake, after which a connection that goes 30 seconds without sending a byte of its files is ended.
 - No new sessions while 100 folders kept from dropped connections in the last 14 days are waiting; it never deletes an edited copy to make room.
 

@@ -670,8 +670,8 @@ func TestHelperWaitsForProgress(t *testing.T) {
 		raw := idle.New(server)
 		greeted := make(chan *proto.Conn, 1)
 		go func() {
-			conn, _, _ := h.greet(newServing(t.Context(), nil), raw)
-			greeted <- conn
+			g, _ := h.greet(newServing(t.Context(), nil), raw)
+			greeted <- g.conn
 		}()
 		slow := testutil.Slow{
 			Conn:  client,
@@ -1008,5 +1008,29 @@ func TestReadServerKey(t *testing.T) {
 			sk,
 			err,
 		)
+	}
+}
+
+// A large open message's place goes once its files are written into the
+// session's folder, not when the session ends: more sessions with large
+// files than there are places open one after another while the first ones
+// still run (RD-89).
+func TestOpeningPlaceGoesOnceWritten(t *testing.T) {
+	h := startHelper(t)
+	content := bytes.Repeat([]byte("a\n"), proto.SmallFrame)
+	for i := range maxOpening + 1 {
+		conn, _, err := h.connect(t, h.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		open := proto.Message{
+			Type: proto.TypeOpen, Host: "web1",
+			Files: []proto.File{{Path: "/etc/big" + strconv.Itoa(i), Content: content}},
+		}
+		if opened := exchange(t, conn, open); opened.Type != proto.TypeOpened {
+			t.Fatalf("session %d: %+v", i+1, opened)
+		}
+		h.out.next(t) // its Opened line
+		h.waitForEditor(t)
 	}
 }

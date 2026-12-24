@@ -182,14 +182,16 @@ func (h *Helper) waitToAccept(ctx context.Context, pause time.Duration, err erro
 func (h *Helper) serve(s *serving, accepted net.Conn) {
 	raw := idle.New(accepted)
 	stop := context.AfterFunc(s.ctx, func() { _ = raw.Close() })
-	var conn *proto.Conn
-	var m proto.Message
+	g := greeting{release: func() {}}
 	ok := s.greet(raw)
 	if ok {
-		conn, m, ok = h.greet(s, raw)
+		g, ok = h.greet(s, raw)
 		s.greeted(raw)
 	}
+	defer g.release() // at the latest; a session lets its place go once its files are on disk
+	conn, m := g.conn, g.message
 	if ok && m.Type == proto.TypeStop {
+		g.release() // a stop carries no files to write
 		if stop() { // the connection is still open: the stop keeps it
 			h.stopAsked(s, conn, raw, m.Proof)
 		}
@@ -198,13 +200,29 @@ func (h *Helper) serve(s *serving, accepted net.Conn) {
 	defer raw.Close() //nolint:errcheck // the session's outcome is decided; closing changes nothing.
 	defer stop()
 	if ok {
-		h.session(s, conn, raw, m)
+		h.session(s, conn, raw, m, g.release)
 	}
+}
+
+// A greeting is what a connection that passed the handshake asked for, and
+// the release of the opening place its message took, if any, which holds the
+// files it carries until they are written into the session's folder (RD-64,
+// RD-89).
+type greeting struct {
+	conn    *proto.Conn
+	message proto.Message
+	release func()
 }
 
 // session runs one session: it opens the files, answers redit until the
 // session ends, and keeps or removes the copies.
-func (h *Helper) session(s *serving, conn *proto.Conn, raw *idle.Conn, open proto.Message) {
+func (h *Helper) session(
+	s *serving,
+	conn *proto.Conn,
+	raw *idle.Conn,
+	open proto.Message,
+	release func(),
+) {
 	paths := fileNames(open.Files)
 	names := core.DisplayNames(paths) // as redit names them
 	out := &sender{raw: raw, conn: conn}
@@ -222,6 +240,7 @@ func (h *Helper) session(s *serving, conn *proto.Conn, raw *idle.Conn, open prot
 	}
 	o, err := h.open(open, paths, names)
 	open.Files = nil // the copies hold them now, so a running session holds no message (RD-64)
+	release()        // and the files are on disk, so the opening place goes (RD-89)
 	if err != nil {
 		h.openProblem(err, names)
 		// redit reports it either way
@@ -279,9 +298,10 @@ func (h *Helper) serverKeyProblem(file string, err error) {
 // greet runs the handshake, then reads the files to open, or redit-local
 // stop's request, each under a deadline. A wrong key or another version is reported; anything else from a
 // program that did not pass the handshake is ignored.
-func (h *Helper) greet(s *serving, raw *idle.Conn) (*proto.Conn, proto.Message, bool) {
+func (h *Helper) greet(s *serving, raw *idle.Conn) (greeting, bool) {
+	none := greeting{release: func() {}}
 	if raw.Within(handshakeTimeout) != nil { // small messages, from anyone: one deadline for all
-		return nil, proto.Message{}, false
+		return none, false
 	}
 	server := ""
 	conn, err := proto.HandshakeHelper(raw, h.keyFor(&server), rand.Reader)
@@ -291,31 +311,36 @@ func (h *Helper) greet(s *serving, raw *idle.Conn) (*proto.Conn, proto.Message, 
 		h.problemLine(output.HelperWrongKey())
 	}
 	if err != nil || raw.Wait(openTimeout) != nil {
-		return nil, proto.Message{}, false
+		return none, false
 	}
-	m, err := s.receiveOpen(conn)
+	m, release, err := s.receiveOpen(conn)
 	if errors.Is(err, proto.ErrNotAdmitted) {
 		_ = conn.Send(proto.Message{Type: proto.TypeError, Code: proto.CodeOpeningFull})
 	}
 	wanted := m.Type == proto.TypeOpen || m.Type == proto.TypeStop
 	if err != nil || !wanted || raw.Wait(0) != nil {
-		return nil, proto.Message{}, false
+		release() // nothing goes on to hold the message
+		return none, false
 	}
 	if m.Type == proto.TypeOpen && server == "" {
 		// This computer's own key, which only redit-local stop and doctor
 		// use; a server holds a key of its own and is named by it (RD-67).
 		h.problemLine(output.HelperNoServerKey(core.DisplayNames(fileNames(m.Files)), m.Host))
 		_ = conn.Send(proto.Message{Type: proto.TypeError, Code: proto.CodeWrongKey})
-		return nil, proto.Message{}, false
+		release()
+		return none, false
 	}
 	m.Host = server // the key that passed names the server, whatever it says (RD-67)
-	return conn, m, true
+	return greeting{conn: conn, message: m, release: release}, true
 }
 
 // receiveOpen receives redit's open message, or redit-local stop's: a large
-// one only while one of maxOpening places is free, held while it is read
-// (RD-64), and ErrNotAdmitted when none is.
-func (s *serving) receiveOpen(conn *proto.Conn) (proto.Message, error) {
+// one only while one of maxOpening places is free (RD-64), and
+// ErrNotAdmitted when none is. The place is held until release, which the
+// session calls once the files are written into its folder, so the helper
+// never holds more than maxOpening large messages (RD-89); release may be
+// called more than once.
+func (s *serving) receiveOpen(conn *proto.Conn) (proto.Message, func(), error) {
 	admitted := false
 	m, err := conn.ReceiveAdmitted(func() bool {
 		select {
@@ -325,10 +350,10 @@ func (s *serving) receiveOpen(conn *proto.Conn) (proto.Message, error) {
 		}
 		return admitted
 	})
-	if admitted {
-		<-s.opening
+	if !admitted {
+		return m, func() {}, err
 	}
-	return m, err
+	return m, sync.OnceFunc(func() { <-s.opening }), err
 }
 
 // An openSession is a session's folder, the editor that opened its files,

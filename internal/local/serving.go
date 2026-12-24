@@ -39,11 +39,12 @@ type serving struct {
 	begun    []time.Time           // when the sessions let in during the last minute began
 	said     time.Time             // when the limit of a minute was last said
 
-	opening chan struct{} // a place for each large open message being read, maxOpening in all
+	opening chan struct{} // a place for each large open message read and not yet written to disk, maxOpening in all
 }
 
 // maxOpening is the most open messages larger than proto.SmallFrame the
-// helper reads at once. Such a message carries a session's files, up to
+// helper holds at once, each from its reading until its files are written
+// into the session's folder (RD-89). Such a message carries a session's files, up to
 // proto.MaxFrame, and every message after it is at most proto.SmallFrame, so
 // a peer that holds the key, as a server does, can make the helper hold at
 // most this many large messages (RD-64). One more is read and dropped,
