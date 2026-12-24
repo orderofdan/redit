@@ -12,7 +12,7 @@ Every message is one frame: a 4-byte length in big-endian order, then that many 
 
 Each message is a JSON object with a `type` field. JSON is read strictly: an unknown field, a repeated field, invalid UTF-8, or a field that belongs to another type makes the message invalid. Byte strings, such as file content, challenges and proofs, are base64. Text a side may print, the `host`, `editor`, `text` and each file's `path`, holds only characters that print, so neither side can be made to print escape sequences, line breaks or direction overrides; a `code` is a short word of lower-case letters and hyphens. The types and their fields:
 
-- `hello`, from redit: `version` and a 32-byte `challenge`.
+- `hello`, from redit: `version`, a 32-byte `challenge`, and `key`, which key redit holds: the first 8 bytes of the key's SHA-256 as 16 lowercase hexadecimal digits, which names the key without telling it (RD-67). The helper proves with the key it names, a server's own or, for none or this computer's, this computer's key, which a redit from before `key` was added names by sending none; a `key` it holds no key for is answered with `wrong-key`, before its challenge. The field is optional, so this needs no new version.
 - `challenge`, from the helper: `version`, its own 32-byte `challenge`, and a 32-byte `proof`.
 - `proof`, from redit: a 32-byte `proof`.
 - `ready`, from the helper: no fields. The handshake has succeeded.

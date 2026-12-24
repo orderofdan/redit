@@ -263,7 +263,12 @@ func TestHandshakeFailures(t *testing.T) {
 			return err
 		}, "the key has 5 bytes instead of 32"},
 		{"no randomness", func() error {
-			_, err := HandshakeHelper(newScript(t), testKey, failing{})
+			hello := Message{
+				Type:      TypeHello,
+				Version:   Version,
+				Challenge: make([]byte, ChallengeSize),
+			}
+			_, err := HandshakeHelper(newScript(t, hello), testKey, failing{})
 			return err
 		}, "make a challenge: broken pipe"},
 		{"connection broken", func() error {
@@ -429,5 +434,60 @@ func TestReceiveAdmitted(t *testing.T) {
 		if err := <-sent; err != nil {
 			t.Errorf("send: %v", err)
 		}
+	}
+}
+
+// The helper proves with the key the hello names: a server's own, found by
+// its KeyID, which the connection then carries; a KeyID it holds no key for
+// is a wrong key, said before it sends its challenge (RD-67).
+func TestHandshakeHelperKeys(t *testing.T) {
+	t.Parallel()
+	keys := func(id string) ([]byte, bool) {
+		for _, key := range [][]byte{testKey, otherKey} {
+			if id == KeyID(key) {
+				return key, true
+			}
+		}
+		return nil, false
+	}
+	hello := zeroHello
+	hello.KeyID = KeyID(otherKey)
+	s := newScript(
+		t,
+		hello,
+		Message{Type: TypeProof, Proof: proof(otherKey, reditLabel, zeroChallenge, zeroChallenge)},
+	)
+	c, err := HandshakeHelperKeys(s, keys, zeros{})
+	if err != nil || c.KeyID != KeyID(otherKey) {
+		t.Fatalf("connection %+v, error %v; want the other key's", c, err)
+	}
+	hello.KeyID = "0123456789abcdef"
+	s = newScript(t, hello)
+	if _, err := HandshakeHelperKeys(s, keys, zeros{}); !errors.Is(err, ErrWrongKey) {
+		t.Errorf("an unknown key: %v, want ErrWrongKey", err)
+	}
+	if got := s.sent(t); len(got) != 1 || got[0].Code != CodeWrongKey {
+		t.Errorf("sent %+v; want only the wrong-key error", got)
+	}
+}
+
+// KeyID is 16 lowercase hexadecimal digits that differ between keys, and
+// redit names its key in its hello; OneKey finds the one key for its own
+// KeyID and for none, as from a redit before per-server keys, and no other.
+func TestKeyID(t *testing.T) {
+	t.Parallel()
+	if id := KeyID(testKey); !isKeyID(id) || id == KeyID(otherKey) {
+		t.Errorf("KeyID %q", id)
+	}
+	one := OneKey(testKey)
+	for id, want := range map[string]bool{"": true, KeyID(testKey): true, KeyID(otherKey): false} {
+		if _, ok := one(id); ok != want {
+			t.Errorf("OneKey(%q): %v, want %v", id, ok, want)
+		}
+	}
+	h := connect(t, testKey, testKey)
+	if h.reditErr != nil || h.helperErr != nil || h.redit.KeyID != KeyID(testKey) ||
+		h.helper.KeyID != KeyID(testKey) {
+		t.Errorf("redit %+v, helper %+v, errors %v, %v", h.redit, h.helper, h.reditErr, h.helperErr)
 	}
 }

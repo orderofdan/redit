@@ -19,6 +19,7 @@ func validMessages() []Message {
 	files := []File{{Path: "/etc/hosts", Content: []byte("127.0.0.1 localhost\n")}}
 	return []Message{
 		{Type: TypeHello, Version: Version, Challenge: challenge},
+		{Type: TypeHello, Version: Version, Challenge: challenge, KeyID: "0123456789abcdef"},
 		{Type: TypeChallenge, Version: Version, Challenge: challenge, Proof: p},
 		{Type: TypeProof, Proof: p},
 		{Type: TypeReady},
@@ -147,6 +148,19 @@ func TestBadMessagesAreRefused(t *testing.T) {
 		{"unknown type", `{"type":"save"}`, "its type is unknown"},
 		{"no type", `{}`, "its type is unknown"},
 		{"hello without version", `{"type":"hello"}`, "the hello message has no version"},
+		{
+			"a key id that is not one",
+			`{"type":"hello","version":1,"challenge":"` + strings.Repeat(
+				"A",
+				43,
+			) + `=","key":"ABCDEF0123456789"}`,
+			"a key id of 16 hexadecimal digits",
+		},
+		{
+			"a key id on another type",
+			`{"type":"ready","key":"0123456789abcdef"}`,
+			"fields of another type",
+		},
 		{
 			"short challenge",
 			`{"type":"hello","version":1,"challenge":"AAAA"}`,

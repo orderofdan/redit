@@ -119,6 +119,7 @@ type Message struct {
 	Outcome   Outcome `json:"outcome,omitzero"`
 	Code      Code    `json:"code,omitzero"`
 	Text      string  `json:"text,omitzero"`
+	KeyID     string  `json:"key,omitzero"` // hello: which key redit holds (KeyID), so the helper knows which to prove
 }
 
 // A File is one file's path on the server and its content. The helper treats
@@ -236,7 +237,7 @@ func ownFields(m Message) Message {
 	own := Message{Type: m.Type}
 	switch m.Type {
 	case TypeHello:
-		own.Version, own.Challenge = m.Version, m.Challenge
+		own.Version, own.Challenge, own.KeyID = m.Version, m.Challenge, m.KeyID
 	case TypeChallenge:
 		own.Version, own.Challenge, own.Proof = m.Version, m.Challenge, m.Proof
 	case TypeProof:
@@ -325,7 +326,11 @@ func checkHandshake(m Message, proof bool) error {
 	if proof {
 		return need(len(m.Proof) == proofSize, m.Type, sized(proofSize, "proof"))
 	}
-	return nil
+	return need(
+		m.KeyID == "" || isKeyID(m.KeyID),
+		m.Type,
+		"a key id of 16 hexadecimal digits, if any",
+	)
 }
 
 func sized(size int, what string) string {

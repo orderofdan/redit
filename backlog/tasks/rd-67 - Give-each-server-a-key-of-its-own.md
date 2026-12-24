@@ -1,9 +1,11 @@
 ---
 id: RD-67
 title: Give each server a key of its own
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-24T05:50:54Z'
+updated_date: '2026-12-24T07:04:14Z'
 labels: []
 dependencies: []
 ordinal: 100000
@@ -33,3 +35,9 @@ Owner's choice, 2026-12-24, from the outside review of 2026-12-23. Every server 
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+redit sends a fingerprint of its key in hello (the first 8 bytes of its SHA-256, as hex); the helper looks the key up by it: this computer's key for no fingerprint or its own, which servers not yet set up again and redit-local stop and doctor use, or a server's key kept in a servers folder beside this computer's key, named by its fingerprint and holding the server's name, which the helper then shows instead of the host the server sends. setup makes a key for each server and installs it at the server's usual key path. No protocol version change: a hello without the field is the old redit.
+<!-- SECTION:PLAN:END -->

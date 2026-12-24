@@ -89,6 +89,33 @@ const (
 // have proved they hold the key.
 type Conn struct {
 	rw io.ReadWriter
+	// KeyID is the key the handshake passed with, as redit named it, or ""
+	// for a redit from before per-server keys, which names none (RD-67).
+	KeyID string
+}
+
+// KeyID names a key without telling it: the first 8 bytes of its SHA-256, as
+// 16 lowercase hexadecimal digits, which redit sends in its hello, before
+// either side has proved anything, so the helper knows which key to prove
+// with; a key cannot be found from it (RD-67).
+func KeyID(key []byte) string {
+	sum := sha256.Sum256(key)
+	return hex.EncodeToString(sum[:8])
+}
+
+// isKeyID says whether text could be a KeyID.
+func isKeyID(text string) bool {
+	b, err := hex.DecodeString(text)
+	return err == nil && len(b) == 8 && strings.ToLower(text) == text
+}
+
+// OneKey is the key lookup for a side that holds one key: it finds key for
+// its own KeyID and for none, as from a redit before per-server keys.
+func OneKey(key []byte) func(id string) ([]byte, bool) {
+	own := KeyID(key)
+	return func(id string) ([]byte, bool) {
+		return key, id == "" || id == own
+	}
 }
 
 // Send sends one session message.
@@ -147,7 +174,7 @@ func HandshakeRedit(rw io.ReadWriter, key []byte, random io.Reader) (*Conn, erro
 	if err != nil {
 		return nil, err
 	}
-	hello := Message{Type: TypeHello, Version: Version, Challenge: ours}
+	hello := Message{Type: TypeHello, Version: Version, Challenge: ours, KeyID: KeyID(key)}
 	err = send(rw, hello, maxHandshakeFrame)
 	if err != nil {
 		return nil, err
@@ -166,17 +193,32 @@ func HandshakeRedit(rw io.ReadWriter, key []byte, random io.Reader) (*Conn, erro
 	if _, err := expect(rw, TypeReady); err != nil {
 		return nil, err
 	}
-	return &Conn{rw: rw}, nil
+	return &Conn{rw: rw, KeyID: hello.KeyID}, nil
 }
 
 // HandshakeHelper runs the helper's side of the handshake on the owner's
-// computer, answering a hello from redit.
+// computer with one key, answering a hello from redit.
 func HandshakeHelper(rw io.ReadWriter, key []byte, random io.Reader) (*Conn, error) {
-	ours, err := newChallenge(key, random)
+	return HandshakeHelperKeys(rw, OneKey(key), random)
+}
+
+// HandshakeHelperKeys is HandshakeHelper with the key the hello names, which
+// keys finds: a server's own key, or this computer's (RD-67). A key it does
+// not find is a wrong key, said as such, as a key that does not prove is.
+func HandshakeHelperKeys(
+	rw io.ReadWriter,
+	keys func(id string) ([]byte, bool),
+	random io.Reader,
+) (*Conn, error) {
+	hello, err := receiveFirst(rw, TypeHello)
 	if err != nil {
 		return nil, err
 	}
-	hello, err := receiveFirst(rw, TypeHello)
+	key, found := keys(hello.KeyID)
+	if !found {
+		return nil, refuseKey(rw)
+	}
+	ours, err := newChallenge(key, random)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +242,7 @@ func HandshakeHelper(rw io.ReadWriter, key []byte, random io.Reader) (*Conn, err
 	if err := send(rw, Message{Type: TypeReady}, maxHandshakeFrame); err != nil {
 		return nil, err
 	}
-	return &Conn{rw: rw}, nil
+	return &Conn{rw: rw, KeyID: hello.KeyID}, nil
 }
 
 // newChallenge checks the key and reads a fresh challenge.
