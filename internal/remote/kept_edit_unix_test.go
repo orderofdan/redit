@@ -263,6 +263,28 @@ func TestEditRemovesMade(t *testing.T) {
 	}
 }
 
+// R on a created file another program holds a lock on removes nothing and
+// says so, and the next run asks about it again (RD-75).
+func TestEditRemoveLocked(t *testing.T) {
+	t.Parallel()
+	e := newEditTest(t, nil)
+	made := newTestFile(t)
+	kept := keptBatch(t, e.ed.Places.Copies, []string{made}, []string{"ne"})
+	backdate(t, made, kept[0])
+	e.start(e.file)
+	e.waitForScreen(t, output.InterruptedMade(made))
+	holdLock(t, made)
+	e.answer(t, "r")
+	e.waitForProblem(t, output.RemoveLocked(made))
+	e.finish(t)
+	if got := readTestFile(t, made); got != "ne" {
+		t.Errorf("the file holds %q", got)
+	}
+	if _, err := os.Stat(kept[0] + keptRecord); err != nil {
+		t.Errorf("the record is gone: %v", err)
+	}
+}
+
 // R on a created file changed while the question waited removes nothing and
 // says so, and the next run asks about it with D and Enter only (RD-61).
 func TestEditRemoveRefused(t *testing.T) {

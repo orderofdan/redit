@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -798,6 +799,16 @@ func TestRemoveIfSame(t *testing.T) {
 			t.Helper()
 			linkInPlace(t, file)
 		}, ErrReplaced, true},
+		{"locked by another program", func(t *testing.T, file string) {
+			t.Helper()
+			holdLock(t, file)
+		}, errLocked, true},
+		{"its folder gone", func(t *testing.T, file string) {
+			t.Helper()
+			if err := os.RemoveAll(filepath.Dir(file)); err != nil {
+				t.Fatal(err)
+			}
+		}, nil, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -817,5 +828,131 @@ func TestRemoveIfSame(t *testing.T) {
 				t.Errorf("the name is there: %v, want %v", err == nil, tt.stays)
 			}
 		})
+	}
+}
+
+// swapFolder, set as beforeRemove, moves the folder of file aside and puts a
+// link to a folder holding a file of the same name in its place, as another
+// user who may write the folder above could; it gives the moved file and the
+// decoy (RD-75).
+func swapFolder(t *testing.T, file string) (moved, decoy string) {
+	t.Helper()
+	dir := filepath.Dir(file)
+	movedDir, decoyDir := dir+".moved", dir+".decoy"
+	if err := os.Mkdir(decoyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	decoy = filepath.Join(decoyDir, filepath.Base(file))
+	writeOver(t, decoy, "theirs")
+	beforeRemove = func(string) {
+		if err := os.Rename(dir, movedDir); err != nil {
+			t.Error(err)
+		}
+		if err := os.Symlink(decoyDir, dir); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { beforeRemove = nil })
+	return filepath.Join(movedDir, filepath.Base(file)), decoy
+}
+
+// A folder swapped for a link between the last look and the removal does not
+// make removeIfSame or uncreate remove the same name in another folder: they
+// remove the file in the folder they looked in (RD-75).
+func TestRemoveInTheFolderLookedAt(t *testing.T) { //nolint:paralleltest // sets beforeRemove.
+	file := filepath.Join(t.TempDir(), "sub", "made.conf")
+	if err := os.Mkdir(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeOver(t, file, "ne")
+	seen, err := os.Lstat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, decoy := swapFolder(t, file)
+	if err = removeIfSame(file, []byte("ne"), seen); err != nil {
+		t.Fatal(err)
+	}
+	checkSwapped(t, moved, decoy)
+
+	file = filepath.Join(t.TempDir(), "sub", "new.conf")
+	if err = os.Mkdir(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p, err := create(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, decoy = swapFolder(t, file)
+	if err = p.uncreate(); err != nil {
+		t.Fatal(err)
+	}
+	checkSwapped(t, moved, decoy)
+}
+
+// checkSwapped checks that the file in the folder looked at is gone and the
+// decoy in the folder swapped in stays.
+func checkSwapped(t *testing.T, moved, decoy string) {
+	t.Helper()
+	if _, err := os.Lstat(moved); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the file looked at is still there: %v", err)
+	}
+	if got := readTestFile(t, decoy); got != "theirs" {
+		t.Errorf("the decoy holds %q", got)
+	}
+}
+
+// A link swapped in between removeIfSame's look and its open, which a root
+// follows while it stays in the folder, is not taken for the file gone,
+// whether it leads to a missing name beside it or out of the folder; and the
+// file's lock is held while it is removed (RD-75).
+func TestRemoveIfSameLinkAtTheOpen(
+	t *testing.T,
+) { //nolint:paralleltest // sets beforeOpen and beforeRemove.
+	for _, target := range []string{"missing", filepath.Join(t.TempDir(), "outside")} {
+		file := writeTestFile(t, "ne")
+		seen, err := os.Lstat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		beforeOpen = func(string) {
+			if removeErr := os.Remove(file); removeErr != nil {
+				t.Error(removeErr)
+			}
+			if linkErr := os.Symlink(target, file); linkErr != nil {
+				t.Error(linkErr)
+			}
+		}
+		err = removeIfSame(file, []byte("ne"), seen)
+		beforeOpen = nil
+		if !errors.Is(err, ErrReplaced) {
+			t.Errorf("a link to %s: error %v, want ErrReplaced", target, err)
+		}
+		if _, err := os.Lstat(file); err != nil {
+			t.Errorf("a link to %s: the link is gone: %v", target, err)
+		}
+	}
+	file := writeTestFile(t, "ne")
+	seen, err := os.Lstat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeRemove = func(string) {
+		f, openErr := os.Open(file) //nolint:gosec // G304: the test's own file.
+		if openErr != nil {
+			t.Error(openErr)
+			return
+		}
+		defer f.Close() //nolint:errcheck // read only.
+		if lockErr := lockFile(f, false); !errors.Is(lockErr, syscall.EWOULDBLOCK) {
+			t.Errorf(
+				"another lock on the file: %v, want it refused while redit removes it",
+				lockErr,
+			)
+		}
+	}
+	t.Cleanup(func() { beforeRemove = nil })
+	if err = removeIfSame(file, []byte("ne"), seen); err != nil {
+		t.Error(err)
 	}
 }

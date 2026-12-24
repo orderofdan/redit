@@ -444,8 +444,9 @@ func prepareRead(c Change, copies string) (*pending, error) {
 	return p, nil
 }
 
-// beforeOpen is called between prepareRead's look at a name and its open;
-// only tests set it, to change the name as another program could then.
+// beforeOpen is called between a look at a name and its open, in
+// prepareRead and openRegularIn; only tests set it, to change the name as
+// another program could then.
 var beforeOpen func(file string)
 
 // prepareExpected opens a file a kept original is put back into: not through
@@ -650,22 +651,53 @@ func putBack(written []*pending) []*WriteError {
 // there, is left alone: redit removes only what it made.
 //
 // It compares while the file is still open, so its inode cannot be reused by
-// the file found; between the look and the removal no check is possible.
-// One already gone is as good as removed.
+// the file found, and looks and removes through its folder opened once, so a
+// folder on the path swapped for a link meanwhile cannot make it remove the
+// same name elsewhere (RD-75). One already gone is as good as removed.
 func (p *pending) uncreate() error {
-	now, err := os.Lstat(p.file)
+	r, name, err := openFolder(p.file)
+	if err != nil {
+		_ = p.f.Close()
+		return goneIsRemoved(err)
+	}
+	defer r.Close() //nolint:errcheck // a folder only read and removed from.
+	now, err := r.Lstat(name)
 	same := err == nil && os.SameFile(now, p.made)
 	_ = p.f.Close()
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil
 	case err != nil:
-		return err //nolint:wrapcheck // the caller names the file.
+		return goneIsRemoved(err)
 	case !same:
 		return ErrNotMade
 	}
-	return os.Remove(p.file) //nolint:wrapcheck // as above.
+	if beforeRemove != nil {
+		beforeRemove(p.file)
+	}
+	return r.Remove(name) //nolint:wrapcheck // the caller names the file.
 }
+
+// openFolder opens a file's folder as a root, and gives the file's name in
+// it, so a look and a removal through it happen in the one folder (RD-75).
+func openFolder(file string) (*os.Root, string, error) {
+	r, err := os.OpenRoot(filepath.Dir(file))
+	if err != nil {
+		return nil, "", err //nolint:wrapcheck // the caller names the file.
+	}
+	return r, filepath.Base(file), nil
+}
+
+// goneIsRemoved is nil for a file, or its folder, that is gone, which is as
+// good as removed, and err otherwise.
+func goneIsRemoved(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// beforeRemove is called between a removal's last look and the removal; only
+// tests set it, to swap a folder on the path as another user could then.
+var beforeRemove func(file string)
 
 // unmake removes a file WriteAll created, then its empty copy and record. When
 // removing fails, the record stays, so the next run asks about the file

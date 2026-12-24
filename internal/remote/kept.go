@@ -456,6 +456,9 @@ func (ed Editor) removeMade(l *keptLook) {
 	case errors.Is(err, ErrReplaced):
 		_ = l.lock.Close()
 		ed.problem(output.RemoveChanged(file))
+	case errors.Is(err, errLocked):
+		_ = l.lock.Close()
+		ed.problem(output.RemoveLocked(file))
 	default:
 		_ = l.lock.Close()
 		ed.problem(output.RemoveFailed(file, err))
@@ -464,25 +467,81 @@ func (ed Editor) removeMade(l *keptLook) {
 
 // removeIfSame removes a file only while its name leads to the file the
 // question looked at, not a link, holding what it held then, so nothing the
-// user did not see is removed; one already gone is as good as removed. The
-// name is looked at again after reading; between that and the removal no
-// check is possible.
+// user did not see is removed; one already gone is as good as removed. It
+// looks, reads and removes through the file's folder opened once, so a
+// folder on the path swapped for a link meanwhile cannot make it remove the
+// same name elsewhere, and holds the file's lock while it does, leaving one
+// another program holds a lock on, as errLocked (RD-75). Unix removes a file
+// that is open; Windows, where redit only builds and tests, may refuse,
+// which RemoveFailed says.
 func removeIfSame(file string, held []byte, seen os.FileInfo) error {
-	now, info, err := readUnfollowed(file)
+	r, name, err := openFolder(file)
+	if err != nil {
+		return goneIsRemoved(err)
+	}
+	defer r.Close() //nolint:errcheck // a folder only read and removed from.
+	f, info, err := openRegularIn(r, name)
+	if err != nil || f == nil { // f is nil for a file already gone
+		return err
+	}
+	defer f.Close() //nolint:errcheck // nothing written; closing lets the lock go.
+	if lockErr := lockTarget(f); lockErr != nil {
+		return lockErr
+	}
+	now, _, err := readRegular(f)
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil
-	case isLink(file), errors.Is(err, ErrNotRegular), errors.Is(err, core.ErrTooLarge):
-		return ErrReplaced
+	case errors.Is(err, core.ErrTooLarge), errors.Is(err, ErrNotRegular):
+		return ErrReplaced // not what the question saw
 	case err != nil:
 		return err
 	}
-	named, err := os.Lstat(file)
+	named, err := r.Lstat(name)
 	if err != nil || !os.SameFile(info, seen) || !os.SameFile(named, info) ||
 		!bytes.Equal(now, held) {
 		return ErrReplaced
 	}
-	return os.Remove(file) //nolint:wrapcheck // the caller names the file.
+	if beforeRemove != nil {
+		beforeRemove(file)
+	}
+	return r.Remove(name) //nolint:wrapcheck // the caller names the file.
+}
+
+// openRegularIn opens a regular file in a root, never a special file, which
+// opening could affect; a nil file for one already gone. It opens for
+// writing where it may, as NFS takes a lock only on a file opened so, and
+// for reading otherwise. A root follows a link that stays in its folder, so
+// a link swapped in after the look is opened through, and the caller's
+// identity checks refuse it; an open that fails is a file gone only while
+// the name is still missing, and a replaced one otherwise.
+func openRegularIn(r *os.Root, name string) (*os.File, os.FileInfo, error) {
+	if info, err := r.Lstat(name); err != nil {
+		return nil, nil, goneIsRemoved(err)
+	} else if !info.Mode().IsRegular() {
+		return nil, nil, ErrReplaced
+	}
+	if beforeOpen != nil {
+		beforeOpen(name)
+	}
+	f, err := r.OpenFile(name, os.O_RDWR|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, fs.ErrPermission) {
+		f, err = r.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	}
+	if err != nil {
+		if _, lookErr := r.Lstat(name); errors.Is(lookErr, fs.ErrNotExist) {
+			return nil, nil, nil
+		}
+		return nil, nil, ErrReplaced
+	}
+	info, err := f.Stat()
+	switch {
+	case err != nil:
+		_ = f.Close()
+		return nil, nil, fmt.Errorf("look at %s: %w", name, err)
+	case !info.Mode().IsRegular():
+		_ = f.Close()
+		return nil, nil, ErrReplaced
+	}
+	return f, info, nil
 }
 
 // errDamaged is a kept copy that is not the original its record names.

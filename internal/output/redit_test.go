@@ -339,6 +339,12 @@ func TestRedit(t *testing.T) {
 				"Remove it with: rm /etc/b.conf",
 		},
 		{
+			"remove locked",
+			RemoveLocked("/etc/b.conf"),
+			"Problem: redit did not remove /etc/b.conf, because another program holds a lock on it now. " +
+				"redit asks again next time.",
+		},
+		{
 			"remove changed",
 			RemoveChanged("/etc/b.conf"),
 			"Problem: redit did not remove /etc/b.conf, because it was changed or replaced while redit asked. " +

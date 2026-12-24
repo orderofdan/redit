@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- When you press R to remove a file an unfinished write created, redit leaves it if another program holds a lock on it, says so and asks again next time; and it removes a file it created only in the folder it checked, even when a folder on the path is swapped for a link meanwhile.
 - redit asks before writing when another program put a new file in place of the one you are editing, as vim and sed -i do when they save, even when it holds the same content, and writes nothing when a link now leads to another file or the file in its place has another owner or more than one name.
 - SECURITY.md says what redit guarantees and what it cannot, what your servers can do on your computer, where copies are kept, how to recover, and how to report a security problem privately through GitHub.
 - redit-local history says how the latest 50 sessions ended, newest first, each as redit-local run said it, with its time, so an end you missed can be heard again.

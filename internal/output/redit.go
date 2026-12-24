@@ -498,10 +498,18 @@ func RemoveFailed(file string, err error) string {
 // RemoveChanged says a file a write created was changed or replaced while
 // redit asked whether to remove it, so redit left it.
 func RemoveChanged(file string) string {
-	return problem(
-		"redit did not remove "+file+", because it was changed or replaced while redit asked",
-		"redit asks again next time.",
-	)
+	return notRemoved(file, "it was changed or replaced while redit asked")
+}
+
+// notRemoved says redit left a file a write created, and why.
+func notRemoved(file, why string) string {
+	return problem("redit did not remove "+file+", because "+why, "redit asks again next time.")
+}
+
+// RemoveLocked says redit did not remove a file a write created, because
+// another program holds a lock on it now, which may be writing it (RD-75).
+func RemoveLocked(file string) string {
+	return notRemoved(file, "another program holds a lock on it now")
 }
 
 // RestoreFailed says redit could not put a kept original back.
