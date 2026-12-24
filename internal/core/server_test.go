@@ -162,21 +162,26 @@ func TestInstallScript(t *testing.T) {
 	}
 	probe, _ := ProbeScript("pc")
 	for _, want := range []string{
-		"set -eu\nwriting=\ncopied=\nstage=\ncleanup() {\n" + `rm -f "$HOME/.redit/keys/pc.key.new" "$HOME/.local/bin/redit.new"`,
+		"set -eu\nwriting=\ncopied=\nstage=\nstagekey=\nstageredit=\ncleanup() {\n" +
+			`if [ -n "$stagekey" ]; then rm -rf "$stagekey"; fi` + "\n" + `if [ -n "$stageredit" ]; then rm -rf "$stageredit"; fi`,
 		"trap cleanup EXIT",
 		"trap 'exit 1' HUP INT TERM",
 		`unchanged "$HOME/.redit/keys/pc.key" none` + "\n" + `unchanged "$HOME/.local/bin/redit" ` + goodSum + "\n" +
 			`(umask 077; mkdir -p "$HOME/.redit/keys")` + "\n" + `chmod 700 "$HOME/.redit" "$HOME/.redit/keys"`,
-		`(set -C; umask 077; decode64 > "$HOME/.redit/keys/pc.key.new") <<'REDIT_END_OF_FILE'`,
-		`chmod 600 "$HOME/.redit/keys/pc.key.new"`, `mv -f "$HOME/.redit/keys/pc.key.new" "$HOME/.redit/keys/pc.key"`,
-		`chmod 755 "$HOME/.local/bin/redit.new"`, `mv -f "$HOME/.local/bin/redit.new" "$HOME/.local/bin/redit"`,
+		`stagekey=$(mktemp -d "$HOME/.redit/keys/.redit-setup.XXXXXX")` + "\n" +
+			`(cd "$stagekey" && [ "$(owner .)" = "$(id -u)" ] && [ "$(mode .)" = 700 ] && ` +
+			`(set -C; umask 077; decode64 > new) && chmod 600 new && mv -f new "$HOME/.redit/keys/pc.key") ` +
+			`<<'REDIT_END_OF_FILE'`,
+		`rmdir "$stagekey"` + "\nstagekey=\n",
+		`stageredit=$(mktemp -d "$HOME/.local/bin/.redit-setup.XXXXXX")`,
+		`chmod 755 new && mv -f new "$HOME/.local/bin/redit") <<'REDIT_END_OF_FILE'`,
 		"trap - EXIT HUP INT TERM\n}\n" + probe,
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("the script lacks %q", want)
 		}
 	}
-	_, rest, _ := strings.Cut(script, `"$HOME/.local/bin/redit.new") <<'REDIT_END_OF_FILE'`+"\n")
+	_, rest, _ := strings.Cut(script, `"$HOME/.local/bin/redit") <<'REDIT_END_OF_FILE'`+"\n")
 	text, _, _ := strings.Cut(rest, "REDIT_END_OF_FILE")
 	for line := range strings.Lines(text) {
 		if len(line) > 77 {

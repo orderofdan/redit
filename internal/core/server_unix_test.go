@@ -223,9 +223,10 @@ func TestProbeAndInstallHere(t *testing.T) {
 	}
 }
 
-// A link someone put at a staging name, redit.new or the key's .new, does not
-// lead the install's write elsewhere: the name is removed first, and the file
-// is made only where nothing is (RD-65.4).
+// The key and redit are staged in a folder of the install's own, which no
+// one else may change, so nothing planted beside them, such as a link at the
+// names setup used before, takes the bytes; the folder is gone afterwards
+// (RD-65.4, RD-85).
 func TestInstallNotThroughALink(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -259,13 +260,15 @@ func TestInstallNotThroughALink(t *testing.T) {
 			t.Errorf("%s holds %q, %v; written through the link", victim, got, err)
 		}
 	}
-
 	for name, want := range map[string][]byte{".local/bin/redit": program, ".redit/keys/pc.key": key} {
 		info, err := os.Lstat(filepath.Join(home, name))
 		got, _ := os.ReadFile(filepath.Join(home, name)) //nolint:gosec // G304: as above.
 		if err != nil || !info.Mode().IsRegular() || !bytes.Equal(got, want) {
 			t.Errorf("%s: %v, %q; want a file of its own with the new content", name, err, got)
 		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(home, "*", "*", stagePrefix+"*")); len(left) != 0 {
+		t.Errorf("staging folders left: %v", left)
 	}
 }
 
@@ -301,5 +304,61 @@ func TestDecodeMakesOnlyNewFiles(t *testing.T) {
 		case !dangling && string(got) != "theirs\n":
 			t.Errorf("the file the link leads to holds %q", got)
 		}
+	}
+}
+
+// Someone who may write ~/.local/bin and renames the staging folder during
+// the install, putting a folder of theirs under its name with a link at
+// the name setup writes, gets neither the bytes nor the chmod: those go to
+// the folder the install made, and the link's target keeps its mode
+// (RD-85).
+func TestInstallStagingSwapped(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	victim := filepath.Join(t.TempDir(), "id_ed25519")
+	if err := os.WriteFile(victim, []byte("secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	realBase64, err := exec.LookPath("base64")
+	if err != nil {
+		t.Skip("no base64 here")
+	}
+	// A base64 that, at the decode, swaps the staging folder as the
+	// attacker would, then decodes as the real one does.
+	tools := t.TempDir()
+	fake := "#!/bin/sh\nin=$(cat)\nif [ \"$in\" = cmVkaXQ= ]; then printf redit; exit 0; fi\n" +
+		"for d in \"$HOME\"/.local/bin/" + stagePrefix + "*; do mv \"$d\" \"$d.aside\"; mkdir \"$d\"; " +
+		"ln -s '" + victim + "' \"$d/new\"; done\n" +
+		"printf '%s\\n' \"$in\" | '" + realBase64 + "' \"$@\"\n"
+	//nolint:gosec // G306: a program.
+	if err = os.WriteFile(filepath.Join(tools, "base64"), []byte(fake), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	install, err := InstallScript(Install{Name: "pc", Redit: []byte("redit\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	//nolint:gosec // G204: setup's own script, in the test's own home folder.
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", install)
+	cmd.Env = append(
+		os.Environ(),
+		"HOME="+home,
+		"PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"),
+	)
+	_, _ = cmd.CombinedOutput() // the rmdir of the folder swapped in fails, which ends the script
+	if info, statErr := os.Stat(victim); statErr != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the link's target: %v, %v; want it 0600 as it was", info, statErr)
+	}
+	//nolint:gosec // G304: the test's own file.
+	if got, _ := os.ReadFile(victim); string(got) != "secret\n" {
+		t.Errorf("the link's target holds %q", got)
+	}
+	got, err := os.ReadFile(filepath.Join(bin, "redit")) //nolint:gosec // G304: as above.
+	if err != nil || string(got) != "redit\n" {
+		t.Errorf("redit holds %q, %v; want the install's own", got, err)
 	}
 }

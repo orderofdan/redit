@@ -152,3 +152,7 @@ func TestSessionsOpenNotMarked(t *testing.T) {
 		t.Errorf("status %d, said %q, %q", status, out, errs)
 	}
 }
+
+// openFilesRefuseRemoval says whether removing a file fails while another
+// process has it open: these systems remove a file another process has open (RD-86).
+const openFilesRefuseRemoval = false

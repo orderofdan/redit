@@ -416,8 +416,9 @@ const KeptMarker = "redit-local setup: kept "
 // read whole before it runs, so a connection cut in the middle runs nothing.
 // It checks first that every file it will replace is as the probe saw it,
 // and stops before changing anything if not. It writes redit's own files
-// under a new name and renames it, so each is either as it was or fully
-// replaced, and removes the new names on any failure or signal. A startup
+// in a private folder beside each and renames them into place, so each is
+// either as it was or fully replaced, and removes those folders on any
+// failure or signal. A startup
 // file is the user's own, so it is written in place, keeping its inode,
 // mode and any link, and put back as it was when the write fails. It ends
 // with the probe, so the checksums come back to be checked.
@@ -428,7 +429,7 @@ func InstallScript(in Install) (string, error) {
 	}
 	key, program := ServerKey(in.Name), serverProgram
 	var b strings.Builder
-	installStart(&b, key, program)
+	installStart(&b)
 	if in.Key != nil {
 		b.WriteString("unchanged " + home(key) + " " + orNone(in.KeyWas) + "\n")
 	}
@@ -445,11 +446,11 @@ func InstallScript(in Install) (string, error) {
 		b.WriteString("chmod 700 " + home(ServerReditDir) + " " + home(ServerKeysDir) + "\n")
 	}
 	if in.Key != nil {
-		writeFile(&b, key, in.Key, "600")
+		writeFile(&b, key, in.Key, "600", stageKey)
 	}
 	if in.Redit != nil {
 		b.WriteString("mkdir -p " + home(path.Dir(serverProgram)) + "\n")
-		writeFile(&b, program, in.Redit, "755")
+		writeFile(&b, program, in.Redit, "755", stageRedit)
 	}
 	if in.Startup != nil {
 		writeStartup(&b, *in.Startup)
@@ -464,10 +465,13 @@ func home(file string) string {
 	return `"$HOME/` + file + `"`
 }
 
-// partial is the name a file is written under before it is renamed.
-func partial(file string) string {
-	return file + ".new"
-}
+// stageKey and stageRedit are the shell variables that name the private
+// folders the key and redit are written in before they are renamed into
+// place, "" when there is none, which the cleanup removes (RD-85).
+const (
+	stageKey   = "stagekey"
+	stageRedit = "stageredit"
+)
 
 func orNone(sum string) string {
 	if sum == "" {
@@ -477,11 +481,14 @@ func orNone(sum string) string {
 }
 
 // installStart begins the install script: stop at the first failure, remove
-// the new names on any failure or signal, check a file is as the probe saw
-// it, and refuse a ~/.redit or keys folder that became a link.
-func installStart(b *strings.Builder, key, program string) {
-	b.WriteString("{\nset -eu\nwriting=\ncopied=\nstage=\n")
-	b.WriteString("cleanup() {\nrm -f " + home(partial(key)) + " " + home(partial(program)) + "\n")
+// the staging folders on any failure or signal, check a file is as the probe
+// saw it, and refuse a ~/.redit or keys folder that became a link.
+func installStart(b *strings.Builder) {
+	b.WriteString("{\nset -eu\nwriting=\ncopied=\nstage=\n" + stageKey + "=\n" + stageRedit + "=\n")
+	b.WriteString("cleanup() {\n")
+	for _, v := range []string{stageKey, stageRedit} {
+		b.WriteString(`if [ -n "$` + v + `" ]; then rm -rf "$` + v + `"; fi` + "\n")
+	}
 	b.WriteString(
 		`if [ -n "$writing" ] && [ -n "$copied" ] && cat "$stage/old" > "$writing"; then rm -rf "$stage"
 elif [ -n "$writing" ] && [ -n "$copied" ]; then echo "` + KeptMarker + `$stage/old" >&2; exit ` +
@@ -517,22 +524,28 @@ trap cleanup EXIT
 // installEnd ends each file's base64 text; base64 never holds an underscore.
 const installEnd = "REDIT_END_OF_FILE"
 
-// writeFile adds the steps that write content under a new name with mode and
-// rename it over file, a path relative to home. Whatever is at the new name
-// goes first, and decode makes the file only where nothing is, so a link
-// someone put there cannot lead the write elsewhere (RD-65.4).
-func writeFile(b *strings.Builder, file string, content []byte, mode string) {
-	b.WriteString("rm -f " + home(partial(file)) + "\n")
-	decode(b, home(partial(file)), content)
+// stagePrefix begins the name of the folder setup writes redit's own files
+// in before it renames them into place (RD-85).
+const stagePrefix = ".redit-setup."
+
+// writeFile adds the steps that write content with mode and rename it over
+// file, a path relative to home: in a folder of this run's own beside file,
+// made by mktemp, whose path the shell variable dirVar names, with that
+// folder as the working directory, so the decode, the chmod and the rename
+// go to the folder made even when someone who may write file's folder
+// renames it and puts another under its name, and only once the folder is
+// seen to be the user's own with mode 700; nothing planted, a link, a pipe or
+// a device, can take the bytes or the chmod (RD-65.4, RD-85). Then the
+// folder goes.
+func writeFile(b *strings.Builder, file string, content []byte, mode, dirVar string) {
+	b.WriteString(dirVar + "=$(mktemp -d " + home(path.Dir(file)+"/"+stagePrefix+"XXXXXX") + ")\n")
 	b.WriteString(
-		"chmod " + mode + " " + home(
-			partial(file),
-		) + "\nmv -f " + home(
-			partial(file),
-		) + " " + home(
-			file,
-		) + "\n",
+		`(cd "$` + dirVar + `" && [ "$(owner .)" = "$(id -u)" ] && [ "$(mode .)" = 700 ] && ` +
+			"(set -C; umask 077; decode64 > new) && chmod " + mode + " new && mv -f new " + home(file) +
+			") <<'" + installEnd + "'\n",
 	)
+	writeBase64(b, content)
+	b.WriteString(`rmdir "$` + dirVar + `"` + "\n" + dirVar + "=\n")
 }
 
 // decode adds the steps that write content, carried as base64 lines, into

@@ -6,6 +6,8 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- On Windows, redit-local run no longer fails to write its stop file when redit-local stop, or a second redit-local run, reads the old stop file at the moment the run starts.
+- redit-local setup writes the key and redit on the server in a private folder of its own before moving them into place, so nothing another user planted beside them can take them.
 - redit-local doctor says when redit-local run still answers on the port it started with before you changed the port setting, rather than that it is not running.
 - redit-local setup and doctor HOST say when the key kept for a server cannot be used because other users can read it, naming the file to delete, and setup's lines about an open ~/.redit also cover its keys folder.
 - When redit asks which computer you are at, T opens the files in a terminal editor on the server instead, for when you are at a computer without redit-local.

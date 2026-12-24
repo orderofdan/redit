@@ -313,7 +313,7 @@ func (h *Helper) keepStopSecret(file string) func() {
 	secret := make([]byte, proto.StopSecretSize)
 	_, _ = rand.Read(secret) // never fails (crypto/rand)
 	text := stopFileText(secret, h.Settings.Port)
-	err := os.Remove(file)
+	err := removeOldStopFile(file)
 	if err == nil || errors.Is(err, fs.ErrNotExist) {
 		err = writePrivateFile(file, text)
 	}
@@ -327,6 +327,24 @@ func (h *Helper) keepStopSecret(file string) func() {
 		if now, readErr := os.ReadFile(file); readErr == nil && bytes.Equal(now, text) {
 			_ = os.Remove(file) // a file left behind is replaced at the next start
 		}
+	}
+}
+
+// stopFileWait is how long redit-local run tries to remove the stop file a
+// moment's reader holds open (RD-86).
+const stopFileWait = time.Second
+
+// removeOldStopFile removes the stop file an earlier run left, trying again
+// for up to stopFileWait while another process reads it for a moment, as
+// redit-local stop or a second run may, which Windows refuses (RD-86).
+func removeOldStopFile(file string) error {
+	deadline := time.Now().Add(stopFileWait)
+	for {
+		err := os.Remove(file)
+		if !removePassing(err) || time.Now().After(deadline) {
+			return err //nolint:wrapcheck // the caller names the file.
+		}
+		time.Sleep(stopFileWait / 50)
 	}
 }
 

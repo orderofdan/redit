@@ -146,7 +146,11 @@ func TestInstallFails(t *testing.T) {
 					t.Errorf("%s holds %q, want %q", file, got, want[i])
 				}
 			}
-			if left, _ := filepath.Glob(filepath.Join(home, "*", "*", "*.new")); len(left) != 0 {
+			if left, _ := filepath.Glob(
+				filepath.Join(home, "*", "*", ".redit-setup.*"),
+			); len(
+				left,
+			) != 0 {
 				t.Errorf("left %v", left)
 			}
 		})

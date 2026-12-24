@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/orderofdan/redit/internal/idle"
@@ -828,6 +829,65 @@ func TestGreetWhenOpeningFull(t *testing.T) {
 			}
 			if len(s.opening) != maxOpening {
 				t.Errorf("%d places taken, want %d as before", len(s.opening), maxOpening)
+			}
+		})
+	}
+}
+
+// A stop file another process holds open for a moment at the start, as
+// redit-local stop or a second run reading it may, is replaced once it is
+// let go, which Windows refuses until then, trying for up to stopFileWait;
+// one held longer is said as not written there. Other systems remove an
+// open file at once (RD-86).
+func TestStopFileHeldAtStart(t *testing.T) {
+	t.Parallel()
+	for _, held := range []time.Duration{stopFileWait / 5, 2 * stopFileWait} {
+		synctest.Test(t, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "redit-local.stop")
+			writeFiles(
+				t,
+				map[string]string{file: strings.Repeat("ab", proto.StopSecretSize) + "\n"},
+			)
+			open, err := os.Open(file) //nolint:gosec // G304: the test's own file.
+			if err != nil {
+				t.Fatal(err)
+			}
+			go func() {
+				time.Sleep(held)
+				_ = open.Close()
+			}()
+			errs := make(lines, 10)
+			h := &Helper{Out: io.Discard, Errors: errs, Settings: Settings{Port: 23400}}
+			start := time.Now()
+			h.keepStopSecret(file)
+			if held > stopFileWait && openFilesRefuseRemoval {
+				if line := errs.next(
+					t,
+				); !strings.HasPrefix(line, "Problem: redit-local could not write its stop file "+file) ||
+					len(h.stopSecret) != 0 ||
+					time.Since(start) < stopFileWait {
+					t.Errorf(
+						"held %v: said %q after %v, kept %x",
+						held,
+						line,
+						time.Since(start),
+						h.stopSecret,
+					)
+				}
+				return
+			}
+			secret, port, err := readStopFile(file)
+			if err != nil || len(h.stopSecret) == 0 || !bytes.Equal(secret, h.stopSecret) ||
+				port != 23400 ||
+				len(errs) != 0 {
+				t.Errorf(
+					"held %v: read %x, port %d, %v; kept %x",
+					held,
+					secret,
+					port,
+					err,
+					h.stopSecret,
+				)
 			}
 		})
 	}

@@ -253,3 +253,7 @@ func TestSharedWithOthersOnWindows(t *testing.T) {
 	}
 	check(false)
 }
+
+// openFilesRefuseRemoval says whether removing a file fails while another
+// process has it open: Windows refuses to remove a file another process has open (RD-86).
+const openFilesRefuseRemoval = true
