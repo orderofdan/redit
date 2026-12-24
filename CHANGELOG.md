@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- After you answer R or D about every file of an interrupted write that held the edit, redit also clears the kept copies of that write's untouched files in the same run, rather than leaving them for a later one.
 - redit-local log and history no longer leave lines out when redit-local run moves its log aside at the moment they read it.
 - On Windows, redit-local run no longer fails to write its stop file when redit-local stop, or a second redit-local run, reads the old stop file at the moment the run starts.
 - redit-local setup writes the key and redit on the server in a private folder of its own before moving them into place, so nothing another user planted beside them can take them.

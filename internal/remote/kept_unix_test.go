@@ -954,3 +954,53 @@ func TestRemoveIfSameLinkAtTheOpen(
 		t.Error(err)
 	}
 }
+
+// settleHeld forgets a held file only when every asked file of its own
+// session was settled: a session one of whose asked files keeps its record,
+// as after Enter, a failed R or a signal, keeps its held files, whatever
+// happened to another session's (RD-88).
+func TestSettleHeld(t *testing.T) {
+	t.Parallel()
+	copies := filepath.Join(t.TempDir(), "copies")
+	settled := keptBatch(
+		t,
+		copies,
+		[]string{writeTestFile(t, ""), writeTestFile(t, "")},
+		[]string{"new\n", "old\n"},
+	)
+	open := keptBatch(
+		t,
+		copies,
+		[]string{writeTestFile(t, ""), writeTestFile(t, "")},
+		[]string{"new\n", "old\n"},
+	)
+	var held, asked []*keptLook
+	for _, l := range lookAll(keptWrites(copies)) {
+		switch {
+		case l.state == keptHeld:
+			held = append(held, l)
+			continue
+		case l.kept == settled[0]:
+			l.forget() // as R or D does
+		default:
+			_ = l.lock.Close() // left for later
+		}
+		asked = append(asked, l)
+	}
+	if len(held) != 2 || len(asked) != 2 {
+		t.Fatalf("%d held and %d asked, want 2 and 2", len(held), len(asked))
+	}
+	still := settleHeld(held, asked)
+	if len(still) != 1 || still[0].kept != open[1] {
+		t.Errorf("still held: %v, want only the open session's", still)
+	}
+	for _, l := range still {
+		_ = l.lock.Close()
+	}
+	if _, err := os.Stat(settled[1] + keptRecord); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the settled session's held file keeps its record: %v", err)
+	}
+	if _, err := os.Stat(open[1] + keptRecord); err != nil {
+		t.Errorf("the open session's held file lost its record: %v", err)
+	}
+}

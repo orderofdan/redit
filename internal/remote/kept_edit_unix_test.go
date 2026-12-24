@@ -172,6 +172,40 @@ func TestEditRestoresPartial(t *testing.T) {
 	}
 }
 
+// Once R or D has settled the file of a session that held the edit, the
+// session's file that still holds its original is settled in the same run,
+// without a word; while one is left for later, it stays (RD-88).
+func TestEditSettlesHeld(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, key string }{{"r", "r"}, {"d", "d"}, {"Enter", "\r"}} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEditTest(t, nil)
+			files := []string{writeTestFile(t, ""), writeTestFile(t, "")}
+			kept := keptBatch(t, e.ed.Places.Copies, files, []string{"new\n", "old\n"})
+			e.start(e.file)
+			e.waitForScreen(t, output.InterruptedPartial(files[0], kept[0]))
+			e.answer(t, tt.key)
+			e.finish(t)
+			left := leftInCopies(e.ed.Places.Copies)
+			if tt.key == "\r" {
+				for _, k := range kept {
+					for _, name := range []string{k, k + keptRecord} {
+						if _, err := os.Stat(name); err != nil {
+							t.Errorf("left for later, yet %s is gone: %v", name, err)
+						}
+					}
+				}
+			} else if len(left) != 0 {
+				t.Errorf("left in the copies folder: %q", left)
+			}
+			if got := readTestFile(t, files[1]); got != "old\n" {
+				t.Errorf("the untouched file holds %q", got)
+			}
+		})
+	}
+}
+
 // R on a file another program holds a lock on says that it waits, then puts
 // the original back once the lock is gone (RD-80).
 func TestEditRestoreWaitsForALock(t *testing.T) {

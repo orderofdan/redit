@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -286,20 +287,45 @@ func (ed Editor) offerKept(ctx context.Context) {
 			_ = l.lock.Close()
 		}
 	}()
+	var asked []*keptLook
 	for _, l := range lookAll(keptWrites(ed.Places.Copies)) {
-		switch {
-		case l.state == keptSettled:
+		if l.state == keptSettled {
 			l.forget()
 			continue
-		case l.state == keptHeld:
+		}
+		if l.state == keptHeld {
 			held = append(held, l)
 			continue
-		case ctx.Err() != nil:
+		}
+		asked = append(asked, l)
+		if ctx.Err() != nil {
 			_ = l.lock.Close()
 			continue
 		}
 		ed.askKept(ctx, l)
 	}
+	held = settleHeld(held, asked)
+}
+
+// settleHeld forgets, without a word, the files that hold their original
+// while another file of their session held the edit, once this run settled,
+// by R or D, every other file of the session it asked about: nothing is
+// lost, and no later run need see the session partway (RD-88). It gives the
+// ones still held.
+func settleHeld(held, asked []*keptLook) []*keptLook {
+	open := map[string]bool{} // sessions with a file this run left to ask about
+	for _, l := range asked {
+		if _, err := os.Lstat(l.kept + keptRecord); err == nil {
+			open[l.record.Batch] = true
+		}
+	}
+	return slices.DeleteFunc(held, func(l *keptLook) bool {
+		if open[l.record.Batch] {
+			return false
+		}
+		l.forget()
+		return true
+	})
 }
 
 // lockCopies locks the copies folder while a run looks at its kept
