@@ -412,7 +412,7 @@ func TestSetupAgreesInPart(t *testing.T) {
 		{"key only", core.DirMissing, "n\ny\nn\n", false, false, true, false, true},
 		{"config only", core.DirMissing, "n\nn\ny\n", false, false, false, true, true},
 		{"the end of the input", core.DirMissing, "y\n", false, true, false, false, true},
-		{"an open folder kept open", core.DirOpen, "n\ny\ny\ny\n", false, true, true, true, true},
+		{"an open folder kept open", core.DirOpen, "n\ny\ny\n", false, true, false, true, true},
 		{
 			"an open folder made private",
 			core.DirOpen,
@@ -441,8 +441,13 @@ func TestSetupAgreesInPart(t *testing.T) {
 			status := s.Run(t.Context())
 			checkAgreed(t, s, tt.makeDir || tt.redit || tt.key, in, tt.config)
 			questions := 3
-			if tt.dir == core.DirOpen {
+			switch {
+			case tt.dir == core.DirOpen && tt.makeDir:
 				questions = 4
+			case tt.dir == core.DirOpen: // no key into a folder kept open (RD-65.4)
+				if !strings.Contains(s.out.String(), output.KeyDirOpen("web1")+"\n") {
+					t.Errorf("did not say the key was skipped: %q", s.out)
+				}
 			}
 			last, wantStatus := output.SetupDone("web1", false), exitOK
 			switch {
@@ -477,13 +482,14 @@ func checkAgreed(t *testing.T, s aSetup, installed bool, in core.Install, config
 }
 
 // A key of the same name that differs is named as another computer's, and an
-// open ~/.redit is a change of its own.
+// open ~/.redit is a change of its own, asked first, as the key goes there
+// only once it is private.
 func TestSetupOtherKeyOpenDir(t *testing.T) {
 	t.Parallel()
 	other := core.Sum([]byte("another computer's key\n"))
 	s := newSetup(
 		t,
-		"",
+		"y\n",
 		&scripted{answers: []string{probeAnswer(other, core.Sum(testProgram), core.DirOpen)}},
 	)
 	s.keyText(t)
@@ -1002,6 +1008,25 @@ func TestSetupCheck(t *testing.T) {
 		}
 		if _, err := os.Stat(s.ConfigFile); err == nil {
 			t.Error("the SSH config was written")
+		}
+	})
+	t.Run("an open folder without the key", func(t *testing.T) {
+		t.Parallel()
+		s := newSetup(t, "", &scripted{})
+		s.Check = true
+		s.keyText(t)
+		s.server.answers = []string{probeAnswer("", core.Sum(testProgram), core.DirOpen)}
+		s.Run(t.Context())
+		for _, change := range []string{
+			output.ChangePrivateDir("web1"), output.ChangeCopyKey("web1", core.ServerKey("pc")),
+		} {
+			if !strings.Contains(s.out.String(), change+"\n") {
+				t.Errorf("said %q; want %q", s.out, change)
+			}
+		}
+		if strings.Contains(s.out.String(), output.KeyDirOpen("web1")) ||
+			s.err.String() != output.DoctorNeedsSetup("web1")+"\n" {
+			t.Errorf("a check takes the folder as made private: said %q, errors %q", s.out, s.err)
 		}
 	})
 	t.Run("cannot set up the startup file", func(t *testing.T) {

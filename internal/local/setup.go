@@ -275,14 +275,18 @@ func (s *Setup) planServer(
 	// file and root's copy as setup would after them.
 	reditThere := p.ReditSum == core.Sum(program) || in.Redit != nil || s.Check
 	s.checkRootCopy(p, program, reditThere)
+	private := p.ReditDir != core.DirOpen || in.MakeDir || s.Check
 	keyChange := output.ChangeCopyKey(s.Host, core.ServerKey(s.Name))
 	if p.KeySum != "" {
 		keyChange = output.ChangeReplaceKey(s.Host, core.ServerKey(s.Name))
 	}
-	if p.KeySum != core.Sum(keyText) && s.ask(ctx, keyChange, true) {
+	switch {
+	case p.KeySum == core.Sum(keyText):
+	case !private: // others may change what is in the folder, and so the key (RD-65.4)
+		s.skip(output.KeyDirOpen(s.Host))
+	case s.ask(ctx, keyChange, true):
 		in.Key = keyText
 	}
-	private := p.ReditDir != core.DirOpen || in.MakeDir || s.Check
 	in.Startup = s.planStartup(ctx, p, reditThere, private)
 	return in
 }

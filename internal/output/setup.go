@@ -345,6 +345,14 @@ func StartupNoRedit(host string) string {
 		"Run setup again and agree to install redit there; then it can set VISUAL and EDITOR.")
 }
 
+// KeyDirOpen says setup did not copy this computer's key to host, as other
+// users may change what is in ~/.redit there, and so replace the key or
+// anything setup stages beside it (RD-65.4).
+func KeyDirOpen(host string) string {
+	return "Skipped: copying this computer's key to " + host + ", because other users may change what is in " +
+		"~/.redit there. Run setup again and agree to make ~/.redit readable only by you."
+}
+
 // StartupDirOpen says ~/.redit on host stays open to others, and setup
 // stages the startup file there.
 func StartupDirOpen(host string) string {

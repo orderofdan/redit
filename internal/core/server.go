@@ -514,8 +514,11 @@ trap cleanup EXIT
 const installEnd = "REDIT_END_OF_FILE"
 
 // writeFile adds the steps that write content under a new name with mode and
-// rename it over file, a path relative to home.
+// rename it over file, a path relative to home. Whatever is at the new name
+// goes first, and decode makes the file only where nothing is, so a link
+// someone put there cannot lead the write elsewhere (RD-65.4).
 func writeFile(b *strings.Builder, file string, content []byte, mode string) {
+	b.WriteString("rm -f " + home(partial(file)) + "\n")
 	decode(b, home(partial(file)), content)
 	b.WriteString(
 		"chmod " + mode + " " + home(
@@ -529,9 +532,10 @@ func writeFile(b *strings.Builder, file string, content []byte, mode string) {
 }
 
 // decode adds the steps that write content, carried as base64 lines, into
-// target, already quoted for the shell, readable only by the user.
+// target, already quoted for the shell, readable only by the user, made new:
+// with set -C the shell refuses a target that is there by then.
 func decode(b *strings.Builder, target string, content []byte) {
-	b.WriteString("(umask 077; decode64 > " + target + ") <<'" + installEnd + "'\n")
+	b.WriteString("(set -C; umask 077; decode64 > " + target + ") <<'" + installEnd + "'\n")
 	writeBase64(b, content)
 }
 

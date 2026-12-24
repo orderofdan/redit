@@ -197,6 +197,12 @@ func TestSetup(t *testing.T) {
 				"redit-local installs. Run setup again and agree to install redit there; then it can set VISUAL and EDITOR.",
 		},
 		{
+			"key, ~/.redit open",
+			KeyDirOpen("web1"),
+			"Skipped: copying this computer's key to web1, because other users may change what is in ~/.redit " +
+				"there. Run setup again and agree to make ~/.redit readable only by you.",
+		},
+		{
 			"startup, ~/.redit open",
 			StartupDirOpen("web1"),
 			"Skipped: setting VISUAL and EDITOR on web1, because ~/.redit there, where setup prepares the file, stays " +

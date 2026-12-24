@@ -4,6 +4,8 @@ package core
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -218,5 +220,86 @@ func TestProbeAndInstallHere(t *testing.T) {
 		after.Startup[".profile"].Sum != Sum(newProfile) ||
 		after.ReditDir != DirPrivate {
 		t.Errorf("after the install: %+v", after)
+	}
+}
+
+// A link someone put at a staging name, redit.new or the key's .new, does not
+// lead the install's write elsewhere: the name is removed first, and the file
+// is made only where nothing is (RD-65.4).
+func TestInstallNotThroughALink(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	victims := t.TempDir()
+	for _, folder := range []string{".local/bin", ".redit/keys"} {
+		if err := os.MkdirAll(filepath.Join(home, folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	links := map[string]string{
+		".local/bin/redit.new":   filepath.Join(victims, "program"),
+		".redit/keys/pc.key.new": filepath.Join(victims, "key"),
+	}
+	for name, victim := range links {
+		if err := os.WriteFile(victim, []byte("theirs\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(victim, filepath.Join(home, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key, program := []byte("a key\n"), []byte("redit\n")
+	install, err := InstallScript(Install{Name: "pc", Key: key, Redit: program})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runIn(t, home, install)
+	for _, victim := range links {
+		got, err := os.ReadFile(victim) //nolint:gosec // G304: the test's own file.
+		if err != nil || string(got) != "theirs\n" {
+			t.Errorf("%s holds %q, %v; written through the link", victim, got, err)
+		}
+	}
+
+	for name, want := range map[string][]byte{".local/bin/redit": program, ".redit/keys/pc.key": key} {
+		info, err := os.Lstat(filepath.Join(home, name))
+		got, _ := os.ReadFile(filepath.Join(home, name)) //nolint:gosec // G304: as above.
+		if err != nil || !info.Mode().IsRegular() || !bytes.Equal(got, want) {
+			t.Errorf("%s: %v, %q; want a file of its own with the new content", name, err, got)
+		}
+	}
+}
+
+// decode's line makes its file only where nothing is: this system's sh
+// refuses a link to a file and a link that leads nowhere, and writes nothing
+// where either leads (RD-65.4).
+func TestDecodeMakesOnlyNewFiles(t *testing.T) {
+	t.Parallel()
+	for _, dangling := range []bool{false, true} {
+		dir := t.TempDir()
+		victim := filepath.Join(dir, "victim")
+		if !dangling {
+			if err := os.WriteFile(victim, []byte("theirs\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		target := filepath.Join(dir, "target")
+		if err := os.Symlink(victim, target); err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		b.WriteString(shellFunctions)
+		decode(&b, ShellQuote(target), []byte("mine\n"))
+		//nolint:gosec // G204: the test's own script.
+		out, err := exec.CommandContext(t.Context(), "sh", "-c", b.String()).CombinedOutput()
+		if err == nil {
+			t.Errorf("dangling %v: the write through the link went ahead: %s", dangling, out)
+		}
+		got, readErr := os.ReadFile(victim) //nolint:gosec // G304: the test's own file.
+		switch {
+		case dangling && !errors.Is(readErr, fs.ErrNotExist):
+			t.Errorf("a file was made where the dangling link leads: %q", got)
+		case !dangling && string(got) != "theirs\n":
+			t.Errorf("the file the link leads to holds %q", got)
+		}
 	}
 }
