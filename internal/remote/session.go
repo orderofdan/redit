@@ -109,8 +109,8 @@ func (ed Editor) Edit(ctx context.Context, args []string) int {
 		ed.say(cancelledLine{parsed.Files, names}.String())
 		return exitFailed
 	}
-	if errors.Is(err, ErrNoHelper) {
-		return ed.fallback(ctx, args, cancelledLine{parsed.Files, names})
+	if errors.Is(err, ErrNoHelper) || errors.Is(err, errHere) {
+		return ed.fallback(ctx, args, cancelledLine{parsed.Files, names}, errors.Is(err, errHere))
 	}
 	if err != nil {
 		return ed.problem(ed.connectProblem(err))
@@ -183,11 +183,15 @@ func (ed Editor) connectProblem(err error) string {
 // errNotChosen is the question which computer to use, cancelled.
 var errNotChosen = errors.New("no computer was chosen")
 
+// errHere is T at the question which computer: a terminal editor on this
+// server, as when no redit-local answers (RD-81).
+var errHere = errors.New("the terminal editor here was chosen")
+
 // connect finds the helper (Connect), saying which stale sockets it removed.
 // When helpers on several computers answer and none is known to be this
 // connection's, as inside tmux, or one does and AskForOne is set, it asks
 // which computer the user is at, by number, and connects to that one; C
-// cancels.
+// cancels, and T chooses a terminal editor on this server (RD-81).
 func (ed Editor) connect(ctx context.Context) (Connection, error) {
 	o := ConnectOptions{
 		Handshake: cmp.Or(ed.handshake, handshakeTimeout),
@@ -210,10 +214,12 @@ func (ed Editor) connect(ctx context.Context) (Connection, error) {
 	for _, line := range output.ChooseComputer(computers) {
 		ed.say(line)
 	}
-	number, err := AskChoice(ed.TTY, ctx.Done(), len(choices))
+	number, answer, err := AskChoice(ed.TTY, ctx.Done(), len(choices))
 	switch {
 	case err != nil:
 		return Connection{}, err
+	case answer == core.Here:
+		return Connection{}, errHere
 	case number == 0:
 		return Connection{}, errNotChosen
 	}

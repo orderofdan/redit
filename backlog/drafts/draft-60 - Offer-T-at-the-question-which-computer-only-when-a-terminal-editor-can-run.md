@@ -1,9 +1,9 @@
 ---
-id: DRAFT-42
-title: Offer the terminal editor at the which-computer question
+id: DRAFT-60
+title: Offer T at the question which computer only when a terminal editor can run
 status: Draft
 assignee: []
-created_date: '2026-12-24T06:57:05Z'
+created_date: '2026-12-24T18:04:24Z'
 labels: []
 dependencies: []
 ---
@@ -11,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From RD-68's review. When redit asks which computer (several answer, or REDIT_CHOOSE_COMPUTER=ask with one unproven), C cancels with no way to the terminal editor, so a user at a computer without redit-local, inside tmux, cannot edit there. Offer it, for example 'or T to use nano here', with the wording pinned in output.
+From RD-81's review. The Choose line offers T even when the fallback cannot work, because REDIT_FALLING_BACK marks a loop or neither nano nor vi is installed; pressing T then says why it did not start. Offering T only when FindFallback succeeds would need a second wording of the Choose line and a test.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done

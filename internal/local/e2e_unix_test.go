@@ -316,7 +316,7 @@ func fallBack(t *testing.T, srv sshServer) {
 	if status != 3 ||
 		!strings.Contains(
 			shown,
-			output.Fallback([]string{"fallback.txt"}, "fallback-editor")+"\n",
+			output.Fallback([]string{"fallback.txt"}, "fallback-editor", false)+"\n",
 		) {
 		t.Fatalf("status %d; the terminal showed %q", status, shown)
 	}
@@ -324,7 +324,7 @@ func fallBack(t *testing.T, srv sshServer) {
 		t.Errorf("the file holds %q, %v; the fallback editor did not run", text, err)
 	}
 	status, shown = runFallback(t, srv, "exec "+remoteRedit+" \"$@\"", file)
-	if status != exitFailed || !strings.HasSuffix(shown, "\n"+output.FallbackLoop()+"\n") ||
+	if status != exitFailed || !strings.HasSuffix(shown, "\n"+output.FallbackLoop(false)+"\n") ||
 		strings.Count(shown, "Fallback: ") != 1 {
 		t.Errorf("a fallback that starts redit: status %d; the terminal showed %q", status, shown)
 	}

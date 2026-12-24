@@ -126,7 +126,7 @@ func TestExecProgramFails(t *testing.T) {
 	want := "Problem: redit-local did not answer, and the fallback editor " + program +
 		" did not start: permission denied. " +
 		"Set REDIT_FALLBACK to the name or path of a terminal editor that runs here, without arguments."
-	if got := output.FallbackNotStarted(program, err); got != want {
+	if got := output.FallbackNotStarted(program, err, false); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

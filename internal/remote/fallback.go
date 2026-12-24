@@ -108,30 +108,36 @@ func findFallback(
 }
 
 // fallbackProblem chooses the line for an error from findFallback.
-func fallbackProblem(err error) string {
+func fallbackProblem(err error, chosen bool) string {
 	var fallback *fallbackError
 	switch {
 	case errors.Is(err, errFallbackLoop):
-		return output.FallbackLoop()
+		return output.FallbackLoop(chosen)
 	case errors.As(err, &fallback) && errors.Is(err, errFallbackIsRedit):
-		return output.FallbackIsRedit(fallback.program)
+		return output.FallbackIsRedit(fallback.program, chosen)
 	case errors.As(err, &fallback):
-		return output.FallbackMissing(fallback.program)
+		return output.FallbackMissing(fallback.program, chosen)
 	default:
-		return output.NoFallback()
+		return output.NoFallback(chosen)
 	}
 }
 
 // fallback runs the terminal editor on redit's own arguments, in redit's
-// place, when no redit-local answered: the caller, such as git or sudoedit,
+// place, when no redit-local answered, or when the user chose it at the
+// question which computer (chosen, RD-81): the caller, such as git or sudoedit,
 // then gets that editor's terminal, signals and exit status, as if it had
 // started it. It returns only when the editor could not be found or started,
 // or a signal came first.
-func (ed Editor) fallback(ctx context.Context, args []string, cancelled cancelledLine) int {
+func (ed Editor) fallback(
+	ctx context.Context,
+	args []string,
+	cancelled cancelledLine,
+	chosen bool,
+) int {
 	names := cancelled.names
 	program, err := ed.FindFallback()
 	if err != nil {
-		return ed.problem(fallbackProblem(err))
+		return ed.problem(fallbackProblem(err, chosen))
 	}
 	// A signal from here until the exec, a few microseconds, is not seen:
 	// the editor starts anyway, or redit ends by the signal.
@@ -139,8 +145,8 @@ func (ed Editor) fallback(ctx context.Context, args []string, cancelled cancelle
 		ed.say(cancelled.String())
 		return exitFailed
 	}
-	ed.say(output.Fallback(names, filepath.Base(program)))
-	return ed.problem(output.FallbackNotStarted(program, ed.Exec(program, args)))
+	ed.say(output.Fallback(names, filepath.Base(program), chosen))
+	return ed.problem(output.FallbackNotStarted(program, ed.Exec(program, args), chosen))
 }
 
 // userFallback finds the fallback editor with the user's setting and PATH,

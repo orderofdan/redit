@@ -547,7 +547,7 @@ func TestRedit(t *testing.T) {
 			"choose one computer",
 			ChooseComputer([]string{"laptop"})[0],
 			"Choose: redit-local answers on laptop, but redit cannot tell that it is the computer you are at. " +
-				"Press 1 to open the files there, or C to cancel.",
+				"Press 1 to open the files there, T to use a terminal editor on this server, or C to cancel.",
 		},
 		{
 			"opened on a computer",
@@ -594,7 +594,8 @@ func TestRedit(t *testing.T) {
 		{
 			"choose computer, head",
 			ChooseComputer([]string{"desktop-ab12", "laptop"})[0],
-			"Choose: redit-local answers on more than one computer. Press the number of the one you are at, or C to cancel.",
+			"Choose: redit-local answers on more than one computer. Press the number of the one you are at, " +
+				"T to use a terminal editor on this server, or C to cancel.",
 		},
 		{
 			"choose computer, first",
@@ -683,35 +684,46 @@ func TestRedit(t *testing.T) {
 		},
 		{
 			"fallback",
-			Fallback([]string{"hosts"}, "nano"),
+			Fallback([]string{"hosts"}, "nano", false),
 			"Fallback: hosts opens in nano on this server, because redit-local did not answer.",
 		},
 		{
+			"no fallback after T",
+			NoFallback(true),
+			"Problem: you chose a terminal editor here, and neither nano nor vi is installed here. " +
+				"Install nano here, or set REDIT_FALLBACK to a terminal editor.",
+		},
+		{
+			"fallback chosen",
+			Fallback([]string{"hosts"}, "nano", true),
+			"Fallback: hosts opens in nano on this server, as you chose.",
+		},
+		{
 			"fallback, two files",
-			Fallback([]string{"a.conf", "b.conf"}, "vi"),
+			Fallback([]string{"a.conf", "b.conf"}, "vi", false),
 			"Fallback: a.conf and b.conf open in vi on this server, because redit-local did not answer.",
 		},
 		{
 			"fallback missing",
-			FallbackMissing("nano -R"),
+			FallbackMissing("nano -R", false),
 			"Problem: redit-local did not answer, and REDIT_FALLBACK names nano -R, which is not a program here. " +
 				"Set REDIT_FALLBACK to the name or path of a terminal editor that runs here, without arguments.",
 		},
 		{
 			"no fallback",
-			NoFallback(),
+			NoFallback(false),
 			"Problem: redit-local did not answer, and neither nano nor vi is installed here. " +
 				"Install nano here, or set REDIT_FALLBACK to a terminal editor.",
 		},
 		{
 			"fallback is redit",
-			FallbackIsRedit("/usr/local/bin/editor"),
+			FallbackIsRedit("/usr/local/bin/editor", false),
 			"Problem: redit-local did not answer, and the fallback editor /usr/local/bin/editor is redit itself. " +
 				"Set REDIT_FALLBACK to the name or path of a terminal editor that runs here, without arguments.",
 		},
 		{
 			"fallback loop",
-			FallbackLoop(),
+			FallbackLoop(false),
 			"Problem: redit-local did not answer, and the fallback editor started redit again. " +
 				"Set REDIT_FALLBACK to a terminal editor itself, such as nano, not a command that starts the one EDITOR names.",
 		},
@@ -719,8 +731,8 @@ func TestRedit(t *testing.T) {
 			"fallback not started",
 			FallbackNotStarted(
 				"/usr/bin/nano",
-				&fs.PathError{Op: "exec", Path: "/usr/bin/nano", Err: fs.ErrPermission},
-			),
+				&fs.PathError{Op: "exec", Path: "/usr/bin/nano", Err: fs.ErrPermission}, false),
+
 			"Problem: redit-local did not answer, and the fallback editor /usr/bin/nano did not start: permission denied. " +
 				"Set REDIT_FALLBACK to the name or path of a terminal editor that runs here, without arguments.",
 		},

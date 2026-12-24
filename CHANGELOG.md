@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- When redit asks which computer you are at, T opens the files in a terminal editor on the server instead, for when you are at a computer without redit-local.
 - redit says it is waiting when another program holds a lock on a file it is about to write, instead of waiting silently for up to 5 seconds.
 - redit-local doctor and the Kept line say that redit-local sessions lists kept copies, and doctor counts sessions as redit-local sessions does.
 - redit-local run, stop, editor and version (or --version) given something after them say they take nothing after them, rather than that the command is unknown.

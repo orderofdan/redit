@@ -13,6 +13,7 @@ const (
 	Cancel
 	Closed // the editor's window closed, which applies as Apply does
 	Delete // D at the question about a cut-off write: delete the kept original
+	Here   // T at the question which computer: a terminal editor on this server (RD-81)
 )
 
 // The keys the prompt knows, as a terminal in raw mode sends them. The last
@@ -109,10 +110,14 @@ func letterAnswerOf(chunk []byte, letter string) Answer {
 
 // ChoiceOf reads one chunk of terminal input at a question with choices
 // numbered from 1 to n, at most 9: a digit in that range, also on the number
-// pad, is the choice, with Apply; C, Ctrl+C and Escape cancel, as at the first question; anything else,
-// Enter too, decides nothing. A chunk of several keys decides nothing.
+// pad, is the choice, with Apply; T is Here, a terminal editor on this server
+// (RD-81); C, Ctrl+C and Escape cancel, as at the first question; anything
+// else, Enter too, decides nothing. A chunk of several keys decides nothing.
 func ChoiceOf(chunk []byte, n int) (int, Answer) {
 	keys := splitKeys(string(chunk))
+	if len(keys) == 1 && strings.EqualFold(keys[0], "t") {
+		return 0, Here
+	}
 	digit := byte(0)
 	switch {
 	case len(keys) != 1:

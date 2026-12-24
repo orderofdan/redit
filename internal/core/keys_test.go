@@ -126,6 +126,8 @@ func TestChoiceOf(t *testing.T) {
 		{"keypad Enter", "\x1bOM", 3, 0, NoAnswer},
 		{"two digits", "12", 12, 0, NoAnswer},
 		{"a digit and Enter", "2\r", 3, 0, NoAnswer},
+		{"t", "t", 3, 0, Here},
+		{"T", "T", 3, 0, Here},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

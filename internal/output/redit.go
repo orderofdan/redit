@@ -833,10 +833,10 @@ func ConnectionClosed(names []string) string {
 // line, then each computer on its own line with its number first.
 func ChooseComputer(names []string) []string {
 	head := "Choose: redit-local answers on more than one computer. " +
-		"Press the number of the one you are at, or C to cancel."
+		"Press the number of the one you are at, " + useTerminal + ", or C to cancel."
 	if len(names) == 1 {
 		head = "Choose: redit-local answers on " + names[0] + ", but redit cannot tell that it is the " +
-			"computer you are at. Press 1 to open the files there, or C to cancel."
+			"computer you are at. Press 1 to open the files there, " + useTerminal + ", or C to cancel."
 	}
 	lines := []string{head}
 	for i, name := range names {
@@ -886,50 +886,71 @@ const setFallback = "Set REDIT_FALLBACK to the name or path of a terminal editor
 
 // Fallback says no redit-local answered, so the files open in a terminal
 // editor on the server instead.
-func Fallback(names []string, editor string) string {
+func Fallback(names []string, editor string, chosen bool) string {
 	verb := " opens in "
 	if len(names) > 1 {
 		verb = " open in "
 	}
-	return "Fallback: " + List(names) + verb + editor + " on this server, because " + noAnswer + "."
+	why := ", because " + noAnswer + "."
+	if chosen {
+		why = ", as you chose."
+	}
+	return "Fallback: " + List(names) + verb + editor + " on this server" + why
 }
 
+// fallbackLead is why redit turned to the fallback editor, which each of its
+// problems starts with: no redit-local answered, or the user chose it at the
+// question which computer (RD-81).
+func fallbackLead(chosen bool) string {
+	if chosen {
+		return "you chose a terminal editor here"
+	}
+	return noAnswer
+}
+
+// useTerminal is the choice at the question which computer that turns to the
+// fallback editor (RD-81).
+const useTerminal = "T to use a terminal editor on this server"
+
 // FallbackMissing says the fallback editor REDIT_FALLBACK names is not there.
-func FallbackMissing(program string) string {
+func FallbackMissing(program string, chosen bool) string {
 	return problem(
-		noAnswer+", and REDIT_FALLBACK names "+program+", which is not a program here",
+		fallbackLead(chosen)+", and REDIT_FALLBACK names "+program+", which is not a program here",
 		setFallback,
 	)
 }
 
 // NoFallback says no redit-local answered and none of the fallback editors
 // redit tries, nano and vi, is installed.
-func NoFallback() string {
+func NoFallback(chosen bool) string {
 	return problem(
-		noAnswer+", and neither nano nor vi is installed here",
+		fallbackLead(chosen)+", and neither nano nor vi is installed here",
 		"Install nano here, or set REDIT_FALLBACK to a terminal editor.",
 	)
 }
 
 // FallbackIsRedit says the fallback editor is redit itself, which would only
 // ask again.
-func FallbackIsRedit(program string) string {
-	return problem(noAnswer+", and the fallback editor "+program+" is redit itself", setFallback)
+func FallbackIsRedit(program string, chosen bool) string {
+	return problem(
+		fallbackLead(chosen)+", and the fallback editor "+program+" is redit itself",
+		setFallback,
+	)
 }
 
 // FallbackLoop says the fallback editor started redit again, for example a
 // command that starts whatever EDITOR names while EDITOR is redit.
-func FallbackLoop() string {
+func FallbackLoop(chosen bool) string {
 	return problem(
-		noAnswer+", and the fallback editor started redit again",
+		fallbackLead(chosen)+", and the fallback editor started redit again",
 		"Set REDIT_FALLBACK to a terminal editor itself, such as nano, not a command that starts the one EDITOR names.",
 	)
 }
 
 // FallbackNotStarted says the fallback editor could not be started.
-func FallbackNotStarted(program string, err error) string {
+func FallbackNotStarted(program string, err error, chosen bool) string {
 	return problem(
-		noAnswer+", and the fallback editor "+program+" did not start: "+reason(err),
+		fallbackLead(chosen)+", and the fallback editor "+program+" did not start: "+reason(err),
 		setFallback,
 	)
 }

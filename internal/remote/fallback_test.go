@@ -10,14 +10,17 @@ import (
 func TestFallbackProblem(t *testing.T) {
 	t.Parallel()
 	for err, want := range map[error]string{
-		&fallbackError{program: "nano -R", err: errFallbackMissing}:         output.FallbackMissing("nano -R"),
-		&fallbackError{program: "/usr/bin/editor", err: errFallbackIsRedit}: output.FallbackIsRedit("/usr/bin/editor"),
-		errNoFallback:   output.NoFallback(),
-		errFallbackLoop: output.FallbackLoop(),
+		&fallbackError{program: "nano -R", err: errFallbackMissing}:         output.FallbackMissing("nano -R", false),
+		&fallbackError{program: "/usr/bin/editor", err: errFallbackIsRedit}: output.FallbackIsRedit("/usr/bin/editor", false),
+		errNoFallback:   output.NoFallback(false),
+		errFallbackLoop: output.FallbackLoop(false),
 	} {
-		if got := fallbackProblem(err); got != want {
+		if got := fallbackProblem(err, false); got != want {
 			t.Errorf("%v: got %q, want %q", err, got, want)
 		}
+	}
+	if got := fallbackProblem(errNoFallback, true); got != output.NoFallback(true) {
+		t.Errorf("chosen: got %q", got)
 	}
 }
 

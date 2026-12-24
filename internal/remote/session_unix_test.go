@@ -206,7 +206,7 @@ var errExecRefused = errors.New("the test does not run it")
 
 // noHelper is the problem a session test sees when no redit-local answers:
 // the fallback was found, and the test's Exec refused to run it.
-var noHelper = output.FallbackNotStarted(fakeFallback, errExecRefused)
+var noHelper = output.FallbackNotStarted(fakeFallback, errExecRefused, false)
 
 // start runs the session in the background.
 func (e *editTest) start(args ...string) {
@@ -653,7 +653,7 @@ func TestEditFallsBack(t *testing.T) {
 		if status := e.finish(t); status != 1 || e.errs.String() != noHelper+"\n" {
 			t.Errorf("status %d, problems %q", status, e.errs.String())
 		}
-		e.waitForScreen(t, output.Fallback([]string{"hosts"}, "nano"))
+		e.waitForScreen(t, output.Fallback([]string{"hosts"}, "nano", false))
 		if want := []string{fakeFallback, "--", e.file}; !slices.Equal(e.fallbackRan, want) {
 			t.Errorf("Exec got %q, want %q", e.fallbackRan, want)
 		}
@@ -669,7 +669,7 @@ func TestEditFallsBack(t *testing.T) {
 		// Read the line naming every file by its path, since all are named
 		// hosts, which is longer than macOS's terminal holds, so redit's
 		// write of it can end (RD-54).
-		e.waitForScreen(t, output.Fallback(files, "nano"))
+		e.waitForScreen(t, output.Fallback(files, "nano", false))
 		if status := e.finish(t); status != 1 || e.errs.String() != noHelper+"\n" {
 			t.Errorf("status %d, problems %q", status, e.errs.String())
 		}
@@ -685,7 +685,7 @@ func TestEditFallsBack(t *testing.T) {
 		if status := e.finish(t); status != 1 || e.errs.String() != noHelper+"\n" {
 			t.Errorf("status %d, problems %q", status, e.errs.String())
 		}
-		e.waitForScreen(t, output.Fallback([]string{"hosts", "new.conf"}, "nano"))
+		e.waitForScreen(t, output.Fallback([]string{"hosts", "new.conf"}, "nano", false))
 		if want := []string{fakeFallback, e.file, missing}; !slices.Equal(e.fallbackRan, want) {
 			t.Errorf("Exec got %q, want %q", e.fallbackRan, want)
 		}
@@ -711,7 +711,7 @@ func TestEditFallsBack(t *testing.T) {
 		e := newEditTest(t, nil)
 		e.ed.FindFallback = func() (string, error) { return "", errNoFallback }
 		e.start(e.file)
-		if status := e.finish(t); status != 1 || e.errs.String() != output.NoFallback()+"\n" ||
+		if status := e.finish(t); status != 1 || e.errs.String() != output.NoFallback(false)+"\n" ||
 			e.fallbackRan != nil {
 			t.Errorf("status %d, problems %q, ran %q", status, e.errs.String(), e.fallbackRan)
 		}
@@ -1676,6 +1676,42 @@ func TestEditChoosesComputer(t *testing.T) {
 			default:
 			}
 		})
+	}
+}
+
+// T at the question which computer runs the terminal editor on this server
+// on redit's own arguments, saying it was chosen, and sends nothing to either
+// computer (RD-81).
+func TestEditChoosesTerminalEditor(t *testing.T) {
+	t.Parallel()
+	laptop := newFakeHelper(make([]byte, proto.KeySize))
+	pc := newFakeHelper(make([]byte, proto.KeySize))
+	e := newEditTest(t, pc)
+	keyFor(t, e.ed.Places, "laptop")
+	laptop.listen(t, e.ed.Places.SocketDirs[0], "laptop")
+	e.ed.mine = func(net.Conn) bool { return false }
+	e.start(e.file)
+	for _, line := range output.ChooseComputer([]string{"laptop", "pc"}) {
+		e.waitForScreen(t, line)
+	}
+	e.answer(t, "t")
+	if status := e.finish(t); status != 1 ||
+		e.errs.String() != output.FallbackNotStarted(fakeFallback, errExecRefused, true)+"\n" {
+		t.Errorf("status %d, problems %q", status, e.errs.String())
+	}
+	e.waitForScreen(t, output.Fallback([]string{"hosts"}, "nano", true))
+	if got := readTestFile(t, e.file); got != "old\n" {
+		t.Errorf("the file holds %q", got)
+	}
+	if want := []string{fakeFallback, e.file}; !slices.Equal(e.fallbackRan, want) {
+		t.Errorf("Exec got %q, want %q", e.fallbackRan, want)
+	}
+	for _, h := range []*fakeHelper{laptop, pc} {
+		select {
+		case m := <-h.opened:
+			t.Errorf("a helper was sent %+v", m)
+		default:
+		}
 	}
 }
 
