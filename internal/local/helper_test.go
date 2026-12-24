@@ -238,13 +238,20 @@ func TestHelperSession(t *testing.T) {
 // failed.
 func (h aHelper) waitForEditor(t *testing.T) {
 	t.Helper()
+	if err := h.editorEnded(t); err != nil {
+		t.Fatalf("the fake editor failed: %v", err)
+	}
+}
+
+// editorEnded waits for the fake editor to exit and gives how it ended.
+func (h aHelper) editorEnded(t *testing.T) error {
+	t.Helper()
 	select {
-	case exitErr := <-h.exited:
-		if exitErr != nil {
-			t.Fatalf("the fake editor failed: %v", exitErr)
-		}
+	case err := <-h.exited:
+		return err
 	case <-time.After(10 * time.Second):
 		t.Fatal("the fake editor did not run")
+		return nil
 	}
 }
 
@@ -653,17 +660,25 @@ func TestHelperWaitsForProgress(t *testing.T) {
 
 // An editor that waits tells redit when it closes, once, after opened says it
 // waits; one that exits within the hand-on time, as a launcher that hands the
-// files to another program does, does not.
+// files to another program does, does not, and nor does one that ends with a
+// problem, as a crash does, which the helper says instead, so the question
+// in the SSH terminal decides (RD-63).
 func TestHelperClosed(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
 		handedOn   time.Duration
+		fails      bool
 		wantClosed bool
 	}{
-		{"closed", time.Nanosecond, true},
-		{"handed on", time.Hour, false},
+		{"closed", time.Nanosecond, false, true},
+		{"handed on", time.Hour, false, false},
+		{"crashed", time.Nanosecond, true, false},
+		{"failed while handing on", time.Hour, true, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.fails {
+				t.Setenv(fakeEditorFails, "1")
+			}
 			h := startHelperWith(t, Settings{EditorWaits: true})
 			h.handedOn = tt.handedOn
 			conn, _, err := h.connect(t, h.Key)
@@ -677,7 +692,23 @@ func TestHelperClosed(t *testing.T) {
 			if opened := exchange(t, conn, open); opened.Type != proto.TypeOpened || !opened.Waits {
 				t.Fatalf("opened %+v, want one that waits", opened)
 			}
-			h.waitForEditor(t) // the fake editor has exited
+			if err := h.editorEnded(t); (err != nil) != tt.fails {
+				t.Fatalf("the fake editor ended with %v; want a failure: %v", err, tt.fails)
+			}
+			if tt.fails && tt.handedOn < time.Hour {
+				want := output.HelperEditorFailed(
+					[]string{"hosts"},
+					"",
+					h.Settings.ChosenEditor().Display,
+					1,
+				)
+				if line := h.errs.next(t); line != want {
+					t.Errorf("said %q, want %q", line, want)
+				}
+			}
+			if len(h.errs) > 0 {
+				t.Errorf("also said %q", h.errs.next(t))
+			}
 			if tt.wantClosed {
 				if closed, err := conn.Receive(); err != nil || closed.Type != proto.TypeClosed {
 					t.Fatalf("after the editor exited: %+v, %v; want closed", closed, err)
@@ -696,10 +727,48 @@ func TestHelperClosed(t *testing.T) {
 	}
 }
 
+// collect passes on how an editor that waits ended only after the hand-on
+// time, whatever its exit status, so a launcher that fails as it hands the
+// files on is never taken as a crash; and never for an editor that does not
+// wait (RD-63).
+func TestCollect(t *testing.T) {
+	t.Parallel()
+	failed := errors.New("exit status 1")
+	for _, tt := range []struct {
+		name     string
+		handedOn time.Duration
+		waits    bool
+		want     bool
+	}{
+		{"after the hand-on time", time.Nanosecond, true, true},
+		{"within it", time.Hour, true, false},
+		{"an editor that does not wait", time.Nanosecond, false, false},
+	} {
+		h := &Helper{handedOn: tt.handedOn}
+		closed := make(chan error, 1)
+		h.collect(func() error {
+			time.Sleep(time.Millisecond) // the editor ran, if only for a moment
+			return failed
+		}, tt.waits, closed)
+		select {
+		case err := <-closed:
+			if !tt.want || !errors.Is(err, failed) {
+				t.Errorf("%s: got %v", tt.name, err)
+			}
+		default:
+			if tt.want {
+				t.Errorf("%s: got nothing, want the failure", tt.name)
+			}
+		}
+	}
+}
+
 // An editor that closes after redit said how the session ended is not
-// reported: the session is over.
+// reported, nor one that fails then: the session is over, and no question
+// is left for the failure's line to send the user to (RD-63).
 func TestHelperNoClosedAfterDone(t *testing.T) {
 	t.Setenv(fakeEditorStays, "500ms") // the editor closes after done
+	t.Setenv(fakeEditorFails, "1")
 	h := startHelperWith(t, Settings{EditorWaits: true})
 	h.handedOn = time.Nanosecond
 	conn, _, err := h.connect(t, h.Key)
@@ -721,5 +790,10 @@ func TestHelperNoClosedAfterDone(t *testing.T) {
 	if m, err := conn.Receive(); err == nil {
 		t.Errorf("after done the helper sent %+v; want the connection closed", m)
 	}
-	h.waitForEditor(t)
+	if err := h.editorEnded(t); err == nil {
+		t.Fatal("the fake editor did not fail")
+	}
+	if len(h.errs) > 0 {
+		t.Errorf("said %q after the session ended", h.errs.next(t))
+	}
 }

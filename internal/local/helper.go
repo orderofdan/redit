@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os/exec"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -158,7 +159,7 @@ func (h *Helper) session(s *serving, conn *proto.Conn, raw *idle.Conn, open prot
 	if out.send(opened) == nil {
 		h.say(output.HelperOpened(names, open.Host, o.editor.Display))
 		answered := make(chan struct{})
-		go tellClosed(out, o.closed, answered)
+		go h.tellClosed(out, o, names, open.Host, answered)
 		outcome = h.answer(out, conn, o.session, names)
 		close(answered)
 	}
@@ -190,11 +191,12 @@ func (h *Helper) greet(raw *idle.Conn) (*proto.Conn, proto.Message, bool) {
 }
 
 // An openSession is a session's folder, the editor that opened its files,
-// and a channel closed when that editor, one that waits, has closed.
+// and a channel that gets how that editor, one that waits, ended, once its
+// window closed after the hand-on time: nil, or its problem.
 type openSession struct {
 	session *Session
 	editor  EditorRule
-	closed  <-chan struct{}
+	closed  <-chan error
 }
 
 // now is the time by the helper's clock.
@@ -251,7 +253,7 @@ func (h *Helper) open(m proto.Message, paths, names []string) (openSession, erro
 	if err == nil {
 		wait, err = editor.Start(s.Files, h.Settings.WindowPerFile)
 	}
-	closed := make(chan struct{})
+	closed := make(chan error, 1) // collect never waits for a session that ended
 	if wait != nil {
 		go h.collect(wait, editor.waits, closed)
 	}
@@ -280,27 +282,58 @@ func (h *Helper) editorFor(m proto.Message) EditorRule {
 }
 
 // collect waits for the editors of a session to end. For an editor that
-// waits, that is its window closing, which closes closed so redit is told,
-// unless it came within the hand-on time; the exit status means nothing.
-func (h *Helper) collect(wait func() error, waits bool, closed chan<- struct{}) {
+// waits, that is its window closing, and closed gets how it ended, unless it
+// came within the hand-on time, as a launcher that hands the files on ends.
+func (h *Helper) collect(wait func() error, waits bool, closed chan<- error) {
 	started := time.Now()
 	err := wait()
 	if waits && time.Since(started) >= cmp.Or(h.handedOn, handOnTime) {
-		close(closed)
+		closed <- err
 	}
 	if h.editorExited != nil {
 		h.editorExited(err)
 	}
 }
 
-// tellClosed tells redit, once, that the editor that waits has closed, unless
-// the session ended first (decision 0005, Update 2026-12-20).
-func tellClosed(out *sender, closed, answered <-chan struct{}) {
+// tellClosed tells redit, once, that the editor that waits has closed, so it
+// applies (decision 0005, Update 2026-12-20), unless the session ended first;
+// an editor that ended with a problem, as when it crashed or was forced to
+// quit, applies nothing on its own: while redit still asks, the helper says
+// that its question decides (RD-63).
+func (h *Helper) tellClosed(
+	out *sender,
+	o openSession,
+	names []string,
+	host string,
+	answered <-chan struct{},
+) {
 	select {
-	case <-closed:
-		_ = out.send(proto.Message{Type: proto.TypeClosed}) // a session that ended takes nothing
+	case err := <-o.closed:
+		if err == nil {
+			_ = out.send(
+				proto.Message{Type: proto.TypeClosed},
+			) // a session that ended takes nothing
+			return
+		}
+		select {
+		case <-answered: // no question is left
+		default:
+			h.problemLine(
+				output.HelperEditorFailed(names, host, o.editor.Display, editorStatus(err)),
+			)
+		}
 	case <-answered:
 	}
+}
+
+// editorStatus is the exit status of the first editor process that failed,
+// or -1 when it has none, as when a signal ended it or waiting for it failed;
+// unlike exitStatus, a signal is not taken as ssh's 255.
+func editorStatus(err error) int {
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		return exit.ExitCode()
+	}
+	return -1
 }
 
 // answer sends the edited copies whenever redit fetches them, until redit

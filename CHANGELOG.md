@@ -15,6 +15,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 - `redit-local version` and `redit --version` say which build you have, a release such as 0.1.0 or a development build, with the commit it was built from, and redit-local doctor says it first.
 - redit-local run lets at most 20 sessions begin in any minute, refusing more and saying so at most once a minute, so a server misusing this computer's key cannot open editor windows again and again.
 - redit-local run refuses new sessions, saying why, once 100 sessions whose connection dropped in the last 14 days have left their copies.
+- An editor that crashes or is forced to quit no longer applies what it last saved; redit-local says how it ended, and Enter or C in the SSH terminal decides.
 - When two redit sessions write the same file at the same moment, the second waits for the first and then asks about its change, rather than writing over it; two sudoedit, crontab -e or systemctl edit sessions still each install their own copy, as with any editor.
 - When a write did not finish, because of a crash or a power cut, the next redit run on that server says which file and offers to put its original back, or to remove a file that write created.
 - redit-local setup and doctor say when the server's /usr/local/bin/redit differs from the redit they install, or is a link or could be changed by someone other than root, or sits in a folder someone other than root may write, with the command that fixes it.

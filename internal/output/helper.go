@@ -2,6 +2,7 @@ package output
 
 import (
 	"errors"
+	"strconv"
 
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/proto"
@@ -45,6 +46,21 @@ func HelperReady(port int, terminal bool) string {
 // HelperOpened says which files from which server opened in which editor.
 func HelperOpened(names []string, host, editor string) string {
 	return "Opened " + List(names) + server("from", host) + " in " + editor + "."
+}
+
+// HelperEditorFailed says an editor that waits ended with an exit status
+// other than 0, so closing it did not apply, and the question in the SSH
+// terminal decides (RD-63). A status outside 0 to 255, such as a Windows
+// crash's ten-digit code, or none, is said as ending unexpectedly.
+func HelperEditorFailed(names []string, host, editor string, status int) string {
+	how := "unexpectedly"
+	if status > 0 && status < 256 {
+		how = "with exit status " + strconv.Itoa(status)
+	}
+	return problem(
+		editor+" ended "+how+", so redit-local did not apply "+List(names)+server("from", host),
+		"Press Enter in the SSH terminal to apply what you saved, or C to cancel.",
+	)
 }
 
 // HelperFinished says a session ended with the files saved or unchanged, and

@@ -11,6 +11,7 @@ import (
 )
 
 func TestHelper(t *testing.T) {
+	windowsCrash := uint32(0xC0000005) // an access violation
 	t.Parallel()
 	const (
 		dir      = `C:\Users\u\AppData\Local\redit\sessions\20261219-153000-1a2b3c4d`
@@ -38,6 +39,47 @@ func TestHelper(t *testing.T) {
 			"Opened hosts from web1 in Notepad++.",
 		},
 		{"opened without a host", HelperOpened(hosts, "", "Notepad"), "Opened hosts in Notepad."},
+		{
+			"editor failed",
+			HelperEditorFailed(hosts, "web1", "Notepad++", 1),
+			"Problem: Notepad++ ended with exit status 1, so redit-local did not apply hosts from web1. Press Enter " +
+				"in the SSH terminal to apply what you saved, or C to cancel.",
+		},
+		{
+			"editor failed, the largest status",
+			HelperEditorFailed(hosts, "", "Notepad++", 255),
+			"Problem: Notepad++ ended with exit status 255, so redit-local did not apply hosts. Press Enter " +
+				"in the SSH terminal to apply what you saved, or C to cancel.",
+		},
+		{
+			"editor failed, status 0",
+			HelperEditorFailed(hosts, "", "Notepad++", 0),
+			"Problem: Notepad++ ended unexpectedly, so redit-local did not apply hosts. Press Enter " +
+				"in the SSH terminal to apply what you saved, or C to cancel.",
+		},
+		{
+			"editor failed, status 256",
+			HelperEditorFailed(hosts, "", "Notepad++", 256),
+			"Problem: Notepad++ ended unexpectedly, so redit-local did not apply hosts. Press Enter " +
+				"in the SSH terminal to apply what you saved, or C to cancel.",
+		},
+		{
+			"editor failed, status -1",
+			HelperEditorFailed(hosts, "", "Notepad++", -1),
+			"Problem: Notepad++ ended unexpectedly, so redit-local did not apply hosts. Press Enter " +
+				"in the SSH terminal to apply what you saved, or C to cancel.",
+		},
+		{
+			"editor failed, a Windows crash",
+			HelperEditorFailed(
+				hosts,
+				"",
+				"Notepad++",
+				int(windowsCrash),
+			), // as ExitCode gives it on 64 bits
+			"Problem: Notepad++ ended unexpectedly, so redit-local did not apply hosts. Press Enter " +
+				"in the SSH terminal to apply what you saved, or C to cancel.",
+		},
 		{"saved", HelperFinished(hosts, "web1", true), "Saved hosts on web1."},
 		{"unchanged", HelperFinished(hosts, "web1", false), "Unchanged: hosts on web1."},
 		{

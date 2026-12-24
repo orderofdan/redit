@@ -29,6 +29,10 @@ const fakeEditorEnv = "REDIT_FAKE_EDITOR_ENV"
 // end-to-end test uses it for wait mode.
 const fakeEditorStays = "REDIT_FAKE_EDITOR_STAYS"
 
+// fakeEditorFails, when set, makes the fake editor exit with status 1 after
+// it has done everything else, as an editor that crashed or was ended does.
+const fakeEditorFails = "REDIT_FAKE_EDITOR_FAILS"
+
 func TestMain(m *testing.M) {
 	rootAllowed = false // no test runs a script as root, here or through ssh (RD-4.6)
 	// The decoy first: it starts where the fake editor's variable is set too.
@@ -108,7 +112,7 @@ func fakeEditor(out string) int {
 	}
 	// One write per start, so starts at the same time do not mix their lines.
 	_, err = record.WriteString(strings.Join(os.Args[1:], "\x00") + "\n")
-	if errors.Join(err, record.Close()) != nil {
+	if errors.Join(err, record.Close()) != nil || os.Getenv(fakeEditorFails) != "" {
 		return 1
 	}
 	return 0
