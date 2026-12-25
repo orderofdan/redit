@@ -147,7 +147,8 @@ func TestWorkflowPinsActionsToCommits(t *testing.T) {
 
 // A release tag runs verify, then builds every release target, checks the
 // build says the tag's version, and publishes exactly the programs
-// releaseTargets names with SHA256SUMS and the changelog's notes (RD-5.2).
+// releaseTargets names with SHA256SUMS and the changelog's notes (RD-5.2),
+// and the install scripts (RD-5.7).
 func TestReleaseWorkflow(t *testing.T) {
 	release := readGitHubFile(t, "workflows", "release.yml")
 	lines := []string{
@@ -162,6 +163,12 @@ func TestReleaseWorkflow(t *testing.T) {
 		}) + "\"\n",
 		"      - run: go run ./internal/dev notes \"$GITHUB_REF_NAME\" > \"$RUNNER_TEMP/notes.md\"\n",
 		"            dist/" + sumsFile + " \\\n",
+	}
+	for _, script := range []string{"install.sh", "install.ps1"} {
+		lines = append(lines, "            install/"+script+" \\\n")
+		if _, err := os.Stat("../../install/" + script); err != nil {
+			t.Error(err)
+		}
 	}
 	for _, target := range releaseTargets {
 		lines = append(lines, "            dist/"+target.program())

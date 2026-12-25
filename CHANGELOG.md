@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- One line installs or updates redit-local: `irm https://github.com/orderofdan/redit/releases/latest/download/install.ps1 | iex` in PowerShell on Windows, or `curl -fsSL https://github.com/orderofdan/redit/releases/latest/download/install.sh | sh` on macOS and Linux, which checks the download against the release's checksums before installing it.
 - On FreeBSD, when redit removes a new file again after a failed write, or at R after a crash, it removes it only while its name still leads to the file redit made, in one step, so a file another program puts there meanwhile is left alone.
 - When redit removes a new file again after a failed write, or at R after a crash, it never removes a folder another program put at that name meanwhile.
 - When redit cannot look at a new file the moment it creates it, it leaves the file there, empty, and says so, rather than remove whatever is at that name by then.
@@ -40,7 +41,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 - redit names the copy that crontab -e makes crontab on macOS, FreeBSD, RHEL, Fedora, Alpine and other servers, as it already did on Debian and Ubuntu, instead of a name with random characters or a number.
 - redit-local has Visual Studio Code as a built-in editor on Windows, macOS and Linux, `editor = "vscode"`, which opens at the line a program such as `systemctl edit` asks for when it edits one file, and closing the file's tab applies the edit.
 - redit-local setup offers to let the server's sshd replace a socket an earlier connection left, for you only, so plain ssh always reaches redit-local; it makes the change as root through sudo, which asks for your password itself, checks it, and undoes it unless a new login works, in a file of your own, so each person on a shared server gets theirs, and doctor HOST says whether it is on.
-- Releases on GitHub hold redit-local for Windows, macOS and Linux, on x86_64 and arm64, with a checksum file, and the README says how to download, check and install it with a few commands on each system.
+- Releases on GitHub hold redit-local for Windows, macOS and Linux, on x86_64 and arm64, with a checksum file.
 - `redit-local version` and `redit --version` say which build you have, a release such as 0.1.0 or a development build, with the commit it was built from, and redit-local doctor says it first.
 - redit-local run lets at most 20 sessions begin in any minute, refusing more and saying so at most once a minute, so a server misusing its key cannot open editor windows again and again.
 - redit-local run refuses new sessions, saying why, once 100 sessions whose connection dropped in the last 14 days have left their copies.

@@ -32,7 +32,7 @@ The copy of redit that setup installs, `~/.local/bin/redit`, can be replaced by 
 
 A server that holds its key can fill your disk slowly: sessions it opens and cancels keep their copies for 14 days, up to 20 sessions a minute of up to 40 MiB each. Only folders from dropped connections are bounded. `redit-local doctor` says how many sessions are kept and about how much they hold, and `redit-local sessions remove all` removes those not open.
 
-Releases are not signed (decision 0015). Each release has a `SHA256SUMS` file to check a download against; it shows the file was not damaged on the way, not who built it.
+Releases are not signed (decision 0015). Each release has a `SHA256SUMS` file to check a download against, which the install scripts do before installing anything (decision 0018); it shows the file was not damaged on the way, not who built it. Running an install script trusts the release as running its program does.
 
 ## Trust between your servers and this computer
 

@@ -32,3 +32,7 @@ Chosen by the owner on 2026-12-22: GitHub Actions on a tag, unsigned. Pushing a 
 
 An outside review recommended signed releases. Signing needs a Windows code-signing certificate, about 70 to 300 US dollars a year, and Apple's Developer Program, 99 US dollars a year, for notarization. The owner chose to stay unsigned for v0.1.0, with checksums and the README's steps, and to revisit when there are other users.
 
+## Update 2026-12-25, install scripts
+
+The README's install commands became two install scripts, which the release workflow publishes with the programs (decision 0018, RD-5.7). They download with curl and check `SHA256SUMS` as the commands did, so what this record says about warnings and checksums still holds.
+

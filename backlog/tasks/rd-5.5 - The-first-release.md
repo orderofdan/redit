@@ -4,7 +4,7 @@ title: The first release
 status: To Do
 assignee: []
 created_date: '2026-12-22T20:45:38Z'
-updated_date: '2026-12-22T21:58:57Z'
+updated_date: '2026-12-25T15:33:50Z'
 labels: []
 dependencies: []
 parent_task_id: RD-5
@@ -41,4 +41,6 @@ From RD-5.2's review: if the release workflow fails after gh release create made
 From RD-5.3's reviews, the owner's manual checks after this release: run the README's install commands on Windows and on a Mac, then redit-local version; on a Mac, run a program downloaded with a browser from Terminal and note what macOS says and whether Open Anyway appears; on an Ubuntu desktop, log out and in after the first install and check that a new terminal finds redit-local; on Windows PowerShell 5.1, check that a new window from the Start menu finds redit-local. Record the results in docs/research/unsigned-downloads.md.
 
 2026-12-22: main passed CI on all three systems at 4989c20 (run 51175419613; later commits changed only docs). Asked the owner whether to publish v0.1.0; the owner said not yet. Nothing tagged.
+
+2026-12-25, from RD-5.7: the README now installs with one line per system, from the install scripts the release publishes. After the release, check: the PowerShell line in Windows PowerShell 5.1 and in PowerShell 7, then redit-local version, and that a new window opened from the Start menu finds redit-local; the sh line on a Mac (note whether it used sha256sum or shasum and what it said about PATH) and on an Ubuntu desktop, following its PATH advice and logging out and in. Record the results in docs/research/unsigned-downloads.md.
 <!-- SECTION:NOTES:END -->

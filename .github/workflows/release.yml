@@ -1,6 +1,7 @@
 # Publishes a release when a tag such as v0.1.0 is pushed: verify on the
 # three systems, then redit-local for the six release targets with
-# SHA256SUMS, unsigned (RD-5.2, decision 0015).
+# SHA256SUMS, unsigned (RD-5.2, decision 0015), and the install scripts that
+# fetch them (RD-5.7, decision 0018).
 name: release
 
 on:
@@ -48,6 +49,8 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "redit $GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md" \
+            install/install.sh \
+            install/install.ps1 \
             dist/SHA256SUMS \
             dist/redit-local-windows-amd64.exe \
             dist/redit-local-windows-arm64.exe \
