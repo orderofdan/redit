@@ -44,7 +44,7 @@ Every change updates every doc it affects, in the same task and the same commit:
 
 ## Research, don't guess
 
-If unsure about OpenSSH, sudo, a program that calls an editor, an editor's command line, Go, a screen reader or a tool, use the `/research` skill. Findings go in `docs/research/<topic>.md` with dates, versions and sources. Check that folder and `docs/decisions/` first; fourteen research documents already cover SSH forwarding, editor callers, local editors, shell startup files, prior art, Go tooling, GitHub Actions, this Claude Code setup, login and notifications, private files on Windows, installing unsigned downloads, macOS and FreeBSD servers, flock's errors on file systems without locks, and file identity on overlayfs.
+If unsure about OpenSSH, sudo, a program that calls an editor, an editor's command line, Go, a screen reader or a tool, use the `/research` skill. Findings go in `docs/research/<topic>.md` with dates, versions and sources. Check that folder and `docs/decisions/` first; fifteen research documents already cover SSH forwarding, editor callers, local editors, shell startup files, prior art, Go tooling, GitHub Actions, this Claude Code setup, login and notifications, private files on Windows, installing unsigned downloads, macOS and FreeBSD servers, flock's errors on file systems without locks, file identity on overlayfs, and the calls that act on an open file rather than its name.
 
 ## Writing style
 

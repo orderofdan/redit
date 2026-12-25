@@ -1,24 +1,19 @@
 ---
-id: RD-104
-title: State the removal race that cannot be closed in SECURITY.md
-status: To Do
+id: DRAFT-59
+title: Remove a created file with funlinkat on FreeBSD
+status: Draft
 assignee: []
-created_date: '2026-12-25T04:32:19Z'
+created_date: '2026-12-25T04:52:47Z'
+updated_date: '2026-12-25T04:56:52Z'
 labels: []
 dependencies: []
-ordinal: 116000
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From an outside review (2026-12-24, finding 3). Removing a file redit made, after a failed write or at R after a crash, checks through the folder opened once that the name still leads to the file redit made, then removes the name; a program that can write that folder can put another file there in between, and that file is removed. No portable call makes the check and the removal one step. Only a program that could delete the file itself can do it, so SECURITY.md states the limit rather than the code change.
+From RD-104. FreeBSD 13 and later have funlinkat(2), which removes a name only while it refers to the same file as an open descriptor, and fails with EDEADLK otherwise, so the check and the removal of a file redit created could be one step there (docs/research/file-calls-on-open-files.md). golang.org/x/sys v0.51.0 has no Funlinkat wrapper and no SYS_FUNLINKAT number for FreeBSD, so it would be a raw system call by number; it needs a folder descriptor, which os.Root does not give out; and uncreate would keep the file open until the removal. Keep the two steps on Linux and macOS.
 <!-- SECTION:DESCRIPTION:END -->
-
-## Acceptance Criteria
-<!-- AC:BEGIN -->
-- [ ] #1 SECURITY.md says that a program able to write the folder can, in the moment between redit's check and its removal, have its own file removed in place of the one redit made.
-<!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
