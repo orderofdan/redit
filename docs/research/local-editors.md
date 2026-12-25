@@ -143,7 +143,7 @@ Whether a document window was closed: I found no OS API for it. On Windows, macO
 
 ## Accessibility
 
-Update 2026-12-18: the owner uses LINDA on Linux, their own port of NVDA to the Linux desktop, not Orca. LINDA and Orca both read applications through AT-SPI, so the GTK and Qt findings below are a starting point for LINDA, not a result; none of them was tested with LINDA.
+Update 2026-12-18: the owner uses LINDA on Linux, an unofficial port of NVDA to the Linux desktop, not Orca. LINDA and Orca both read applications through AT-SPI, so the GTK and Qt findings below are a starting point for LINDA, not a result; none of them was tested with LINDA.
 
 Sources here are thin and often old or anecdotal; each is marked.
 
