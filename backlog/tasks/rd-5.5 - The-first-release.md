@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-22T20:45:38Z'
-updated_date: '2026-12-25T16:28:28Z'
+updated_date: '2026-12-25T16:35:11Z'
 labels: []
 dependencies: []
 parent_task_id: RD-5
@@ -53,5 +53,5 @@ From RD-5.3's reviews, the owner's manual checks after this release: run the REA
 
 2026-12-25: the owner gave the go-ahead to publish the first release and settled the name redit-local.
 
-2026-12-25, at the owner's request before the release: removed personal details from the files. The owner's server's host name and this PC's name were in eight tasks' notes, rewritten through scripts/backlog as SERVER and COMPUTER, and the owner's user name was in 22 test files, two research docs and those notes, now bob, which keeps every path's length. CLAUDE.md now states the rule for every file, note, commit message and test. Git history still holds the host name in 6 commits and the PC name in 1; the commits' author is Dan with GitHub's no-reply address.
+2026-12-25, at the owner's request before the release: removed personal details from the files. The owner's server's host name and this PC's name were in eight tasks' notes, rewritten through scripts/backlog as SERVER and COMPUTER, and the owner's user name was in 22 test files, two research docs and those notes, now bob, which keeps every path's length. CLAUDE.md now states the rule for every file, note, commit message and test. At the owner's choice, git history was then rewritten with git fast-export and fast-import, so no commit holds them either: 219 commits, the same final tree, and main force-pushed before the tag. Commits keep their author, with GitHub's no-reply address. GitHub still keeps read-only refs for the three closed Dependabot pull requests, which point at old commits; only GitHub Support can remove them.
 <!-- SECTION:NOTES:END -->
