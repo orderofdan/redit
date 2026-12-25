@@ -1,11 +1,11 @@
 ---
 id: RD-5
 title: Release
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-19T01:54:54Z'
-updated_date: '2026-12-22T20:45:45Z'
+updated_date: '2026-12-25T17:37:31Z'
 labels:
   - ci
 milestone: m-4
@@ -35,3 +35,9 @@ Release binaries for all six targets with checksums, install instructions, and t
 <!-- SECTION:NOTES:BEGIN -->
 Owner, 2026-12-22: releases are published by GitHub Actions when a tag is pushed, and the programs are unsigned, with install instructions for the macOS quarantine and Windows SmartScreen. Broken into RD-5.1 (dist all and checksums), RD-5.2 (the release workflow and its decision record), RD-5.3 (install instructions), RD-5.4 (setup downloading redit from a release, from DRAFT-15, which was archived; the owner decides first whether it is wanted) and RD-5.5 (the first release, tagged with the owner's go-ahead).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Releases are built and published by GitHub Actions from a tag, unsigned, with SHA256SUMS and one-line install scripts; 0.1.0, the first, was published on 2026-12-25.
+<!-- SECTION:FINAL_SUMMARY:END -->
