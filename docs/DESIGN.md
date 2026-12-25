@@ -193,12 +193,8 @@ Dependencies stay few, each with a reason in the task notes: `golang.org/x/term`
 - M1, first edit, done on 2026-12-19: the protocol and handshake, `redit` with one file, the prompt and the terminal-editor fallback, `redit-local run` with a configured editor, and `redit-local setup` writing the SSH config and the startup file and installing the key and binary, and `redit-local editor`. Done when the owner edits a file they own and a root-owned file through sudoedit, from Windows with Notepad++, on one of their Linux servers.
 - M2, everyday editor, done on 2026-12-20: several files, `+NUMBER` passed to Notepad++, git, crontab, `systemctl edit` and visudo as callers, root-run programs through `SUDO_UID`, the conflict check, line-ending repair, finding the right socket among several, stale sockets, callers' copies named by their real files, and `redit-local doctor`, each checked on the owner's server.
 - M3, comfort, done on 2026-12-22, with wait mode (RD-4.1), the system's default editor (RD-4.2), the helper's log (RD-4.3.2), notifications (RD-4.3.3), `redit-local stop` (RD-4.3.4) and starting at login on Windows (RD-4.3.1.2), macOS (RD-4.3.1.3) and Linux (RD-4.3.1.4), and `redit-local ssh` (RD-4.5) done, and the `StreamLocalBindUnlink` offer, first kept as a draft by the owner's choice, built on 2026-12-22 at the owner's request (RD-4.6, decision 0016).
-- M4, release, under way since 2026-12-22: release binaries with checksums (`dist all`, RD-5.1), a version command (RD-5.6), publishing from a tag with GitHub Actions, unsigned (decision 0015, RD-5.2), install instructions in the README (RD-5.3, docs/research/unsigned-downloads.md), then install scripts in each release, so that installing is one line (decision 0018, RD-5.7), and the first release.
+- M4, release, under way since 2026-12-22: release binaries with checksums (`dist all`, RD-5.1), a version command (RD-5.6), publishing from a tag with GitHub Actions, unsigned (decision 0015, RD-5.2), install instructions in the README (RD-5.3, docs/research/unsigned-downloads.md), then install scripts in each release, so that installing is one line (decision 0018, RD-5.7), and the first release, 0.1.0, published on 2026-12-25 with the owner's go-ahead, after the owner settled the name `redit-local` (RD-5.5).
 
 ## License
 
 GPL-3.0-only, worded as in the owner's melospeak (owner, 2026-12-19). The repo is public on GitHub as `orderofdan/redit`.
-
-## Not decided yet
-
-- The name of the local program, `redit-local`, which the owner should hear with NVDA before it is settled.

@@ -8,7 +8,7 @@ redit is made for screen reader users, who find terminal editors such as nano ha
 
 There are two programs: `redit-local` runs on your computer, and `redit` runs on the server. You only install `redit-local`; it carries `redit` inside it and installs it on each server for you.
 
-Status: the first edit, the everyday editor and the comfort milestones are done, and redit has edited files on a real server from Windows with Notepad++ and NVDA. The first release is being prepared and is not published yet; until it is, build `redit-local` from source as "Working on redit" says.
+Status: 0.1.0, the first release, was published on 2026-12-25. redit has edited files on real servers from Windows with Notepad++ and NVDA. CHANGELOG.md says what each release holds.
 
 [SECURITY.md](SECURITY.md) says what redit guarantees for the files it writes and what it cannot, what a server can and cannot do on your computer, where copies are kept and for how long, how to recover after a failure, and how to report a security problem.
 

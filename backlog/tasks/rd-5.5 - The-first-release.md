@@ -1,10 +1,11 @@
 ---
 id: RD-5.5
 title: The first release
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-22T20:45:38Z'
-updated_date: '2026-12-25T15:33:50Z'
+updated_date: '2026-12-25T16:28:28Z'
 labels: []
 dependencies: []
 parent_task_id: RD-5
@@ -33,6 +34,12 @@ Tag v0.1.0 with the owner's go-ahead, check the release's files and checksums, i
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Owner's go-ahead 2026-12-25; name redit-local settled. 2. Rewrite CHANGELOG's Unreleased as [0.1.0] - 2026-12-25, a list of what the release does rather than the development log; README status; DESIGN's Not decided yet. 3. Commit, push, wait for CI. 4. Tag v0.1.0 and push the tag; watch release.yml. 5. Check the release's files, SHA256SUMS and versions; run install.sh against it in WSL with a temporary HOME. 6. Close RD-5.5 and RD-5.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
@@ -43,4 +50,8 @@ From RD-5.3's reviews, the owner's manual checks after this release: run the REA
 2026-12-22: main passed CI on all three systems at 4989c20 (run 51175419613; later commits changed only docs). Asked the owner whether to publish v0.1.0; the owner said not yet. Nothing tagged.
 
 2026-12-25, from RD-5.7: the README now installs with one line per system, from the install scripts the release publishes. After the release, check: the PowerShell line in Windows PowerShell 5.1 and in PowerShell 7, then redit-local version, and that a new window opened from the Start menu finds redit-local; the sh line on a Mac (note whether it used sha256sum or shasum and what it said about PATH) and on an Ubuntu desktop, following its PATH advice and logging out and in. Record the results in docs/research/unsigned-downloads.md.
+
+2026-12-25: the owner gave the go-ahead to publish the first release and settled the name redit-local.
+
+2026-12-25, at the owner's request before the release: removed personal details from the files. The owner's server's host name and this PC's name were in eight tasks' notes, rewritten through scripts/backlog as SERVER and COMPUTER, and the owner's user name was in 22 test files, two research docs and those notes, now bob, which keeps every path's length. CLAUDE.md now states the rule for every file, note, commit message and test. Git history still holds the host name in 6 commits and the PC name in 1; the commits' author is Dan with GitHub's no-reply address.
 <!-- SECTION:NOTES:END -->

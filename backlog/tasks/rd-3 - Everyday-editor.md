@@ -4,7 +4,7 @@ title: Everyday editor
 status: Done
 assignee: []
 created_date: '2026-12-19T01:54:53Z'
-updated_date: '2026-12-20T22:41:22Z'
+updated_date: '2026-12-25T16:27:54Z'
 labels:
   - remote
 milestone: m-2

@@ -58,6 +58,7 @@ If unsure about OpenSSH, sudo, a program that calls an editor, an editor's comma
 - Never run sudo on the owner's machines. Behaviour under sudo and sudoedit is tested in WSL on scratch files, without changing WSL's configuration.
 - Tests never launch a real editor window: the owner is blind, and an unexpected window is disruptive. Tests use a fake editor program. A manual check with a real editor is listed in the task notes for the owner.
 - Nothing is installed outside the repo, Go's caches and `.tools/`.
+- The repo is public, so no personal details go into any file, task note, commit message or test: no names, email addresses, computer or server host names, user names (tests use `bob` or `alice`), home folder paths such as `C:\Users\NAME` or `/home/NAME`, key file names or LAN addresses. Write "the owner's server" or SERVER, and "this PC" or COMPUTER.
 
 ## Machines
 
