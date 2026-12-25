@@ -44,7 +44,6 @@ type shellRun struct {
 	shell      string // the user's shell, by name
 	hasher     string // the checksum tool on PATH: sha256sum, shasum or none
 	pathHasBin bool   // whether ~/.local/bin is on PATH
-	tmpdir     string // TMPDIR, when not a new temporary folder
 	script     []byte // what sh reads, when not install.sh as it is
 }
 
@@ -69,11 +68,8 @@ func (r release) shell(t *testing.T, s shellRun) (string, error) {
 	if s.pathHasBin {
 		path += ":" + filepath.Join(s.home, ".local", "bin")
 	}
-	tmp := s.tmpdir
-	if tmp == "" {
-		tmp = t.TempDir()
-		defer empty(t, tmp)
-	}
+	tmp := t.TempDir()
+	defer empty(t, tmp)
 	cmd := exec.CommandContext(t.Context(), sh) //nolint:gosec // G204: the system's sh.
 	// Not an *os.File, so sh reads from a pipe, as from curl.
 	cmd.Stdin = bytes.NewReader(s.script)
@@ -200,7 +196,7 @@ func fakeUname(system, processor string) string {
 type shellFailure struct {
 	failure
 	run      shellRun
-	uname    string            // a fake uname's script, when not empty
+	fakes    map[string]string // programs put first on PATH, by name, as scripts
 	files    map[string]string // in HOME
 	toolSays bool              // whether a tool says why first, in words of its own
 }
@@ -216,13 +212,13 @@ func TestShellInstallsNothing(t *testing.T) {
 			name: "another system",
 			want: "Problem: there is no redit-local for FreeBSD. " +
 				"Releases are for Windows, macOS and Linux.\n",
-			uname: fakeUname("FreeBSD", "amd64"),
+			fakes: map[string]string{"uname": fakeUname("FreeBSD", "amd64")},
 		},
 		{
 			name: "another processor",
 			want: "Problem: there is no redit-local for this " +
 				"processor, mips. Releases are for x86_64 and arm64.\n",
-			uname: fakeUname("Linux", "mips"),
+			fakes: map[string]string{"uname": fakeUname("Linux", "mips")},
 		},
 		{
 			name: "no checksum tool",
@@ -234,7 +230,11 @@ func TestShellInstallsNothing(t *testing.T) {
 			name: "no temporary folder",
 			want: "Problem: making a temporary folder failed. " +
 				"Check that TMPDIR, or /tmp, is a folder you can write to, then run this again.\n",
-			run:      shellRun{tmpdir: "/nonexistent/redit-test"},
+			// macOS's mktemp makes its folder elsewhere when TMPDIR is
+			// not one, so a mktemp that fails stands in.
+			fakes: map[string]string{
+				"mktemp": "#!/bin/sh\necho 'mktemp: no space left' >&2\nexit 1\n",
+			},
 			toolSays: true,
 		},
 		{
@@ -264,9 +264,9 @@ func (tt shellFailure) check(t *testing.T) {
 	if tt.file != "" {
 		r.put(t, tt.file, tt.content)
 	}
-	if tt.uname != "" {
-		//nolint:gosec // G306: the fake uname must be executable.
-		if err := os.WriteFile(filepath.Join(r.bin, "uname"), []byte(tt.uname), 0o755); err != nil {
+	for name, script := range tt.fakes {
+		//nolint:gosec // G306: a fake program must be executable.
+		if err := os.WriteFile(filepath.Join(r.bin, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

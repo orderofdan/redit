@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-25T15:11:37Z'
-updated_date: '2026-12-25T15:38:23Z'
+updated_date: '2026-12-25T15:55:09Z'
 labels: []
 dependencies: []
 parent_task_id: RD-5
@@ -54,4 +54,6 @@ Docs updated: README (rewritten shorter around the one-line installs, with Setti
 Review: all blockers, bugs and should-fix items fixed, and the nice-to-haves too (outer catch, curl stderr, INT/TERM trap, curl --proto, build tag, PowerShell telemetry, README and ASCII test, Rosetta, the two README details). During verify, cmd/redit-local's race build once failed to link with '.rsrc merge failure: multiple non-default manifests' from gcc 16.1.0's ld; it passed on a rerun and is unrelated to this change.
 
 DoD 5 does not apply: the install scripts write no server file and handle no edited copy; they replace only redit-local on this computer, through a new name and a rename on macOS and Linux. AC 2 is ticked once CI's Windows job has run TestPowerShellInstalls.
+
+CI run 51808964630 failed on three points, fixed: macOS's mktemp -d makes its folder elsewhere when TMPDIR is not a folder, so the no-temporary-folder case now uses a fake mktemp that fails; Windows PowerShell 5.1 started from PowerShell 7 gets 7's PSModulePath and cannot load Get-FileHash, which a user could meet too, so install.ps1 computes the checksum with .NET's SHA256, and the tests now give powershell.exe the module path pwsh hands its children whenever pwsh is installed, which fails without the fix on this PC; and TestPowerShellInstalls closed its registry key before the cleanup that puts PATH back, so the key now closes in a cleanup registered first.
 <!-- SECTION:NOTES:END -->

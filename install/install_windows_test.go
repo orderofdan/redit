@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"golang.org/x/sys/windows/registry"
@@ -33,6 +34,17 @@ func powerShells(t *testing.T) []string {
 	return shells
 }
 
+// pwshModulePath is the PSModulePath PowerShell 7 gives the programs it
+// starts, or empty without PowerShell 7.
+var pwshModulePath = sync.OnceValue(func() string {
+	out, err := exec.Command("pwsh.exe", "-NoProfile", "-NonInteractive", "-Command", "$env:PSModulePath").
+		Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+})
+
 // powerShell runs install.ps1 as irm ... | iex does, in shell, with
 // LOCALAPPDATA and the temporary folder temporary, then says stillHere and
 // where the session finds redit-local, if it does.
@@ -53,9 +65,17 @@ func (r release) powerShellScript(t *testing.T, shell, local, script string) str
 	cmd := exec.CommandContext(t.Context(), shell, "-NoProfile", "-NonInteractive", "-Command",
 		"Get-Content -Raw -LiteralPath '"+script+"' | iex; 'Still here.'; "+
 			"(Get-Command redit-local -ErrorAction Ignore).Source")
-	out, err := r.run(t, cmd, "LOCALAPPDATA="+local, "TMP="+tmp, "TEMP="+tmp,
+	env := []string{
+		"LOCALAPPDATA=" + local, "TMP=" + tmp, "TEMP=" + tmp,
 		// PowerShell 7 checks for updates and sends telemetry at start.
-		"POWERSHELL_TELEMETRY_OPTOUT=1", "POWERSHELL_UPDATECHECK=Off")
+		"POWERSHELL_TELEMETRY_OPTOUT=1", "POWERSHELL_UPDATECHECK=Off",
+	}
+	if modules := pwshModulePath(); shell == "powershell.exe" && modules != "" {
+		// As when started from PowerShell 7, which hands it 7's module
+		// path, where Get-FileHash, for one, cannot load.
+		env = append(env, "PSModulePath="+modules)
+	}
+	out, err := r.run(t, cmd, env...)
 	if err != nil {
 		t.Errorf("%s: %v", shell, err)
 	}
@@ -137,7 +157,8 @@ func TestPowerShellInstalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = key.Close() }()
+	// Cleanups run last first: PATH is put back, then the key closed.
+	t.Cleanup(func() { _ = key.Close() })
 	restoreUserPath(t, key)
 	for _, shell := range powerShells(t) {
 		t.Run(shell, func(t *testing.T) {

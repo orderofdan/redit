@@ -41,7 +41,11 @@
             $sum, $file = -split $line
             if ($file -eq $name) { $sum }
         }
-        if (-not $want -or (Get-FileHash (Join-Path $tmp $name)).Hash -ne $want) {
+        # .NET rather than Get-FileHash, which Windows PowerShell started
+        # from PowerShell 7 cannot load, since it gets 7's module path.
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $got = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $tmp $name)))) -replace '-', ''
+        if (-not $want -or $got -ne $want) {
             "Problem: $name does not match SHA256SUMS, so nothing was installed. Run this again."
             return
         }
