@@ -39,6 +39,14 @@ To install by hand instead, or to install a release other than the latest, downl
 3. Prepare each server: `redit-local setup HOST`, where HOST is the name you type after `ssh`. Setup says each change it would make and asks before each one; type `y` and press Enter for the ones you want.
 4. Check: `redit-local doctor HOST` checks everything on this computer and on the server, and for anything that is wrong, says the command that fixes it.
 
+Setup connects with your computer's own `ssh`, so it logs in exactly as `ssh HOST` does: as the `User` your SSH config gives for HOST, or else as your user name on this computer, with the same keys, port and password prompts. It does not take `user@host`. To use another account, give it a name of its own in your SSH config (`~/.ssh/config`, which on Windows is in your user folder), then run `redit-local setup myserver` and connect with `ssh myserver`:
+
+```
+Host myserver
+    HostName server.example.com
+    User admin
+```
+
 Setup installs `redit` on the server as `~/.local/bin/redit`, sets `VISUAL` and `EDITOR` to it in your shell's startup file there, gives this computer and the server each a key, so that one server can never pose as another, and adds a few lines for HOST to your SSH config, between two comment lines that mark them as setup's. Last, where the server has sudo and systemd, it offers to let sshd replace a socket an earlier connection left behind, for your user only, so that a plain `ssh HOST` always reaches redit-local; on other servers it gives the lines to add by hand. It checks that change with a new login, which must ask nothing, as with a key in your SSH agent; where you log in with a password, connect with `redit-local ssh HOST` instead. Setup changes nothing you do not agree to.
 
 ## Editing
