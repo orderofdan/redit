@@ -215,8 +215,11 @@ func TestWriteInPlaceNoCopy(t *testing.T) {
 }
 
 // fakeFile is an open file that fails as a test asks: on the writes it lists,
-// counting from 1, or on truncation.
+// counting from 1, or on truncation; its times are those of the real file
+// under it.
 type fakeFile struct {
+	real *os.File // the file under it, whose times setModified sets; nil where none is needed
+
 	content    []byte
 	failing    []int
 	writes     int
@@ -253,6 +256,10 @@ func (f *fakeFile) ReadAt(b []byte, off int64) (int, error) {
 }
 
 func (*fakeFile) Sync() error { return nil }
+
+func (f *fakeFile) Fd() uintptr { return f.real.Fd() }
+
+func (f *fakeFile) Name() string { return f.real.Name() }
 
 func (*fakeFile) Close() error { return nil }
 
@@ -316,6 +323,10 @@ func fakePending(t *testing.T, f *fakeFile) *pending {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if f.real, err = os.Open(file); err != nil { //nolint:gosec // G304: the test's own file.
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.real.Close() })
 	return &pending{file: file, f: f, original: []byte("old"), modified: old, kept: kept}
 }
 

@@ -643,7 +643,15 @@ type pending struct {
 type openFile interface {
 	rewritable
 	io.ReaderAt
+	timedFile
 	Close() error
+}
+
+// A timedFile is an open file whose times setModified sets: its descriptor,
+// and its name where the system can only set them by name.
+type timedFile interface {
+	Fd() uintptr
+	Name() string
 }
 
 // prepare opens a file for writing and keeps a copy of its content, changing
@@ -701,10 +709,11 @@ func acceptOpened(f *os.File, accept func(os.FileInfo) error) error {
 	return accept(info)
 }
 
-// restoreTime gives the file its modification time back.
+// restoreTime gives the file its modification time back, through the file
+// it holds open, never by its name, which may lead elsewhere by now (RD-103).
 func (p *pending) restoreTime() error {
 	// Its callers ignore the error, as settle explains.
-	return os.Chtimes(p.file, time.Time{}, p.modified) //nolint:wrapcheck // see above.
+	return setModified(p.f, p.modified)
 }
 
 // unchangedSince says whether a file redit wrote still holds what it wrote,

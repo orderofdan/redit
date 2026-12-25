@@ -4,7 +4,7 @@ Researched on 2026-12-24 on the Windows 11 development PC, reading the man pages
 
 ## Answer
 
-Setting a file's modification time through an open descriptor: Linux has utimensat with no path, which acts on the descriptor, as glibc's futimens does; FreeBSD has futimens from FreeBSD 10.3; both take UTIME_OMIT to leave the access time as it is. golang.org/x/sys wraps neither on those systems, so redit makes the system call by its number. On macOS, x/sys gives futimes, which takes both times to the microsecond, so redit reads the access time with fstat first and sets both; whether macOS's C library has futimens was not established (unverified), and x/sys does not wrap it there.
+Setting a file's modification time through an open descriptor: Linux has utimensat with no path, which acts on the descriptor, as glibc's futimens does; FreeBSD has futimens from FreeBSD 10.3; both take UTIME_OMIT to leave the access time as it is. golang.org/x/sys wraps neither on those systems, so redit makes the system call by its number. On macOS, x/sys gives futimes, which takes both times to the microsecond, and no nanosecond call through a descriptor; its only setattrlist takes a path. The call by name redit used before, os.Chtimes, goes through the C library's utimensat and keeps nanoseconds (go1.27.5 src/syscall/syscall_darwin.go), and sudoedit compares the time to the nanosecond (docs/research/editor-callers.md), so microseconds would make it install the original over the real file. redit therefore sets it by name on macOS, once the name still leads to the open file (RD-103). Whether macOS's C library has futimens was not established (unverified), and x/sys does not wrap it there.
 
 Removing a name only while it leads to a given open file: FreeBSD has funlinkat from FreeBSD 13.0, which fails with EDEADLK when the name no longer leads to the file. Linux's unlinkat takes no flag but AT_REMOVEDIR, and has no such check. No macOS call was found that does it. x/sys v0.51.0 has no Funlinkat wrapper and no SYS_FUNLINKAT number for FreeBSD, and the call needs a folder descriptor, which Go's os.Root does not give out.
 
@@ -19,6 +19,6 @@ Removing a name only while it leads to a given open file: FreeBSD has funlinkat 
 
 ## Not tested
 
-- futimens and futimes were not run on FreeBSD or macOS here; CI runs the test of RD-103 on both.
-- Whether macOS's C library has futimens, and since which version.
+- futimens was not run on FreeBSD here, nor the checked call by name on macOS; CI runs the test of RD-103 on both.
+- Whether macOS's C library has futimens, and since which version, and whether fsetattrlist (SYS_FSETATTRLIST, 229, which x/sys numbers but does not wrap) sets the time to the nanosecond through a descriptor; Go discourages raw system calls on macOS.
 - funlinkat was not run; RD-104 only states the gap, and a draft records using it on FreeBSD.

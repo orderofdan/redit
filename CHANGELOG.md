@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- When redit puts a file back after a failed write, it gives that file its modification time back even if another file was put at its name meanwhile, and leaves the other file's time alone.
 - Two redit-local setup runs for different servers no longer risk writing over each other's lines in your SSH config: the second waits, saying so, while the first changes it, and then asks you to run it again rather than write over the first one's lines.
 - Two redit-local setup runs for the same server no longer both give it a key: the second waits, saying so, until the first ends.
 - redit-local servers lists the servers whose keys this computer keeps, and redit-local servers remove HOST deletes one server's keys after asking, which cuts that server off at once, and refuses while a redit-local setup for that server runs; run redit-local setup HOST afterwards to give it a new key.
