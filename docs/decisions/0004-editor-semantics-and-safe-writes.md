@@ -102,3 +102,7 @@ When redit puts an original back after a later file failed, it gives the file it
 ## Update 2026-12-25, a new file redit cannot look at once made
 
 The RD-29 update says a failed write leaves no file it created. When redit could not look at a file the moment it made it, it removed the file by its full path, without the check of its identity and the folder opened once that every other removal of a created file has, because without that look there is nothing to compare. Another program could have put a file at the name by then. redit now leaves the file there, empty, as it does one another program locks the moment it is made (RD-62), and says so: "Problem: creating /etc/new.conf failed (...), and redit left it there, empty, since it could not check that it was the file it made." A later run opens it as a file that exists (RD-105).
+
+## Update 2026-12-25, never a folder at a created file's name
+
+redit removed a file it created with os.Root's Remove, which tries unlinkat without flags and then with AT_REMOVEDIR, so an empty folder put at the name between redit's look and the removal was removed too. It now removes with unlinkat and no flags through the same folder, which fails on a folder, and when the removal fails and the name leads to anything but the file redit made, it says another file is at the name, as it does when the look finds one. A folder put there counts as another file even when it took the inode of the file redit made, which a file closed before its removal gives up (RD-106).

@@ -888,6 +888,55 @@ func TestRemoveInTheFolderLookedAt(t *testing.T) { //nolint:paralleltest // sets
 	checkSwapped(t, moved, decoy)
 }
 
+// An empty folder put at the name between the last look and the removal is
+// left there: removeIfSame and uncreate remove a file, never a folder, and
+// say another file is at the name; a name gone by then is as good as
+// removed (RD-106).
+func TestRemoveLeavesAFolder(t *testing.T) { //nolint:paralleltest // sets beforeRemove.
+	t.Cleanup(func() { beforeRemove = nil })
+	for _, folder := range []bool{true, false} {
+		putAt := func(file string) {
+			beforeRemove = func(string) {
+				err := os.Remove(file)
+				if err == nil && folder {
+					err = os.Mkdir(file, 0o700)
+				}
+				if err != nil {
+					t.Error(err)
+				}
+			}
+		}
+		check := func(file string, err, want error) {
+			t.Helper()
+			if !folder {
+				want = nil
+			}
+			if !errors.Is(err, want) {
+				t.Errorf("a folder at the name %v: error %v, want %v", folder, err, want)
+			}
+			if info, err := os.Lstat(file); folder && (err != nil || !info.IsDir()) {
+				t.Errorf("the folder put at the name is gone: %v", err)
+			}
+		}
+
+		file := writeTestFile(t, "ne")
+		seen, err := os.Lstat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		putAt(file)
+		check(file, removeIfSame(file, []byte("ne"), seen), ErrReplaced)
+
+		file = newTestFile(t)
+		p, err := create(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		putAt(file)
+		check(file, p.uncreate(), ErrNotMade)
+	}
+}
+
 // checkSwapped checks that the file in the folder looked at is gone and the
 // decoy in the folder swapped in stays.
 func checkSwapped(t *testing.T, moved, decoy string) {

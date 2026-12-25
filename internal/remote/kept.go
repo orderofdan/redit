@@ -531,7 +531,7 @@ func removeIfSame(file string, held []byte, seen os.FileInfo) error {
 	if beforeRemove != nil {
 		beforeRemove(file)
 	}
-	return r.Remove(name) //nolint:wrapcheck // the caller names the file.
+	return removeOnly(r, name, info, ErrReplaced)
 }
 
 // openRegularIn opens a regular file in a root, never a special file, which

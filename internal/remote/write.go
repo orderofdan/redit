@@ -778,7 +778,10 @@ func putBack(written []*pending) []*WriteError {
 // It compares while the file is still open, so its inode cannot be reused by
 // the file found, and looks and removes through its folder opened once, so a
 // folder on the path swapped for a link meanwhile cannot make it remove the
-// same name elsewhere (RD-75). One already gone is as good as removed.
+// same name elsewhere (RD-75). One already gone is as good as removed. The
+// look after a failed removal comes once the file is closed, so a regular
+// file that took its inode by then gets the removal's own error, which keeps
+// its record, rather than ErrNotMade.
 func (p *pending) uncreate() error {
 	r, name, err := openFolder(p.file)
 	if err != nil {
@@ -798,7 +801,28 @@ func (p *pending) uncreate() error {
 	if beforeRemove != nil {
 		beforeRemove(p.file)
 	}
-	return r.Remove(name) //nolint:wrapcheck // the caller names the file.
+	return removeOnly(r, name, p.made, ErrNotMade)
+}
+
+// removeOnly removes the file made, or seen, from the folder r holds, by its
+// name, never a folder put there (RD-106). When the removal fails and the
+// name leads to something else by then, that is other, which says another file
+// is at the name; when it leads nowhere, the file is as good as removed. A
+// folder is never the file, even with its inode, which a file closed before
+// its removal, as uncreate's, gives up.
+func removeOnly(r *os.Root, name string, made os.FileInfo, other error) error {
+	err := removeFile(r, name)
+	if err == nil {
+		return nil
+	}
+	now, lookErr := r.Lstat(name)
+	switch {
+	case errors.Is(lookErr, fs.ErrNotExist):
+		return nil
+	case lookErr == nil && (!now.Mode().IsRegular() || !os.SameFile(now, made)):
+		return other
+	}
+	return err
 }
 
 // openFolder opens a file's folder as a root, and gives the file's name in

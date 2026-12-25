@@ -4,7 +4,7 @@ title: Remove a created file with funlinkat on FreeBSD
 status: Draft
 assignee: []
 created_date: '2026-12-25T04:52:47Z'
-updated_date: '2026-12-25T04:56:52Z'
+updated_date: '2026-12-25T09:27:40Z'
 labels: []
 dependencies: []
 ---
@@ -12,7 +12,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From RD-104. FreeBSD 13 and later have funlinkat(2), which removes a name only while it refers to the same file as an open descriptor, and fails with EDEADLK otherwise, so the check and the removal of a file redit created could be one step there (docs/research/file-calls-on-open-files.md). golang.org/x/sys v0.51.0 has no Funlinkat wrapper and no SYS_FUNLINKAT number for FreeBSD, so it would be a raw system call by number; it needs a folder descriptor, which os.Root does not give out; and uncreate would keep the file open until the removal. Keep the two steps on Linux and macOS.
+From RD-104. FreeBSD 13 and later have funlinkat(2), system call 568, which removes a name only while it refers to the same file as an open descriptor, and fails with EDEADLK otherwise, so the check and the removal of a file redit created could be one step there (docs/research/file-calls-on-open-files.md). golang.org/x/sys v0.51.0 has no Funlinkat wrapper and no SYS_FUNLINKAT number for FreeBSD, so it would be a raw system call by number. Its folder descriptor comes from os.Root's Open("."), as RD-106's unlinkat already takes it, and uncreate would keep the file open until the removal. Keep the two steps on Linux and macOS.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done
