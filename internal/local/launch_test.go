@@ -1,13 +1,17 @@
 package local
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,7 +64,55 @@ func TestMain(m *testing.M) {
 	windowHere = noWindow
 	// Nor do they change what starts at the user's own login.
 	guardLogin()
-	os.Exit(m.Run())
+	reached := watchDefaultPort()
+	code := m.Run()
+	if n := reached(); n > 0 {
+		fmt.Fprintf(
+			os.Stderr,
+			"Problem: tests connected %d times to port %d, where the user's own "+
+				"redit-local run listens. Give every test a port of its own.\n",
+			n,
+			DefaultPort,
+		)
+		code = 1
+	}
+	os.Exit(code)
+}
+
+// watchDefaultPort listens on the default port, where the user's own
+// redit-local run listens, and says, once the tests have run, how many
+// connections reached it: a test that does would reach a real helper, which
+// refuses the test's key and tells the user (RD-111). Where a helper or
+// another program holds the port, as on a computer with redit-local running,
+// it cannot watch, and says none.
+func watchDefaultPort() func() int {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(
+		context.Background(),
+		"tcp",
+		net.JoinHostPort("127.0.0.1", strconv.Itoa(DefaultPort)),
+	)
+	if err != nil {
+		return func() int { return 0 }
+	}
+	var count atomic.Int32
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			count.Add(1)
+			_ = c.Close()
+		}
+	}()
+	return func() int {
+		_ = ln.Close()
+		<-done
+		return int(count.Load())
+	}
 }
 
 // The text the fake editor changes, as a user would, and what it changes it

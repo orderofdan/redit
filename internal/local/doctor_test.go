@@ -225,7 +225,13 @@ func TestDoctorProblems(t *testing.T) {
 		port := freePort(t)
 		d := doctorFor(t, port, make([]byte, 32), forwardTo(port))
 		missing := filepath.Join(t.TempDir(), "editor.exe")
-		writeFiles(t, map[string]string{d.SettingsFile: "editor_command = ['" + missing + "']\n"})
+		// The test's own port, or doctor would check the default one, where
+		// the user's own redit-local run may answer (RD-111).
+		writeFiles(t, map[string]string{
+			d.SettingsFile: "port = " + strconv.Itoa(
+				port,
+			) + "\neditor_command = ['" + missing + "']\n",
+		})
 		d.Run(t.Context())
 		if !strings.HasPrefix(
 			d.errs.String(),
