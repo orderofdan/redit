@@ -15,7 +15,7 @@ type Args struct {
 }
 
 // OptionError is an argument that looks like an option before --. There are
-// none: redit's options live in its config file.
+// none: redit's options are set in its REDIT_ variables.
 type OptionError struct {
 	Arg string
 }
@@ -33,7 +33,7 @@ var ErrNoFiles = errors.New("no file was named")
 // several files (systemctl gives no line then). After --, every argument is a
 // file. Before it, +NUMBER is the line to start on, and a number too large to
 // read is ignored, since the line is only a hint; any other argument that
-// starts with - is refused, because redit's options live in its config file;
+// starts with - is refused, because redit's options are set in its REDIT_ variables;
 // and the rest are files. An empty argument, which a caller that splits on
 // single spaces can pass, names nothing and is skipped. A lone - is a name.
 func ParseArgs(args []string) (Args, error) {

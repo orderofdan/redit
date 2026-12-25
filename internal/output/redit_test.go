@@ -794,8 +794,8 @@ func TestProblem(t *testing.T) {
 		{
 			"an option",
 			optionErr,
-			"Problem: redit takes only file names, and --wait is an option. Put redit's options " +
-				"in its config file, or put two dashes before a file name that starts with a dash.",
+			"Problem: redit takes only file names, and --wait is an option. Set redit's options " +
+				"in its REDIT_ variables, or put two dashes before a file name that starts with a dash.",
 		},
 		{
 			"version with files",

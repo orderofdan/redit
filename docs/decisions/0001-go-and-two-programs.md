@@ -30,3 +30,7 @@ Chosen: Go for both parts (owner, 2026-12-18), built as two programs from one mo
 ## Update 2026-12-19, arguments that look like options
 
 "Every argument as a file name" now has two exceptions, both from the callers' own conventions (RD-2.2, `docs/research/editor-callers.md`): a lone `--` and `+NUMBER` before it, which visudo, systemctl and less pass. An argument that starts with `-` before `--` is refused with a message, rather than taken as a file name, because treating an option such as `--wait` as a name would open, and could write, a stray file. A file whose name starts with `-` is still reachable after `--`. redit still has no subcommands, and its options still live only in its config file.
+
+## Update 2026-12-25, where redit's options live
+
+The update above says redit's options live only in its config file. redit on the server has no config file: its options are the `REDIT_` environment variables that docs/SETTINGS.md lists, `REDIT_FALLBACK`, `REDIT_CREATE` and `REDIT_CHOOSE_COMPUTER`, and the problem it says for an argument that looks like an option now points to them (RD-108). The choice itself, no options on the command line, is unchanged.

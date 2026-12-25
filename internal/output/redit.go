@@ -1049,8 +1049,8 @@ func explain(name string, err error) (what, next string) {
 		return "redit takes --version only on its own", "Run redit --version, or put two dashes before a " +
 			"file named --version."
 	case errors.As(err, &option):
-		return "redit takes only file names, and " + option.Arg + " is an option", "Put redit's options in its " +
-			"config file, or put two dashes before a file name that starts with a dash."
+		return "redit takes only file names, and " + option.Arg + " is an option", "Set redit's options in its " +
+			"REDIT_ variables, or put two dashes before a file name that starts with a dash."
 	case errors.Is(err, core.ErrBinary):
 		return name + " " + core.ErrBinary.Error(), "redit edits text files only."
 	case errors.Is(err, core.ErrTooLarge):

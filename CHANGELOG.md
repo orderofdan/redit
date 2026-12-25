@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- When you pass redit an option, its problem line now tells you to set redit's options in its REDIT_ variables, rather than in a config file it does not have.
 - One line installs or updates redit-local: `irm https://github.com/orderofdan/redit/releases/latest/download/install.ps1 | iex` in PowerShell on Windows, or `curl -fsSL https://github.com/orderofdan/redit/releases/latest/download/install.sh | sh` on macOS and Linux, which checks the download against the release's checksums before installing it.
 - On FreeBSD, when redit removes a new file again after a failed write, or at R after a crash, it removes it only while its name still leads to the file redit made, in one step, so a file another program puts there meanwhile is left alone.
 - When redit removes a new file again after a failed write, or at R after a crash, it never removes a folder another program put at that name meanwhile.
@@ -14,7 +15,6 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 - Two redit-local setup runs for different servers no longer risk writing over each other's lines in your SSH config: the second waits, saying so, while the first changes it, and then asks you to run it again rather than write over the first one's lines.
 - Two redit-local setup runs for the same server no longer both give it a key: the second waits, saying so, until the first ends.
 - redit-local servers lists the servers whose keys this computer keeps, and redit-local servers remove HOST deletes one server's keys after asking, which cuts that server off at once, and refuses while a redit-local setup for that server runs; run redit-local setup HOST afterwards to give it a new key.
-- redit offers T at the question which computer only when a terminal editor would start on the server.
 - When a write fails, redit names the file as it does in its other lines, not by the temporary copy sudoedit or crontab gave it, except where the line gives a command or a place to look.
 - redit-local setup ends with a problem, rather than saying the server is set up, when its lines are in your SSH config but ssh ignores them, as after another program changed the config.
 - Two redit-local runs started at the same moment no longer both serve your sessions folder, and redit-local sessions open no longer races the hourly removal of old sessions.
@@ -26,7 +26,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 - redit-local setup writes the key and redit on the server in a private folder of its own before moving them into place, so nothing another user planted beside them can take them.
 - redit-local doctor says when redit-local run still answers on the port it started with before you changed the port setting, rather than that it is not running.
 - redit-local setup and doctor HOST say when the key kept for a server cannot be used because other users can read it, naming the file to delete, and setup's lines about an open ~/.redit also cover its keys folder.
-- When redit asks which computer you are at, T opens the files in a terminal editor on the server instead, for when you are at a computer without redit-local.
+- When redit asks which computer you are at, T opens the files in a terminal editor on the server instead, for when you are at a computer without redit-local; redit offers T only when a terminal editor would start there.
 - redit says it is waiting when another program holds a lock on a file it is about to write, instead of waiting silently for up to 5 seconds.
 - redit-local doctor and the Kept line say that redit-local sessions lists kept copies, and doctor counts sessions as redit-local sessions does.
 - redit-local run, stop, editor and version (or --version) given something after them say they take nothing after them, rather than that the command is unknown.
@@ -79,8 +79,8 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 - When a file changed on the server while you edited it, redit writes nothing and asks: press O to write your edit over the other change, or C to cancel and keep your edited copy; Enter does nothing at that question.
 - redit edits several files at once, as `sudoedit a.conf b.conf` and `systemctl edit a b` ask: they open together on your computer, one Enter applies all of them, and every file that changed is written, or, when one cannot be, none of them; the setting `several_files` chooses whether they open as tabs in one editor, the default, or each in a window of its own.
 - `redit-local setup HOST` prepares a server for redit: it makes this computer's key, installs redit on the server, gives the server a key of its own in a `~/.redit` only you can change, so one server can never pose as another, and adds its lines for HOST to your SSH config, listing each change and asking before it, and changing nothing when everything is already in place.
-- `redit-local run` waits for redit on 127.0.0.1, port 23348 by default, opens each file redit sends in your editor (Notepad by default on Windows; set `editor_command` on macOS and Linux), sends your saved changes back when you press Enter in the SSH terminal, and keeps your edited copy when you cancel or something fails, saying where it is.
-- `redit FILE` on a Linux server opens the file in your editor through redit-local, asks in the SSH terminal whether to apply, and writes the file in place only when you press Enter and it changed.
+- `redit-local run` waits for redit on 127.0.0.1, port 23348 by default, opens each file redit sends in your editor, sends your saved changes back when you press Enter in the SSH terminal, and keeps your edited copy when you cancel or something fails, saying where it is.
+- `redit FILE` on a server opens the file in your editor through redit-local, asks in the SSH terminal whether to apply, and writes the file in place only when you press Enter and it changed.
 - `redit-local editor` lists the editors it finds on this computer, such as Notepad++ and Notepad, each on its own line with its number, and saves the one you pick, or the one used now when you press Enter alone, so you no longer write the settings file by hand; setup asks the same first when no editor is chosen and it finds more than one. Notepad++ is found where Windows records it and in Program Files, Program Files (x86) and your own Programs folder.
 - `redit-local setup` also offers to set `VISUAL` and `EDITOR` to redit in the startup file your login shell reads on the server, such as `~/.profile` or `~/.zshenv`, so git, `crontab -e` and `sudoedit` open files on your computer.
 - When no redit-local answers, redit says so and opens the file in a terminal editor on the server instead: the one `REDIT_FALLBACK` names, else nano, else vi.
