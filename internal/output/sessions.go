@@ -75,7 +75,7 @@ func describeSession(k KeptSession) string {
 func SessionOpened(names []string, editor string) string {
 	return "Opened " + List(
 		names,
-	) + " in " + editor + ". These are kept copies: redit writes nothing from them, " +
+	) + " in " + editor + ". These are kept copies: Redit writes nothing from them, " +
 		"so copy what you need into a file you open with redit. They are now kept for 14 more days."
 }
 

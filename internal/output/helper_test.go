@@ -238,7 +238,7 @@ func TestHelper(t *testing.T) {
 		{
 			"kept when not every window opened",
 			HelperKept([]string{"a", "b"}, []string{dir + `\1\a`, dir + `\2\b`}, KeptNotAllOpened),
-			"Kept: a at " + dir + `\1\a and b at ` + dir + `\2\b, because not every window opened, so redit ` +
+			"Kept: a at " + dir + `\1\a and b at ` + dir + `\2\b, because not every window opened, so Redit ` +
 				"writes nothing from them. They are removed after 14 days; redit-local sessions lists them.",
 		},
 		{
@@ -302,7 +302,7 @@ func TestHelper(t *testing.T) {
 		{
 			"no command",
 			LocalUsage(nil),
-			"Problem: redit-local needs a command. Run redit-local setup HOST, which prepares a server for redit, " +
+			"Problem: redit-local needs a command. Run redit-local setup HOST, which prepares a server for Redit, " +
 				"redit-local editor, which chooses your editor, redit-local run, which waits for redit and opens files " +
 				"in your editor, redit-local doctor, which checks that everything is in place, redit-local " +
 				"sessions, which lists the copies kept from sessions, redit-local servers, which lists the servers " +
@@ -317,7 +317,7 @@ func TestHelper(t *testing.T) {
 			"unknown command",
 			LocalUsage([]string{"check"}),
 			"Problem: redit-local does not know the command check. Run redit-local setup HOST, which prepares a " +
-				"server for redit, redit-local editor, which chooses your editor, redit-local run, which waits for " +
+				"server for Redit, redit-local editor, which chooses your editor, redit-local run, which waits for " +
 				"redit and opens files in your editor, redit-local doctor, which checks that everything is in place, " +
 				"redit-local sessions, which lists the copies kept from sessions, redit-local servers, which lists " +
 				"the servers this computer keeps keys for, redit-local history, which says how " +

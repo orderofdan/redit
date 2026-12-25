@@ -99,7 +99,7 @@ func DoctorConfigUnreadable(configFile string, err error) string {
 
 // DoctorNoServers says the SSH config has no server set up for redit.
 func DoctorNoServers(configFile string) string {
-	return problem("no server is set up for redit in "+configFile,
+	return problem("no server is set up for Redit in "+configFile,
 		"Run redit-local setup HOST for each server, where HOST is the name you type after ssh.")
 }
 
@@ -127,7 +127,7 @@ func ResolveFailed(host, said string) string {
 
 // DoctorServerReady says a server is set up for redit and needs no change.
 func DoctorServerReady(host string) string {
-	return "OK: " + host + " is set up for redit; nothing needs to change."
+	return "OK: " + host + " is set up for Redit; nothing needs to change."
 }
 
 // DoctorCannotSetUp says a server needs a change setup cannot make, which a

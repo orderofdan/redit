@@ -604,7 +604,7 @@ func TestEditRefusesFiles(t *testing.T) {
 		{
 			"not text",
 			[]string{notText},
-			"Problem: hosts has a NUL byte, so it is not a text file. redit edits text files only.",
+			"Problem: hosts has a NUL byte, so it is not a text file. Redit edits text files only.",
 		},
 	}
 	for _, tt := range tests {

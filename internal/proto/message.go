@@ -166,7 +166,7 @@ func decode(body []byte) (Message, error) {
 	var m Message
 	if err := json.Unmarshal(body, &m, json.RejectUnknownMembers(true)); err != nil {
 		return Message{}, &badMessageError{
-			reason: "it is not JSON of the form redit uses, or has a field redit does not know",
+			reason: "it is not JSON of the form Redit uses, or has a field Redit does not know",
 			err:    err,
 		}
 	}

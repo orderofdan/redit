@@ -92,7 +92,7 @@ func TestParseArgsRefuses(t *testing.T) {
 		{
 			"an option",
 			[]string{"--wait", "a"},
-			"--wait is an option, and redit takes only file names",
+			"--wait is an option, and Redit takes only file names",
 		},
 		{"only empty arguments", []string{"", ""}, "no file was named"},
 	}

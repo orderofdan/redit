@@ -1,16 +1,16 @@
-# redit
+# Redit
 
 Edit files on your Linux, macOS and FreeBSD servers in the text editor on your own computer.
 
-Inside an SSH session, `redit /etc/nginx/nginx.conf` opens the file in your editor at home, for example Notepad++ on Windows. Press Enter in the SSH terminal, or close an editor redit-local waits for, such as Notepad++, and redit writes your changes back; press C to cancel and the file is left untouched. Set redit as the server's `EDITOR`, which setup offers to do, and git, `crontab -e` and `sudoedit` open their files on your computer too. When no redit-local answers, for example when you log in from another computer, redit opens the file in a terminal editor on the server instead, nano by default.
+Inside an SSH session, `redit /etc/nginx/nginx.conf` opens the file in your editor at home, for example Notepad++ on Windows. Press Enter in the SSH terminal, or close an editor redit-local waits for, such as Notepad++, and Redit writes your changes back; press C to cancel and the file is left untouched. Set redit as the server's `EDITOR`, which setup offers to do, and git, `crontab -e` and `sudoedit` open their files on your computer too. When no redit-local answers, for example when you log in from another computer, Redit opens the file in a terminal editor on the server instead, nano by default.
 
-redit is made for screen reader users, who find terminal editors such as nano hard to use. Everything it says is short, starts with a status word, and is worded the same way each time.
+Redit is made for screen reader users, who find terminal editors such as nano hard to use. Everything it says is short, starts with a status word, and is worded the same way each time.
 
 There are two programs: `redit-local` runs on your computer, and `redit` runs on the server. You only install `redit-local`; it carries `redit` inside it and installs it on each server for you.
 
-Status: 0.1.0, the first release, was published on 2026-12-25. redit has edited files on real servers from Windows with Notepad++ and NVDA. CHANGELOG.md says what each release holds.
+Status: 0.1.0, the first release, was published on 2026-12-25. Redit has edited files on real servers from Windows with Notepad++ and NVDA. CHANGELOG.md says what each release holds.
 
-[SECURITY.md](SECURITY.md) says what redit guarantees for the files it writes and what it cannot, what a server can and cannot do on your computer, where copies are kept and for how long, how to recover after a failure, and how to report a security problem.
+[SECURITY.md](SECURITY.md) says what Redit guarantees for the files it writes and what it cannot, what a server can and cannot do on your computer, where copies are kept and for how long, how to recover after a failure, and how to report a security problem.
 
 ## Installing
 
@@ -51,9 +51,9 @@ Setup installs `redit` on the server as `~/.local/bin/redit`, sets `VISUAL` and 
 
 ## Editing
 
-Connect with `ssh HOST`, then run `~/.local/bin/redit FILE`, or `redit FILE` when `~/.local/bin` is on your `PATH` there. The file opens in your editor. To apply your changes, press Enter in the SSH terminal; with an editor redit-local waits for, such as Notepad++, classic Notepad or Visual Studio Code, closing it or the file's tab applies too, and redit says which when it opens the file. To cancel, press C. `redit a b` opens several files at once, and a file that does not exist yet opens empty and is created when you apply with something in it; set `REDIT_CREATE=ask` on the server to be asked first (docs/SETTINGS.md).
+Connect with `ssh HOST`, then run `~/.local/bin/redit FILE`, or `redit FILE` when `~/.local/bin` is on your `PATH` there. The file opens in your editor. To apply your changes, press Enter in the SSH terminal; with an editor redit-local waits for, such as Notepad++, classic Notepad or Visual Studio Code, closing it or the file's tab applies too, and Redit says which when it opens the file. To cancel, press C. `redit a b` opens several files at once, and a file that does not exist yet opens empty and is created when you apply with something in it; set `REDIT_CREATE=ask` on the server to be asked first (docs/SETTINGS.md).
 
-Programs that run an editor use redit too: `git commit`, `crontab -e`, `systemctl --user edit`, and `sudoedit FILE`, which is the way to edit a file owned by root.
+Programs that run an editor use Redit too: `git commit`, `crontab -e`, `systemctl --user edit`, and `sudoedit FILE`, which is the way to edit a file owned by root.
 
 If you keep other sessions open on the server, as in tmux or a second window, connect with `redit-local ssh HOST` instead. It takes the same options as ssh and gives each connection a socket of its own, so a socket an earlier connection left behind never stops redit from reaching your computer. It needs OpenSSH 9.4 or later on your computer, and setup run with it.
 
@@ -90,7 +90,7 @@ Never point them at `~/.local/bin/redit` itself, through `env_keep` in sudoers, 
 
 Run `redit-local stop`, run the line from Installing again, and start the helper again with `redit-local run`, or log out and in. Then run `redit-local setup HOST` for each server, so it gets the redit inside the new redit-local; `redit-local doctor HOST` says when a server's redit differs.
 
-## Working on redit
+## Working on Redit
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to report a problem, how to set up and run the checks, and what a pull request must meet.
 
@@ -98,4 +98,4 @@ To build `redit-local` with the `redit` it installs on servers inside it, run `g
 
 ## License
 
-GPL-3.0-only: redit is free software under the GNU General Public License, version 3 only. See `LICENSE`.
+GPL-3.0-only: Redit is free software under the GNU General Public License, version 3 only. See `LICENSE`.

@@ -30,7 +30,7 @@ var ErrFolder = errors.New("is a folder")
 // which redit's lock does not stop, changed it meanwhile, and redit does not
 // put its original back over that change, or remove it, for one it created
 // (RD-62).
-var ErrChangedMeanwhile = errors.New("another program changed it after redit wrote it")
+var ErrChangedMeanwhile = errors.New("another program changed it after Redit wrote it")
 
 // ErrBusy is a file another program held a lock on, such as another redit
 // writing it, for longer than redit waits.
@@ -116,7 +116,7 @@ type WriteError struct {
 func (e *WriteError) Error() string {
 	if e.Kept == "" {
 		return fmt.Sprintf(
-			"the write of a file redit created failed, and it could not be removed: %v",
+			"the write of a file Redit created failed, and it could not be removed: %v",
 			e.Err,
 		)
 	}
@@ -170,7 +170,7 @@ var ErrReplaced = errors.New("the file was replaced since")
 // redit read, other than one an editor's save leaves at the same path:
 // through another path, as a link changed since, or a file with another
 // owner or more than one name, as a hard link to a file elsewhere (RD-74).
-var ErrLeadsElsewhere = errors.New("the name leads to another file than redit read")
+var ErrLeadsElsewhere = errors.New("the name leads to another file than Redit read")
 
 // ErrLinkAppeared is a link that appeared at a New file's name after redit
 // opened it, which redit does not write through.
@@ -217,7 +217,7 @@ func (e *ConflictError) Agree(changes []Change) {
 }
 
 func (e *ConflictError) Error() string {
-	return "changed on the server since redit sent them: " + strings.Join(e.Files, ", ")
+	return "changed on the server since Redit sent them: " + strings.Join(e.Files, ", ")
 }
 
 // ErrStopped is a signal that came before every file was written.

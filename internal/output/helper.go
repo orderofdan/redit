@@ -110,7 +110,7 @@ func (why KeptBecause) text() string {
 	case KeptStopped:
 		return "redit-local was stopped"
 	case KeptNotAllOpened:
-		return "not every window opened, so redit writes nothing from them"
+		return "not every window opened, so Redit writes nothing from them"
 	default:
 		return "the connection to redit ended"
 	}
@@ -352,7 +352,7 @@ func LocalUsage(args []string) string {
 	}
 	return problem(
 		what,
-		"Run redit-local setup HOST, which prepares a server for redit, redit-local editor, which chooses "+
+		"Run redit-local setup HOST, which prepares a server for Redit, redit-local editor, which chooses "+
 			"your editor, redit-local run, which waits for redit and opens files in your editor, "+
 			"redit-local doctor, which checks that everything is in place, redit-local sessions, which lists "+
 			"the copies kept from sessions, redit-local servers, which lists the servers this computer keeps keys "+

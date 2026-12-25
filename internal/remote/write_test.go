@@ -756,7 +756,7 @@ func TestDocTimes(t *testing.T) {
 	for name, phrases := range map[string][]string{
 		"SECURITY.md": {fmt.Sprintf("A lock held by another program is waited on for %d seconds", seconds(lockWait))},
 		"docs/DESIGN.md": {
-			fmt.Sprintf("redit tries again for up to %d seconds", seconds(lockWait)),
+			fmt.Sprintf("Redit tries again for up to %d seconds", seconds(lockWait)),
 			fmt.Sprintf("It waits %d seconds for a socket to accept and %d seconds for the handshake",
 				seconds(dialTimeout), seconds(handshakeTimeout)),
 		},

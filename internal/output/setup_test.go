@@ -51,7 +51,7 @@ func TestSetup(t *testing.T) {
 		{
 			"a system redit does not run on",
 			ServerNotSupported("web1", "OpenBSD"),
-			"Problem: web1 runs OpenBSD, and redit runs on Linux, macOS and FreeBSD servers only. Use redit on " +
+			"Problem: web1 runs OpenBSD, and Redit runs on Linux, macOS and FreeBSD servers only. Use Redit on " +
 				"one of those instead.",
 		},
 		{
@@ -398,7 +398,7 @@ func TestSetup(t *testing.T) {
 		},
 
 		{"ask", Ask(), "Make this change? Type y and press Enter for yes; anything else is no."},
-		{"unchanged", SetupUnchanged("web1"), "Unchanged: web1 is already set up for redit."},
+		{"unchanged", SetupUnchanged("web1"), "Unchanged: web1 is already set up for Redit."},
 		{
 			"nothing agreed",
 			SetupNothingAgreed("web1"),
@@ -407,20 +407,20 @@ func TestSetup(t *testing.T) {
 		{
 			"done",
 			SetupDone("web1", false),
-			"Done: web1 is set up for redit. Start redit-local run on this computer, connect " +
+			"Done: web1 is set up for Redit. Start redit-local run on this computer, connect " +
 				"with ssh web1, and edit a file there with ~/.local/bin/redit FILE.",
 		},
 		{
 			"done with the Match form",
 			SetupDone("web1", true),
-			"Done: web1 is set up for redit. Start redit-local run on this computer, connect with ssh web1, " +
+			"Done: web1 is set up for Redit. Start redit-local run on this computer, connect with ssh web1, " +
 				"and edit a file there with ~/.local/bin/redit FILE. Connecting with redit-local ssh web1 instead " +
 				"gives each connection a socket of its own.",
 		},
 		{
 			"partly",
 			SetupPartly("web1"),
-			"Done: the changes you agreed to are made for web1. redit may not work there " +
+			"Done: the changes you agreed to are made for web1. Redit may not work there " +
 				"until you make the others; run setup again to be asked again.",
 		},
 		{

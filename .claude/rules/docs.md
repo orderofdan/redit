@@ -29,4 +29,4 @@ The owner reads everything with a screen reader. Follow the writing style in CLA
 
 ## Changelog
 
-- Keep a Changelog 1.1.0, under Unreleased. One sentence per change, written for someone who uses redit, not for a developer.
+- Keep a Changelog 1.1.0, under Unreleased. One sentence per change, written for someone who uses Redit, not for a developer.

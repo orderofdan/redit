@@ -61,7 +61,7 @@ func TestDoctor(t *testing.T) {
 		{
 			"no servers",
 			DoctorNoServers(`C:\Users\u\.ssh\config`),
-			`Problem: no server is set up for redit in C:\Users\u\.ssh\config. Run redit-local setup HOST ` +
+			`Problem: no server is set up for Redit in C:\Users\u\.ssh\config. Run redit-local setup HOST ` +
 				"for each server, where HOST is the name you type after ssh.",
 		},
 		{
@@ -88,7 +88,7 @@ func TestDoctor(t *testing.T) {
 		{
 			"server ready",
 			DoctorServerReady("web1"),
-			"OK: web1 is set up for redit; nothing needs to change.",
+			"OK: web1 is set up for Redit; nothing needs to change.",
 		},
 		{
 			"server needs setup", DoctorNeedsSetup("web1"),

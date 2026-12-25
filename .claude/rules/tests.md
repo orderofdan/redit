@@ -35,5 +35,5 @@ Tests are mandatory:
 ## Output
 
 - Pin the exact wording of every message in tests. A wording change is a deliberate test change.
-- Never pin a library's error text: `encoding/json/v2` changes some of its wording from one process to the next on purpose. Check `errors.Is` or `errors.As`, and redit's own part of the text.
+- Never pin a library's error text: `encoding/json/v2` changes some of its wording from one process to the next on purpose. Check `errors.Is` or `errors.As`, and Redit's own part of the text.
 - Check every message for screen-reader problems: a status word first, no tables, box drawing, emoji, colour as the only signal, or redrawn lines.

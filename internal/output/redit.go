@@ -70,7 +70,7 @@ func copiesOf(names []string, copies []core.Copy) string {
 const saveFirst = "If you have not saved yet, save in your editor and press Enter again; "
 
 // allOrNone says why a file was not written when another failed.
-const allOrNone = "redit writes all the files or none."
+const allOrNone = "Redit writes all the files or none."
 
 // NothingChanged asks whether the user saved, because an editor can still hold
 // unsaved text.
@@ -176,14 +176,14 @@ func Unchanged(names []string) string {
 // offered. When the session has other files too, it says that O and C are
 // about all of them, since redit writes all of a session's files or none.
 func Conflict(names []string, files int, replaced bool) string {
-	what := " changed on the server since redit opened it. "
+	what := " changed on the server since Redit opened it. "
 	switch {
 	case len(names) > 1 && replaced:
-		what = " changed on the server, or were replaced by other files, since redit opened them. "
+		what = " changed on the server, or were replaced by other files, since Redit opened them. "
 	case len(names) > 1:
-		what = " changed on the server since redit opened them. "
+		what = " changed on the server since Redit opened them. "
 	case replaced:
-		what = " was replaced by another file on the server since redit opened it. "
+		what = " was replaced by another file on the server since Redit opened it. "
 	}
 	switch {
 	case files == 1:
@@ -252,7 +252,7 @@ const setupAgain = "Run redit-local setup for this server again on your computer
 // NotServerSystem says redit was started on a system it does not run on.
 func NotServerSystem() string {
 	return problem(
-		"redit runs on Linux, macOS and FreeBSD servers only",
+		"Redit runs on Linux, macOS and FreeBSD servers only",
 		"On your own computer, use redit-local.",
 	)
 }
@@ -260,27 +260,27 @@ func NotServerSystem() string {
 // NoTerminal says redit cannot ask whether to apply.
 func NoTerminal() string {
 	return problem(
-		"redit needs a terminal to ask whether to apply, and has none",
+		"Redit needs a terminal to ask whether to apply, and has none",
 		"Run it from an SSH session.",
 	)
 }
 
 // NoHome says redit cannot find the home folder of the user running it.
 func NoHome() string {
-	return problem("redit cannot find your home folder, where it keeps its keys and copies",
+	return problem("Redit cannot find your home folder, where it keeps its keys and copies",
 		"Make sure HOME names your own home folder, then run redit again.")
 }
 
 // Missing says a file that existed when redit opened it is gone.
 func Missing(file string, extra ...string) string {
-	return problem(file+" does not exist any more; it was removed after redit opened it",
+	return problem(file+" does not exist any more; it was removed after Redit opened it",
 		"Run redit again to create it.", extra...)
 }
 
 // MissingFolder says the folder for a new file does not exist, so redit
 // cannot create the file (owner, 2026-12-22).
 func MissingFolder(file, folder string, extra ...string) string {
-	return problem(folder+" does not exist, so redit cannot create "+file+" in it",
+	return problem(folder+" does not exist, so Redit cannot create "+file+" in it",
 		"Create the folder first, for example with: mkdir -p "+core.ShellQuote(folder), extra...)
 }
 
@@ -288,7 +288,7 @@ func MissingFolder(file, folder string, extra ...string) string {
 // it, so redit wrote nothing, since it does not write through a link there.
 func LinkAppeared(file string, extra ...string) string {
 	return problem(
-		"a link appeared at "+file+" after redit opened it, and redit does not write through it, "+
+		"a link appeared at "+file+" after Redit opened it, and Redit does not write through it, "+
 			"so nothing was written",
 		"Find out who made it and remove it, then run redit again.",
 		extra...)
@@ -299,7 +299,7 @@ func LinkAppeared(file string, extra ...string) string {
 // locks, so it wrote nothing (RD-77).
 func LockFailed(file string, err error, extra ...string) string {
 	return problem(
-		"redit could not lock "+file+" ("+reason(err)+"), so it did not change it",
+		"Redit could not lock "+file+" ("+reason(err)+"), so it did not change it",
 		"Run redit again; if it still fails, check the file system that holds "+file+".",
 		extra...)
 }
@@ -309,7 +309,7 @@ func LockFailed(file string, err error, extra ...string) string {
 // write (RD-74).
 func LeadsElsewhere(file string, extra ...string) string {
 	return problem(
-		file+" now leads to another file than the one redit opened, such as through a link changed since, "+
+		file+" now leads to another file than the one Redit opened, such as through a link changed since, "+
 			"so nothing was written",
 		"Look at what "+file+" leads to now, then run redit again.",
 		extra...)
@@ -322,12 +322,12 @@ func LeadsElsewhere(file string, extra ...string) string {
 func LinkInPathBroken(file, link, target, folder string) string {
 	if target == "" {
 		return problem(
-			link+" is a link to a folder that does not exist, so redit cannot create "+file+" through it",
+			link+" is a link to a folder that does not exist, so Redit cannot create "+file+" through it",
 			"Create the folder it leads to first, or remove the link.",
 		)
 	}
 	return problem(
-		link+" is a link to "+target+", a folder that does not exist, so redit cannot create "+file+" through it",
+		link+" is a link to "+target+", a folder that does not exist, so Redit cannot create "+file+" through it",
 		"Remove the link, or create what is missing with: mkdir -p "+core.ShellQuote(folder),
 	)
 }
@@ -398,7 +398,7 @@ func InterruptedCopy(shown, file, kept string) string {
 // original any more, so redit does not write it back.
 func InterruptedDamaged(file, kept string) string {
 	return didNotFinish(file) + ", and the copy of its original kept at " + kept +
-		" is damaged, so redit does not put it back. " + keepOrLeave
+		" is damaged, so Redit does not put it back. " + keepOrLeave
 }
 
 // InterruptedPartial says a file holds the edit of a session whose other
@@ -412,7 +412,7 @@ func InterruptedPartial(file, kept string) string {
 // removed the original it kept, and offers it, as a run cannot tell this
 // from a session's other files that were lost.
 func InterruptedFinished(file, kept string) string {
-	return "Kept: a write of " + file + " finished, but redit stopped before it removed the original it kept at " +
+	return "Kept: a write of " + file + " finished, but Redit stopped before it removed the original it kept at " +
 		kept + ". " + undoOrKeep
 }
 
@@ -432,20 +432,20 @@ func KeptDeleted(file string) string {
 
 // KeptLeft says the kept original of a file stays, to be offered again.
 func KeptLeft(file string) string {
-	return "Left: the kept original of " + file + "; redit asks again next time."
+	return "Left: the kept original of " + file + "; Redit asks again next time."
 }
 
 // InterruptedMade says a write that created a file did not finish, so the
 // file may be incomplete, and offers to remove it, as it was before (RD-61).
 func InterruptedMade(file string) string {
-	return didNotFinish(file) + mayHold + "; redit created it in that write. " + removeOrKeep
+	return didNotFinish(file) + mayHold + "; Redit created it in that write. " + removeOrKeep
 }
 
 // InterruptedMadePartial says a file a session created holds its edit, but
 // the session's other files did not get theirs, and offers to remove it, so
 // all or none hold the edit again.
 func InterruptedMadePartial(file string) string {
-	return heldEdit(file) + "redit created it in that write. " + removeOrKeepEdit
+	return heldEdit(file) + "Redit created it in that write. " + removeOrKeepEdit
 }
 
 // InterruptedMadeFinished says a file a write created holds the edit, as
@@ -453,7 +453,7 @@ func InterruptedMadePartial(file string) string {
 // to remove the file, as a run cannot tell this from a session's other files
 // that were lost, or from a file redit could not remove again.
 func InterruptedMadeFinished(file string) string {
-	return "Kept: " + file + ", which redit created, holds your edit, but redit did not remove its record of " +
+	return "Kept: " + file + ", which Redit created, holds your edit, but Redit did not remove its record of " +
 		"that write. " + removeOrKeepEdit
 }
 
@@ -463,8 +463,8 @@ func InterruptedMadeFinished(file string) string {
 func InterruptedMadeChanged(file string) string {
 	return didNotFinish(
 		file,
-	) + "; redit created it in that write, and it was changed or replaced since, " +
-		"so redit does not remove it. Press " + keepMade
+	) + "; Redit created it in that write, and it was changed or replaced since, " +
+		"so Redit does not remove it. Press " + keepMade
 }
 
 // heldEdit starts the questions about a file that holds the edit of a
@@ -485,35 +485,35 @@ const removeOrKeepEdit = "Press R to remove it, undoing your edit there, " + kee
 
 // Removed says a file a write created that did not finish was removed.
 func Removed(file string) string {
-	return "Removed: " + file + ", which redit had created."
+	return "Removed: " + file + ", which Redit had created."
 }
 
 // MadeForgotten says redit no longer asks about a file a write created, which
 // stays as it is.
 func MadeForgotten(file string) string {
-	return "Done: " + file + " stays as it is, and redit does not ask about it again."
+	return "Done: " + file + " stays as it is, and Redit does not ask about it again."
 }
 
 // MadeLeft says a file a write created stays, to be asked about again.
 func MadeLeft(file string) string {
-	return "Left: " + file + " as it is; redit asks again next time."
+	return "Left: " + file + " as it is; Redit asks again next time."
 }
 
 // RemoveFailed says redit could not remove a file a write created.
 func RemoveFailed(file string, err error) string {
-	return problem("redit could not remove "+file+" ("+reason(err)+")", putBackStep(file, ""),
-		"redit asks again next time.")
+	return problem("Redit could not remove "+file+" ("+reason(err)+")", putBackStep(file, ""),
+		"Redit asks again next time.")
 }
 
 // RemoveChanged says a file a write created was changed or replaced while
 // redit asked whether to remove it, so redit left it.
 func RemoveChanged(file string) string {
-	return notRemoved(file, "it was changed or replaced while redit asked")
+	return notRemoved(file, "it was changed or replaced while Redit asked")
 }
 
 // notRemoved says redit left a file a write created, and why.
 func notRemoved(file, why string) string {
-	return problem("redit did not remove "+file+", because "+why, "redit asks again next time.")
+	return problem("Redit did not remove "+file+", because "+why, "Redit asks again next time.")
 }
 
 // RemoveLocked says redit did not remove a file a write created, because
@@ -526,29 +526,29 @@ func RemoveLocked(file string) string {
 func RestoreFailed(file, kept string, err error) string {
 	return problem(
 		notPutBack(file)+" ("+reason(err)+")",
-		"It stays kept at "+kept+"; redit asks again next time.",
+		"It stays kept at "+kept+"; Redit asks again next time.",
 	)
 }
 
 // RestoreChanged says a file was changed or replaced while redit asked
 // whether to put its original back, so redit wrote nothing.
 func RestoreChanged(file, kept string) string {
-	return problem(notPutBack(file)+", because "+file+" was changed or replaced while redit asked",
-		"It stays kept at "+kept+"; redit asks again next time.")
+	return problem(notPutBack(file)+", because "+file+" was changed or replaced while Redit asked",
+		"It stays kept at "+kept+"; Redit asks again next time.")
 }
 
 // notPutBack starts the lines that say an original was not put back.
 func notPutBack(file string) string {
-	return "redit could not put the original of " + file + " back"
+	return "Redit could not put the original of " + file + " back"
 }
 
 // NewFiles says which files do not exist yet: redit creates them when the
 // user applies with content in them (owner, 2026-12-22).
 func NewFiles(names []string) string {
 	if len(names) == 1 {
-		return "New: " + names[0] + " does not exist yet; redit creates it when you apply."
+		return "New: " + names[0] + " does not exist yet; Redit creates it when you apply."
 	}
-	return "New: " + List(names) + " do not exist yet; redit creates them when you apply."
+	return "New: " + List(names) + " do not exist yet; Redit creates them when you apply."
 }
 
 // CreateAsk asks, with REDIT_CREATE=ask, before redit opens files that do not
@@ -565,8 +565,8 @@ func CreateAsk(names []string) string {
 // UnknownCreateSetting says REDIT_CREATE has a value redit does not know.
 func UnknownCreateSetting(value string) string {
 	return problem(
-		"REDIT_CREATE is set to "+strconv.Quote(value)+", which redit does not know, "+
-			"so redit does not ask before opening a file that does not exist",
+		"REDIT_CREATE is set to "+strconv.Quote(value)+", which Redit does not know, "+
+			"so Redit does not ask before opening a file that does not exist",
 		"Set it to ask, or unset it.",
 	)
 }
@@ -595,7 +595,7 @@ func NoPermission(file string, extra ...string) string {
 // writes, and for how long it tries (RD-80).
 func Waiting(file string, seconds int) string {
 	return "Waiting: another program holds a lock on " + file + ", such as another redit writing it; " +
-		"redit tries again for up to " + itoa(
+		"Redit tries again for up to " + itoa(
 		seconds,
 	) + " seconds."
 }
@@ -604,7 +604,7 @@ func Waiting(file string, seconds int) string {
 // a lock on it for longer than redit waits, so redit changed nothing (RD-62).
 func Busy(file string, extra ...string) string {
 	return problem(
-		"another program holds a lock on "+file+", such as another redit writing it, so redit did not change it",
+		"another program holds a lock on "+file+", such as another redit writing it, so Redit did not change it",
 		"Run redit again once that program is done.",
 		extra...)
 }
@@ -616,14 +616,14 @@ func Busy(file string, extra ...string) string {
 func ChangedMeanwhile(file, kept string) string {
 	if kept == "" {
 		return problem(
-			"redit created "+file+", and another program changed it after redit wrote it, so redit did not "+
+			"Redit created "+file+", and another program changed it after Redit wrote it, so Redit did not "+
 				"remove it, while the other files are unchanged",
 			"Look at what it holds now; to remove it anyway, use: rm "+core.ShellQuote(file),
 			CopyStays,
 		)
 	}
 	return problem(
-		file+" was changed by another program after redit wrote it, so redit did not put its original back "+
+		file+" was changed by another program after Redit wrote it, so Redit did not put its original back "+
 			"over that change, while the other files are unchanged",
 		"Look at what it holds now; to put the original back over that change, use: cp "+
 			core.ShellQuote(kept)+" "+core.ShellQuote(file),
@@ -638,7 +638,7 @@ func RestoreBusy(file, kept string) string {
 		notPutBack(
 			file,
 		)+", because another program holds a lock on it, such as another redit writing it",
-		"It stays kept at "+kept+"; redit asks again next time.",
+		"It stays kept at "+kept+"; Redit asks again next time.",
 	)
 }
 
@@ -654,7 +654,7 @@ func ReadOnly(file string, extra ...string) string {
 func NotRegular(file string, extra ...string) string {
 	return problem(
 		file+" is a device, a pipe or another special file",
-		"redit edits regular files only.",
+		"Redit edits regular files only.",
 		extra...)
 }
 
@@ -664,9 +664,9 @@ func NotRegular(file string, extra ...string) string {
 func WriteFailed(file, kept string, err error) string {
 	what := "writing " + file + " failed partway (" + reason(err) + "), so it may be incomplete"
 	if kept == "" {
-		what = "writing " + file + ", which redit created, failed (" + reason(
+		what = "writing " + file + ", which Redit created, failed (" + reason(
 			err,
-		) + "), and redit could not remove it"
+		) + "), and Redit could not remove it"
 	}
 	return problem(what, putBackStep(file, kept), CopyStays)
 }
@@ -689,7 +689,7 @@ func putBackStep(file, kept string) string {
 // since that file is not the user's edit.
 func NotMade(file string) string {
 	return problem(
-		"another file is at "+file+" now, put there after redit created it, and redit left it alone, "+
+		"another file is at "+file+" now, put there after Redit created it, and Redit left it alone, "+
 			"so your edit is not in it",
 		"Look at what is there, then run redit again.",
 		CopyStays,
@@ -700,7 +700,7 @@ func NotMade(file string) string {
 // nothing was created.
 func CreateUndone(file string, err error) string {
 	return problem(
-		"creating "+file+" failed ("+reason(err)+"), so redit removed it again",
+		"creating "+file+" failed ("+reason(err)+"), so Redit removed it again",
 		"Try again once the cause is fixed.",
 		CopyStays,
 	)
@@ -713,7 +713,7 @@ func CreateLeftEmpty(file string, err error) string {
 	return problem(
 		"creating "+file+" failed ("+reason(
 			err,
-		)+"), and redit left it there, empty, since it could not "+
+		)+"), and Redit left it there, empty, since it could not "+
 			"check that it was the file it made",
 		"Look at what is there and remove it if you do not want it, then run redit again.",
 		CopyStays,
@@ -724,7 +724,7 @@ func CreateLeftEmpty(file string, err error) string {
 // is as it was.
 func WriteUndone(file string, err error) string {
 	return problem(
-		"writing "+file+" failed ("+reason(err)+"), so redit put the original back, and "+file+
+		"writing "+file+" failed ("+reason(err)+"), so Redit put the original back, and "+file+
 			" is unchanged",
 		"Try again once the cause is fixed.",
 		CopyStays,
@@ -739,7 +739,7 @@ func NotPutBack(file, kept string, err error) string {
 	why := reason(err)
 	if kept == "" {
 		return problem(
-			"redit created "+file+" and could not remove it again ("+why+"), so it holds your edit, "+
+			"Redit created "+file+" and could not remove it again ("+why+"), so it holds your edit, "+
 				"while the other files are unchanged",
 			putBackStep(file, kept),
 			CopyStays,
@@ -757,7 +757,7 @@ func NotPutBack(file, kept string, err error) string {
 // file as it was.
 func CopyFailed(file, folder string, err error) string {
 	return problem(
-		"redit could not keep a copy of "+file+" in "+folder+" ("+reason(
+		"Redit could not keep a copy of "+file+" in "+folder+" ("+reason(
 			err,
 		)+"), so it did not change "+
 			file,
@@ -775,7 +775,7 @@ func NamedTwice(file string) string {
 // TooMany says more files were named than redit opens at once.
 func TooMany(count int) string {
 	return problem(
-		"redit opens at most "+itoa(
+		"Redit opens at most "+itoa(
 			proto.MaxFiles,
 		)+" files at once, and "+itoa(
 			count,
@@ -853,7 +853,7 @@ func ChooseComputer(names []string, terminal bool) []string {
 	}
 	head := "Choose: redit-local answers on more than one computer. Press the number of the one you are at" + choices
 	if len(names) == 1 {
-		head = "Choose: redit-local answers on " + names[0] + ", but redit cannot tell that it is the " +
+		head = "Choose: redit-local answers on " + names[0] + ", but Redit cannot tell that it is the " +
 			"computer you are at. Press 1 to open the files there" + choices
 	}
 	lines := []string{head}
@@ -889,7 +889,7 @@ func StaleNotRemoved(path string, err error, reconnect bool) string {
 		next = "Remove it with: rm " + core.ShellQuote(path) + ", then reconnect with ssh."
 	}
 	return problem(
-		"redit could not remove "+path+", a socket an earlier SSH connection left behind ("+reason(
+		"Redit could not remove "+path+", a socket an earlier SSH connection left behind ("+reason(
 			err,
 		)+")",
 		next,
@@ -977,8 +977,8 @@ func FallbackNotStarted(program string, err error, chosen bool) string {
 // know, which it then ignores.
 func UnknownChooseSetting(value string) string {
 	return problem(
-		"REDIT_CHOOSE_COMPUTER is set to "+strconv.Quote(value)+", which redit does not know, "+
-			"so redit asks only when several computers answer",
+		"REDIT_CHOOSE_COMPUTER is set to "+strconv.Quote(value)+", which Redit does not know, "+
+			"so Redit asks only when several computers answer",
 		"Set it to ask, or unset it.",
 	)
 }
@@ -1046,15 +1046,15 @@ func explain(name string, err error) (what, next string) {
 	case errors.Is(err, core.ErrNoFiles):
 		return core.ErrNoFiles.Error(), "Run redit with the file to edit, for example: redit /etc/hosts"
 	case errors.As(err, &option) && option.Arg == "--version":
-		return "redit takes --version only on its own", "Run redit --version, or put two dashes before a " +
+		return "Redit takes --version only on its own", "Run redit --version, or put two dashes before a " +
 			"file named --version."
 	case errors.As(err, &option):
-		return "redit takes only file names, and " + option.Arg + " is an option", "Set redit's options in its " +
+		return "Redit takes only file names, and " + option.Arg + " is an option", "Set Redit's options in its " +
 			"REDIT_ variables, or put two dashes before a file name that starts with a dash."
 	case errors.Is(err, core.ErrBinary):
-		return name + " " + core.ErrBinary.Error(), "redit edits text files only."
+		return name + " " + core.ErrBinary.Error(), "Redit edits text files only."
 	case errors.Is(err, core.ErrTooLarge):
-		return name + " " + core.ErrTooLarge.Error(), "redit edits smaller files only."
+		return name + " " + core.ErrTooLarge.Error(), "Redit edits smaller files only."
 	case name != "":
 		return name + ": " + reason(err), report
 	default:
@@ -1076,7 +1076,7 @@ func explainProto(err error) (what, next string, ok bool) {
 	case errors.Is(err, proto.ErrClosed):
 		return "redit-local closed the connection", lookAtHelper, true
 	case errors.Is(err, proto.ErrBadMessage), errors.As(err, &size):
-		return "redit could not read what redit-local sent", "Another program may be using redit-local's port, " +
+		return "Redit could not read what redit-local sent", "Another program may be using redit-local's port, " +
 			"or the two are different versions: check that redit-local run is running, and update both.", true
 	case errors.As(err, &remote):
 		return "redit-local reported " + remoteText(remote), lookAtHelper, true

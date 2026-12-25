@@ -138,8 +138,8 @@ func SetupFailed(host string, err error) string {
 // ServerNotSupported says the server runs a system redit does not run on,
 // as uname -s names it.
 func ServerNotSupported(host, system string) string {
-	return problem(host+" runs "+system+", and redit runs on Linux, macOS and FreeBSD servers only",
-		"Use redit on one of those instead.")
+	return problem(host+" runs "+system+", and Redit runs on Linux, macOS and FreeBSD servers only",
+		"Use Redit on one of those instead.")
 }
 
 // ServerMissingTools says the server lacks commands setup needs.
@@ -476,7 +476,7 @@ func Ask() string {
 
 // SetupUnchanged says the server and the SSH config need nothing.
 func SetupUnchanged(host string) string {
-	return "Unchanged: " + host + " is already set up for redit."
+	return "Unchanged: " + host + " is already set up for Redit."
 }
 
 // SetupNothingAgreed says the user declined every change.
@@ -486,7 +486,7 @@ func SetupNothingAgreed(host string) string {
 
 // SetupDone says setup made the changes, and how to use redit now.
 func SetupDone(host string, tagged bool) string {
-	done := "Done: " + host + " is set up for redit. Start redit-local run on this computer, connect with ssh " + host +
+	done := "Done: " + host + " is set up for Redit. Start redit-local run on this computer, connect with ssh " + host +
 		", and edit a file there with ~/.local/bin/redit FILE."
 	if tagged {
 		done += " Connecting with redit-local ssh " + host + " instead " + ownSocket + "."
@@ -499,7 +499,7 @@ const ownSocket = "gives each connection a socket of its own"
 
 // SetupPartly says setup made only some of the changes, so redit may not work.
 func SetupPartly(host string) string {
-	return "Done: the changes you agreed to are made for " + host + ". redit may not work there until you make the " +
+	return "Done: the changes you agreed to are made for " + host + ". Redit may not work there until you make the " +
 		"others; run setup again to be asked again."
 }
 

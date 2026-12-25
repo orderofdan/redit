@@ -50,6 +50,7 @@ If unsure about OpenSSH, sudo, a program that calls an editor, an editor's comma
 
 - What redit and redit-local print: short, a status word first ("Opened", "Saved", "Cancelled", "Problem"), the file's name first in lists, the same wording every time. The one exception is a list to choose from: a Choose line, then each choice on its own line with its number first, such as "2, Notepad++.", so a screen reader says each on its own. Problems say what happened and what to do next, in one or two sentences.
 - Docs, task notes, decision records, commit messages and the changelog: plain, complete sentences that say what changed and why. No compressed fragments.
+- The application's name is Redit, capitalised, wherever it means the application as a proper noun: "Redit writes a file only when you apply", "Problem: Redit takes only file names". Lower case `redit` and `redit-local` are program and command names: what you type (`redit FILE`, `redit --version`, "run redit again", `redit-local setup`), a program as a file or an instance ("setup installs redit on the server", "the redit inside redit-local", "redit and redit-local" when the two programs are contrasted), and paths and identifiers (`~/.local/bin/redit`, `.redit`, `REDIT_FALLBACK`). Decision records and research documents keep their wording as written (owner, 2026-12-25, RD-113).
 - Everywhere, including replies to the owner: no tables, no filler or marketing words, no praise, no hedging, no restating.
 
 ## Safety while developing

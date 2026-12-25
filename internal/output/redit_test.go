@@ -84,50 +84,50 @@ func TestRedit(t *testing.T) {
 		{
 			"not a server system",
 			NotServerSystem(),
-			"Problem: redit runs on Linux, macOS and FreeBSD servers only. On your own computer, use redit-local.",
+			"Problem: Redit runs on Linux, macOS and FreeBSD servers only. On your own computer, use redit-local.",
 		},
 		{
 			"no terminal",
 			NoTerminal(),
-			"Problem: redit needs a terminal to ask whether to apply, and has none. " +
+			"Problem: Redit needs a terminal to ask whether to apply, and has none. " +
 				"Run it from an SSH session.",
 		},
 		{
 			"missing at the write",
 			Missing("/etc/x.conf", CopyStays),
-			"Problem: /etc/x.conf does not exist any more; it was removed after redit opened it. " +
+			"Problem: /etc/x.conf does not exist any more; it was removed after Redit opened it. " +
 				"Your edited copy stays on your computer. Run redit again to create it.",
 		},
 		{
 			"missing folder",
 			MissingFolder("/tmp/my notes/a.txt", "/tmp/my notes"),
-			"Problem: /tmp/my notes does not exist, so redit cannot create /tmp/my notes/a.txt in it. " +
+			"Problem: /tmp/my notes does not exist, so Redit cannot create /tmp/my notes/a.txt in it. " +
 				"Create the folder first, for example with: mkdir -p '/tmp/my notes'",
 		},
 		{
 			"waiting",
 			Waiting("nginx.conf", 5),
-			"Waiting: another program holds a lock on nginx.conf, such as another redit writing it; redit tries " +
+			"Waiting: another program holds a lock on nginx.conf, such as another redit writing it; Redit tries " +
 				"again for up to 5 seconds.",
 		},
 		{
 			"lock failed",
 			LockFailed("/etc/hosts", errors.New("input/output error"), CopyStays),
-			"Problem: redit could not lock /etc/hosts (input/output error), so it did not change it. Your edited " +
+			"Problem: Redit could not lock /etc/hosts (input/output error), so it did not change it. Your edited " +
 				"copy stays on your computer. Run redit again; if it still fails, check the file system that " +
 				"holds /etc/hosts.",
 		},
 		{
 			"link appeared",
 			LinkAppeared("/tmp/new.conf", CopyStays),
-			"Problem: a link appeared at /tmp/new.conf after redit opened it, and redit does not write through it, " +
+			"Problem: a link appeared at /tmp/new.conf after Redit opened it, and Redit does not write through it, " +
 				"so nothing was written. Your edited copy stays on your computer. " +
 				"Find out who made it and remove it, then run redit again.",
 		},
 		{
 			"replaced",
 			LeadsElsewhere("/etc/nginx/nginx.conf", CopyStays),
-			"Problem: /etc/nginx/nginx.conf now leads to another file than the one redit opened, such as through " +
+			"Problem: /etc/nginx/nginx.conf now leads to another file than the one Redit opened, such as through " +
 				"a link changed since, so nothing was written. Your edited copy stays on your computer. Look at " +
 				"what /etc/nginx/nginx.conf leads to now, then run redit again.",
 		},
@@ -140,7 +140,7 @@ func TestRedit(t *testing.T) {
 		{
 			"link in the path leads nowhere",
 			LinkInPathBroken("/srv/site/new.conf", "/srv/site", "", ""),
-			"Problem: /srv/site is a link to a folder that does not exist, so redit cannot create /srv/site/new.conf " +
+			"Problem: /srv/site is a link to a folder that does not exist, so Redit cannot create /srv/site/new.conf " +
 				"through it. " +
 				"Create the folder it leads to first, or remove the link.",
 		},
@@ -152,7 +152,7 @@ func TestRedit(t *testing.T) {
 				"/srv/releases/my site",
 				"/srv/releases/my site",
 			),
-			"Problem: /srv/site is a link to /srv/releases/my site, a folder that does not exist, so redit cannot " +
+			"Problem: /srv/site is a link to /srv/releases/my site, a folder that does not exist, so Redit cannot " +
 				"create /srv/site/new.conf through it. Remove the link, or create what is missing with: " +
 				"mkdir -p '/srv/releases/my site'",
 		},
@@ -164,7 +164,7 @@ func TestRedit(t *testing.T) {
 				"/srv/releases/5",
 				"/srv/releases/5/conf",
 			),
-			"Problem: /srv/site is a link to /srv/releases/5, a folder that does not exist, so redit cannot create " +
+			"Problem: /srv/site is a link to /srv/releases/5, a folder that does not exist, so Redit cannot create " +
 				"/srv/site/conf/new.conf through it. Remove the link, or create what is missing with: mkdir -p " +
 				"/srv/releases/5/conf",
 		},
@@ -224,11 +224,11 @@ func TestRedit(t *testing.T) {
 		},
 		{
 			"none written, new", NoneWrittenWithNew(nil, []string{"new.conf"}),
-			"Not created: new.conf. redit writes all the files or none.",
+			"Not created: new.conf. Redit writes all the files or none.",
 		},
 		{
 			"none written, both", NoneWrittenWithNew([]string{"hosts"}, []string{"new.conf"}),
-			"Unchanged: hosts, and new.conf was not created. redit writes all the files or none.",
+			"Unchanged: hosts, and new.conf was not created. Redit writes all the files or none.",
 		},
 		{
 			"none written, existing",
@@ -257,7 +257,7 @@ func TestRedit(t *testing.T) {
 			"interrupted, damaged",
 			InterruptedDamaged("/etc/hosts", "/root/.redit/copies/hosts.123"),
 			"Kept: a write of /etc/hosts did not finish, and the copy of its original kept at " +
-				"/root/.redit/copies/hosts.123 is damaged, so redit does not put it back. " +
+				"/root/.redit/copies/hosts.123 is damaged, so Redit does not put it back. " +
 				"Press D to delete the kept copy, or Enter to leave it for now.",
 		},
 		{
@@ -270,15 +270,15 @@ func TestRedit(t *testing.T) {
 		{
 			"interrupted, finished",
 			InterruptedFinished("/etc/hosts", "/root/.redit/copies/hosts.123"),
-			"Kept: a write of /etc/hosts finished, but redit stopped before it removed the original it kept at " +
+			"Kept: a write of /etc/hosts finished, but Redit stopped before it removed the original it kept at " +
 				"/root/.redit/copies/hosts.123. Press R to put the original back, undoing your edit there, " +
 				"D to delete the kept copy, or Enter to leave it for now.",
 		},
 		{
 			"restore changed",
 			RestoreChanged("/etc/hosts", "/root/.redit/copies/hosts.123"),
-			"Problem: redit could not put the original of /etc/hosts back, because /etc/hosts was changed or replaced " +
-				"while redit asked. It stays kept at /root/.redit/copies/hosts.123; redit asks again next time.",
+			"Problem: Redit could not put the original of /etc/hosts back, because /etc/hosts was changed or replaced " +
+				"while Redit asked. It stays kept at /root/.redit/copies/hosts.123; Redit asks again next time.",
 		},
 		{
 			"interrupted, gone",
@@ -304,75 +304,75 @@ func TestRedit(t *testing.T) {
 		{
 			"kept left",
 			KeptLeft("/etc/hosts"),
-			"Left: the kept original of /etc/hosts; redit asks again next time.",
+			"Left: the kept original of /etc/hosts; Redit asks again next time.",
 		},
 		{
 			"interrupted, created",
 			InterruptedMade("/etc/sudoers.d/new"),
 			"Kept: a write of /etc/sudoers.d/new did not finish, so it may be incomplete, or hold another " +
-				"program's later change; redit created it in that write. Press R to remove it, D to keep it and " +
+				"program's later change; Redit created it in that write. Press R to remove it, D to keep it and " +
 				"stop asking, or Enter to leave it for now.",
 		},
 		{
 			"interrupted, created, part of a session",
 			InterruptedMadePartial("/etc/b.conf"),
 			"Kept: /etc/b.conf holds your edit, but a write of the other files edited with it did not finish; " +
-				"redit created it in that write. Press R to remove it, undoing your edit there, " +
+				"Redit created it in that write. Press R to remove it, undoing your edit there, " +
 				"D to keep it and stop asking, or Enter to leave it for now.",
 		},
 		{
 			"interrupted, created, finished",
 			InterruptedMadeFinished("/etc/b.conf"),
-			"Kept: /etc/b.conf, which redit created, holds your edit, but redit did not remove its record of that " +
+			"Kept: /etc/b.conf, which Redit created, holds your edit, but Redit did not remove its record of that " +
 				"write. Press R to remove it, undoing your edit there, D to keep it and stop asking, " +
 				"or Enter to leave it for now.",
 		},
 		{
 			"interrupted, created, changed",
 			InterruptedMadeChanged("/etc/b.conf"),
-			"Kept: a write of /etc/b.conf did not finish; redit created it in that write, and it was changed or " +
-				"replaced since, so redit does not remove it. Press D to keep it and stop asking, " +
+			"Kept: a write of /etc/b.conf did not finish; Redit created it in that write, and it was changed or " +
+				"replaced since, so Redit does not remove it. Press D to keep it and stop asking, " +
 				"or Enter to leave it for now.",
 		},
-		{"removed", Removed("/etc/b.conf"), "Removed: /etc/b.conf, which redit had created."},
+		{"removed", Removed("/etc/b.conf"), "Removed: /etc/b.conf, which Redit had created."},
 		{
 			"made forgotten",
 			MadeForgotten("/etc/b.conf"),
-			"Done: /etc/b.conf stays as it is, and redit does not ask about it again.",
+			"Done: /etc/b.conf stays as it is, and Redit does not ask about it again.",
 		},
 		{
 			"made left",
 			MadeLeft("/etc/b.conf"),
-			"Left: /etc/b.conf as it is; redit asks again next time.",
+			"Left: /etc/b.conf as it is; Redit asks again next time.",
 		},
 		{
 			"remove failed",
 			RemoveFailed("/etc/b.conf", diskFull),
-			"Problem: redit could not remove /etc/b.conf (no space left on device). redit asks again next time. " +
+			"Problem: Redit could not remove /etc/b.conf (no space left on device). Redit asks again next time. " +
 				"Remove it with: rm /etc/b.conf",
 		},
 		{
 			"remove locked",
 			RemoveLocked("/etc/b.conf"),
-			"Problem: redit did not remove /etc/b.conf, because another program holds a lock on it now. " +
-				"redit asks again next time.",
+			"Problem: Redit did not remove /etc/b.conf, because another program holds a lock on it now. " +
+				"Redit asks again next time.",
 		},
 		{
 			"remove changed",
 			RemoveChanged("/etc/b.conf"),
-			"Problem: redit did not remove /etc/b.conf, because it was changed or replaced while redit asked. " +
-				"redit asks again next time.",
+			"Problem: Redit did not remove /etc/b.conf, because it was changed or replaced while Redit asked. " +
+				"Redit asks again next time.",
 		},
 		{
 			"busy",
 			Busy("/etc/hosts", CopyStays),
-			"Problem: another program holds a lock on /etc/hosts, such as another redit writing it, so redit did " +
+			"Problem: another program holds a lock on /etc/hosts, such as another redit writing it, so Redit did " +
 				"not change it. Your edited copy stays on your computer. Run redit again once that program is done.",
 		},
 		{
 			"changed meanwhile",
 			ChangedMeanwhile("/etc/a.conf", "/root/.redit/copies/a.conf.123"),
-			"Problem: /etc/a.conf was changed by another program after redit wrote it, so redit did not put its " +
+			"Problem: /etc/a.conf was changed by another program after Redit wrote it, so Redit did not put its " +
 				"original back over that change, while the other files are unchanged. Your edited copy stays on " +
 				"your computer. Look at what it holds now; to put the original back over that change, use: " +
 				"cp /root/.redit/copies/a.conf.123 /etc/a.conf",
@@ -380,16 +380,16 @@ func TestRedit(t *testing.T) {
 		{
 			"changed meanwhile, created",
 			ChangedMeanwhile("/etc/b.conf", ""),
-			"Problem: redit created /etc/b.conf, and another program changed it after redit wrote it, so redit did " +
+			"Problem: Redit created /etc/b.conf, and another program changed it after Redit wrote it, so Redit did " +
 				"not remove it, while the other files are unchanged. Your edited copy stays on your computer. " +
 				"Look at what it holds now; to remove it anyway, use: rm /etc/b.conf",
 		},
 		{
 			"restore busy",
 			RestoreBusy("/etc/hosts", "/root/.redit/copies/hosts.123"),
-			"Problem: redit could not put the original of /etc/hosts back, because another program holds a lock " +
+			"Problem: Redit could not put the original of /etc/hosts back, because another program holds a lock " +
 				"on it, such as another redit writing it. It stays kept at /root/.redit/copies/hosts.123; " +
-				"redit asks again next time.",
+				"Redit asks again next time.",
 		},
 		{
 			"helper busy",
@@ -400,18 +400,18 @@ func TestRedit(t *testing.T) {
 		{
 			"restore failed",
 			RestoreFailed("/etc/hosts", "/root/.redit/copies/hosts.123", diskFull),
-			"Problem: redit could not put the original of /etc/hosts back (no space left on device). " +
-				"It stays kept at /root/.redit/copies/hosts.123; redit asks again next time.",
+			"Problem: Redit could not put the original of /etc/hosts back (no space left on device). " +
+				"It stays kept at /root/.redit/copies/hosts.123; Redit asks again next time.",
 		},
 		{
 			"one new file",
 			NewFiles([]string{"x.conf"}),
-			"New: x.conf does not exist yet; redit creates it when you apply.",
+			"New: x.conf does not exist yet; Redit creates it when you apply.",
 		},
 		{
 			"new files",
 			NewFiles([]string{"a.conf", "b.conf"}),
-			"New: a.conf and b.conf do not exist yet; redit creates them when you apply.",
+			"New: a.conf and b.conf do not exist yet; Redit creates them when you apply.",
 		},
 		{
 			"ask to create one",
@@ -427,7 +427,7 @@ func TestRedit(t *testing.T) {
 		{
 			"unknown create setting",
 			UnknownCreateSetting("yes"),
-			"Problem: REDIT_CREATE is set to \"yes\", which redit does not know, so redit does not ask before " +
+			"Problem: REDIT_CREATE is set to \"yes\", which Redit does not know, so Redit does not ask before " +
 				"opening a file that does not exist. Set it to ask, or unset it.",
 		},
 		{
@@ -453,107 +453,107 @@ func TestRedit(t *testing.T) {
 		{
 			"write failed, created",
 			WriteFailed("/etc/new.conf", "", diskFull),
-			"Problem: writing /etc/new.conf, which redit created, failed (no space left on device), and redit could " +
+			"Problem: writing /etc/new.conf, which Redit created, failed (no space left on device), and Redit could " +
 				"not remove it. Your edited copy stays on your computer. Remove it with: rm /etc/new.conf",
 		},
 		{
 			"not made",
 			NotMade("/tmp/new.conf"),
-			"Problem: another file is at /tmp/new.conf now, put there after redit created it, and redit left it " +
+			"Problem: another file is at /tmp/new.conf now, put there after Redit created it, and Redit left it " +
 				"alone, so your edit is not in it. Your edited copy stays on your computer. " +
 				"Look at what is there, then run redit again.",
 		},
 		{
 			"create undone",
 			CreateUndone("/etc/new.conf", diskFull),
-			"Problem: creating /etc/new.conf failed (no space left on device), so redit removed it again. " +
+			"Problem: creating /etc/new.conf failed (no space left on device), so Redit removed it again. " +
 				"Your edited copy stays on your computer. Try again once the cause is fixed.",
 		},
 		{
 			"create left empty",
 			CreateLeftEmpty("/etc/new.conf", diskFull),
-			"Problem: creating /etc/new.conf failed (no space left on device), and redit left it there, empty, " +
+			"Problem: creating /etc/new.conf failed (no space left on device), and Redit left it there, empty, " +
 				"since it could not check that it was the file it made. Your edited copy stays on your computer. " +
 				"Look at what is there and remove it if you do not want it, then run redit again.",
 		},
 		{
 			"not put back, created",
 			NotPutBack("/etc/new.conf", "", diskFull),
-			"Problem: redit created /etc/new.conf and could not remove it again (no space left on device), so it holds " +
+			"Problem: Redit created /etc/new.conf and could not remove it again (no space left on device), so it holds " +
 				"your edit, while the other files are unchanged. Your edited copy stays on your computer. " +
 				"Remove it with: rm /etc/new.conf",
 		},
 		{
 			"write undone",
 			WriteUndone("/etc/hosts", diskFull),
-			"Problem: writing /etc/hosts failed (no space left on device), so redit put the original back, and /etc/hosts " +
+			"Problem: writing /etc/hosts failed (no space left on device), so Redit put the original back, and /etc/hosts " +
 				"is unchanged. Your edited copy stays on your computer. Try again once the cause is fixed.",
 		},
 		{
 			"not regular",
 			NotRegular("/dev/sda"),
 			"Problem: /dev/sda is a device, a pipe or another special file. " +
-				"redit edits regular files only.",
+				"Redit edits regular files only.",
 		},
 		{
 			"copy failed",
 			CopyFailed("/etc/hosts", "/root/.redit/copies", diskFull),
-			"Problem: redit could not keep a copy of /etc/hosts in /root/.redit/copies (no space left on device), so it did " +
+			"Problem: Redit could not keep a copy of /etc/hosts in /root/.redit/copies (no space left on device), so it did " +
 				"not change /etc/hosts. Your edited copy stays on your computer. Make room there, or fix that folder, then run redit again.",
 		},
 		{
 			"conflict",
 			Conflict(one, 1, false),
-			"Problem: nginx.conf changed on the server since redit opened it. " +
+			"Problem: nginx.conf changed on the server since Redit opened it. " +
 				"Press O to write your edit over it, or C to cancel and keep your edited copy.",
 		},
 		{
 			"conflict in several",
 			Conflict(two, 2, false),
-			"Problem: a.conf and b.conf changed on the server since redit opened them. " +
+			"Problem: a.conf and b.conf changed on the server since Redit opened them. " +
 				"Press O to write your edits over them, or C to cancel and keep your edited copies.",
 		},
 		{
 			"conflict in one of several",
 			Conflict(one, 3, false),
-			"Problem: nginx.conf changed on the server since redit opened it. Press O to write all your " +
+			"Problem: nginx.conf changed on the server since Redit opened it. Press O to write all your " +
 				"edits, over that too, or C to cancel all of them and keep your edited copies.",
 		},
 		{
 			"conflict, replaced",
 			Conflict(one, 1, true),
-			"Problem: nginx.conf was replaced by another file on the server since redit opened it. " +
+			"Problem: nginx.conf was replaced by another file on the server since Redit opened it. " +
 				"Press O to write your edit over it, or C to cancel and keep your edited copy.",
 		},
 		{
 			"conflict, replaced in one of several",
 			Conflict(one, 3, true),
-			"Problem: nginx.conf was replaced by another file on the server since redit opened it. Press O to " +
+			"Problem: nginx.conf was replaced by another file on the server since Redit opened it. Press O to " +
 				"write all your edits, over that too, or C to cancel all of them and keep your edited copies.",
 		},
 		{
 			"conflict, replaced in several",
 			Conflict(two, 2, true),
-			"Problem: a.conf and b.conf changed on the server, or were replaced by other files, since redit " +
+			"Problem: a.conf and b.conf changed on the server, or were replaced by other files, since Redit " +
 				"opened them. Press O to write your edits over them, or C to cancel and keep your edited copies.",
 		},
 		{
 			"none written",
 			NoneWritten(two),
-			"Unchanged: a.conf and b.conf. redit writes all the files or none.",
+			"Unchanged: a.conf and b.conf. Redit writes all the files or none.",
 		},
 		{"also unchanged", AlsoUnchanged(one), "Unchanged: nginx.conf."},
 		{
 			"not put back",
 			NotPutBack("/etc/a.conf", "/home/u/.redit/copies/a.conf.123", diskFull),
-			"Problem: redit could not put the original of /etc/a.conf back (no space left on device), so it may be " +
+			"Problem: Redit could not put the original of /etc/a.conf back (no space left on device), so it may be " +
 				"incomplete, while the other files are unchanged. Your edited copy stays on your computer. The original is " +
 				"kept; put it back with: cp /home/u/.redit/copies/a.conf.123 /etc/a.conf",
 		},
 		{
 			"choose one computer",
 			ChooseComputer([]string{"laptop"}, true)[0],
-			"Choose: redit-local answers on laptop, but redit cannot tell that it is the computer you are at. " +
+			"Choose: redit-local answers on laptop, but Redit cannot tell that it is the computer you are at. " +
 				"Press 1 to open the files there, T to use a terminal editor on this server, or C to cancel.",
 		},
 		{
@@ -595,7 +595,7 @@ func TestRedit(t *testing.T) {
 		{
 			"unknown choose setting",
 			UnknownChooseSetting("yes"),
-			`Problem: REDIT_CHOOSE_COMPUTER is set to "yes", which redit does not know, so redit asks only when ` +
+			`Problem: REDIT_CHOOSE_COMPUTER is set to "yes", which Redit does not know, so Redit asks only when ` +
 				"several computers answer. Set it to ask, or unset it.",
 		},
 		{
@@ -607,7 +607,7 @@ func TestRedit(t *testing.T) {
 		{
 			"choose one computer, no terminal editor",
 			ChooseComputer([]string{"laptop"}, false)[0],
-			"Choose: redit-local answers on laptop, but redit cannot tell that it is the computer you are at. " +
+			"Choose: redit-local answers on laptop, but Redit cannot tell that it is the computer you are at. " +
 				"Press 1 to open the files there, or C to cancel.",
 		},
 		{
@@ -640,13 +640,13 @@ func TestRedit(t *testing.T) {
 		{
 			"stale not removed",
 			StaleNotRemoved("/run/user/1000/redit-pc.sock", syscall.EACCES, true),
-			"Problem: redit could not remove /run/user/1000/redit-pc.sock, a socket an earlier SSH connection " +
+			"Problem: Redit could not remove /run/user/1000/redit-pc.sock, a socket an earlier SSH connection " +
 				"left behind (permission denied). Remove it with: rm /run/user/1000/redit-pc.sock, then reconnect with ssh.",
 		},
 		{
 			"stale of one connection not removed",
 			StaleNotRemoved("/home/u/.redit/redit-pc.0123456789abcdef.sock", syscall.EACCES, false),
-			"Problem: redit could not remove /home/u/.redit/redit-pc.0123456789abcdef.sock, a socket an earlier " +
+			"Problem: Redit could not remove /home/u/.redit/redit-pc.0123456789abcdef.sock, a socket an earlier " +
 				"SSH connection left behind (permission denied). Remove it with: rm " +
 				"/home/u/.redit/redit-pc.0123456789abcdef.sock.",
 		},
@@ -658,7 +658,7 @@ func TestRedit(t *testing.T) {
 		{
 			"too many",
 			TooMany(21),
-			"Problem: redit opens at most 20 files at once, and 21 were named. Edit fewer files at a time.",
+			"Problem: Redit opens at most 20 files at once, and 21 were named. Edit fewer files at a time.",
 		},
 		{
 			"too much",
@@ -794,24 +794,24 @@ func TestProblem(t *testing.T) {
 		{
 			"an option",
 			optionErr,
-			"Problem: redit takes only file names, and --wait is an option. Set redit's options " +
+			"Problem: Redit takes only file names, and --wait is an option. Set Redit's options " +
 				"in its REDIT_ variables, or put two dashes before a file name that starts with a dash.",
 		},
 		{
 			"version with files",
 			&core.OptionError{Arg: "--version"},
-			"Problem: redit takes --version only on its own. Run redit --version, or put two dashes before a " +
+			"Problem: Redit takes --version only on its own. Run redit --version, or put two dashes before a " +
 				"file named --version.",
 		},
 		{
 			"not text",
 			core.ErrBinary,
-			"Problem: hosts has a NUL byte, so it is not a text file. redit edits text files only.",
+			"Problem: hosts has a NUL byte, so it is not a text file. Redit edits text files only.",
 		},
 		{
 			"too large",
 			fmt.Errorf("read: %w", core.ErrTooLarge),
-			"Problem: hosts is larger than 8 MiB. redit edits smaller files only.",
+			"Problem: hosts is larger than 8 MiB. Redit edits smaller files only.",
 		},
 		{"wrong key", proto.ErrWrongKey, "Problem: redit and redit-local hold different keys. " +
 			"Run redit-local setup for this server again on your computer."},
@@ -832,13 +832,13 @@ func TestProblem(t *testing.T) {
 		{
 			"bad message",
 			fmt.Errorf("%w: the open message has no files", proto.ErrBadMessage),
-			"Problem: redit could not read what redit-local sent. Another program may be using redit-local's port, " +
+			"Problem: Redit could not read what redit-local sent. Another program may be using redit-local's port, " +
 				"or the two are different versions: check that redit-local run is running, and update both.",
 		},
 		{
 			"too large a message",
 			&proto.FrameSizeError{Size: 9999, Limit: 4096},
-			"Problem: redit could not read what redit-local sent. Another program may be using redit-local's port, " +
+			"Problem: Redit could not read what redit-local sent. Another program may be using redit-local's port, " +
 				"or the two are different versions: check that redit-local run is running, and update both.",
 		},
 		{

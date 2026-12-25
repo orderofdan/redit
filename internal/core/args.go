@@ -21,7 +21,7 @@ type OptionError struct {
 }
 
 func (e *OptionError) Error() string {
-	return e.Arg + " is an option, and redit takes only file names"
+	return e.Arg + " is an option, and Redit takes only file names"
 }
 
 // ErrNoFiles is a command line without a file.

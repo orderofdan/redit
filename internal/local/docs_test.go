@@ -46,7 +46,7 @@ func TestDocLimits(t *testing.T) {
 			total,
 		),
 		fmt.Sprintf("files larger than %s, files larger than %s together", file, total),
-		fmt.Sprintf("redit's limits of %s, %s and text only", file, total),
+		fmt.Sprintf("Redit's limits of %s, %s and text only", file, total),
 		fmt.Sprintf("At most %d sessions open at once", maxSessions),
 		fmt.Sprintf("At most %d sessions beginning in any minute", maxPerMinute),
 		fmt.Sprintf("At most %d sessions' files being received", maxOpening),
@@ -60,7 +60,7 @@ func TestDocLimits(t *testing.T) {
 		fmt.Sprintf("keep their copies for %d days, up to %d sessions a minute of up to %s each",
 			days, maxPerMinute, total),
 		fmt.Sprintf("and kept for %d days, then removed", days),
-		fmt.Sprintf("outside redit's folder and its %d days", days),
+		fmt.Sprintf("outside Redit's folder and its %d days", days),
 	})
 	mustSay(t, "DESIGN.md", testutil.RepoDoc(t, "docs/DESIGN.md"), []string{
 		fmt.Sprintf("gives a connection %d seconds for the handshake and %d more",
