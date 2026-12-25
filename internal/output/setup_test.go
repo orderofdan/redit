@@ -321,8 +321,9 @@ func TestSetup(t *testing.T) {
 				"built into this redit-local, as ~/.local/bin/redit.",
 		},
 		{"replace key", ChangeReplaceKey("web1", ".redit/keys/pc.key"), "Change: replace the key " +
-			"~/.redit/keys/pc.key on web1 with a key of its own; the key there now, from before or from another " +
-			"computer of this computer's name, does not open files on this computer."},
+			"~/.redit/keys/pc.key on web1 with a key of its own; the key there now, from before, from another " +
+			"computer of this computer's name, or removed with redit-local servers remove, does not open files " +
+			"on this computer."},
 		{
 			"private dir",
 			ChangePrivateDir("web1"),

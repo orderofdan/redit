@@ -1,7 +1,6 @@
 package local
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -21,10 +20,10 @@ import (
 // root, newest first, opens one's copies in the chosen editor, and removes
 // one or all after asking, never one that is open now (RD-70).
 type sessionsCmd struct {
+	asker
+
 	root         string
 	settingsFile string
-	reader       *answerReader
-	out, errs    io.Writer
 	now          time.Time
 }
 
@@ -48,23 +47,20 @@ func RunSessions(ctx context.Context, args []string, in io.Reader, out, errs io.
 	if err != nil {
 		return sayProblem(errs, startProblem(err, f.settings))
 	}
-	reader := newAnswerReader(bufio.NewReader(in))
-	defer reader.stop()
 	c := sessionsCmd{
+		asker:        newAsker("sessions", in, out, errs),
 		root:         root,
 		settingsFile: f.settings,
-		reader:       reader,
-		out:          out,
-		errs:         errs,
 		now:          time.Now(),
 	}
+	defer c.reader.stop()
 	return c.run(ctx, args)
 }
 
 func (c sessionsCmd) run(ctx context.Context, args []string) int {
 	kept, err := keptFolders(c.root, c.now)
 	if err != nil {
-		return sayProblem(c.errs, output.SessionsNotRead(c.root, err))
+		return sayProblem(c.errs, output.FolderNotListed(c.root, err))
 	}
 	switch {
 	case len(args) == 0:
@@ -194,21 +190,6 @@ func (c sessionsCmd) removeAll(ctx context.Context, kept []keptFolder) int {
 		return exitFailed
 	}
 	return exitOK
-}
-
-// agree asks the change's question; when the user does not agree, or stops
-// redit-local first, it says so and gives the status to end with.
-func (c sessionsCmd) agree(ctx context.Context, change string) (int, bool) {
-	_ = output.Say(c.out, change)
-	_ = output.Say(c.out, output.Ask())
-	answer, ok := c.reader.read(ctx)
-	switch {
-	case !ok:
-		return sayProblem(c.errs, output.SessionsStopped()), false
-	case !yes(answer):
-		return sayDone(c.out, output.SessionsKept()), false
-	}
-	return exitOK, true
 }
 
 // keptFolders lists the kept sessions under root, newest first, with their

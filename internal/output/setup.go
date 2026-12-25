@@ -200,7 +200,8 @@ func ChangeCopyKey(host, file string) string {
 // the same name, no longer opens files on this computer (RD-67).
 func ChangeReplaceKey(host, file string) string {
 	return "Change: replace the key ~/" + file + " on " + host + " with a key of its own; the key there now, " +
-		"from before or from another computer of this computer's name, does not open files on this computer."
+		"from before, from another computer of this computer's name, or removed with redit-local servers " +
+		"remove, does not open files on this computer."
 }
 
 // ChangePrivateDir says setup will make ~/.redit private on the server.

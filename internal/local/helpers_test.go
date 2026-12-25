@@ -1,6 +1,7 @@
 package local
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -435,4 +436,14 @@ func aboutOf(t *testing.T, dir string) (sessionAbout, bool) {
 	}
 	defer r.Close() //nolint:errcheck // read only.
 	return aboutIn(r)
+}
+
+// askerFor asks for command with answers to its questions, and gives what
+// it said.
+func askerFor(t *testing.T, command, answers string) (a asker, out, errs *bytes.Buffer) {
+	t.Helper()
+	out, errs = new(bytes.Buffer), new(bytes.Buffer)
+	a = newAsker(command, strings.NewReader(answers), out, errs)
+	t.Cleanup(a.reader.stop)
+	return a, out, errs
 }

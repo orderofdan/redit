@@ -1,7 +1,6 @@
 package local
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"os"
@@ -72,12 +71,8 @@ func sessionsFor(
 	root, settingsFile, answers string,
 ) (c sessionsCmd, out, errs *bytes.Buffer) {
 	t.Helper()
-	out, errs = new(bytes.Buffer), new(bytes.Buffer)
-	reader := newAnswerReader(bufio.NewReader(strings.NewReader(answers)))
-	t.Cleanup(reader.stop)
-	return sessionsCmd{
-		root: root, settingsFile: settingsFile, reader: reader, out: out, errs: errs, now: listedAt,
-	}, out, errs
+	a, out, errs := askerFor(t, "sessions", answers)
+	return sessionsCmd{asker: a, root: root, settingsFile: settingsFile, now: listedAt}, out, errs
 }
 
 // The list names each kept session, newest first, with its files' names, its
@@ -155,10 +150,10 @@ func TestSessionsRemove(t *testing.T) {
 	}{
 		{"one, agreed", "y\n", []string{"remove", "2"}, exitOK, 2, output.SessionsRemoved(1)},
 		{"one, yes", "Yes\n", []string{"remove", "3"}, exitOK, 2, output.SessionsRemoved(1)},
-		{"one, declined", "n\n", []string{"remove", "2"}, exitOK, 3, output.SessionsKept()},
+		{"one, declined", "n\n", []string{"remove", "2"}, exitOK, 3, output.NothingRemoved()},
 		{"open now", "y\n", []string{"remove", "1"}, exitFailed, 3, output.SessionOpenNow(1)},
 		{"all", "y\n", []string{"remove", "all"}, exitOK, 1, output.SessionsRemoved(2)},
-		{"all, declined", "\n", []string{"remove", "all"}, exitOK, 3, output.SessionsKept()},
+		{"all, declined", "\n", []string{"remove", "all"}, exitOK, 3, output.NothingRemoved()},
 		{"not there", "", []string{"remove", "4"}, exitFailed, 3, output.SessionNotThere(4, 3)},
 		{"not a number", "", []string{"open", "two"}, exitFailed, 3, output.SessionsUsage()},
 		{"another command", "", []string{"clean"}, exitFailed, 3, output.SessionsUsage()},
@@ -201,7 +196,7 @@ func TestSessionsRemoveNothing(t *testing.T) {
 	cancel()
 	c, _, errs := sessionsFor(t, root, "", "y\n")
 	if status := c.run(ctx, []string{"remove", "2"}); status != exitFailed ||
-		errs.String() != output.SessionsStopped()+"\n" {
+		errs.String() != output.RemoveStopped("sessions")+"\n" {
 		t.Errorf("stopped: status %d, said %q", status, errs)
 	}
 	if kept, _ := keptFolders(root, listedAt); len(kept) != 3 {
@@ -210,7 +205,7 @@ func TestSessionsRemoveNothing(t *testing.T) {
 }
 
 // A session with no copies and an editor that is not there are each said as
-// the problem they are; TestSessionsNotRead, on Unix, a folder that cannot be
+// the problem they are; TestFolderNotListed, on Unix, a folder that cannot be
 // listed.
 func TestSessionsProblems(t *testing.T) {
 	t.Parallel()

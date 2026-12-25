@@ -152,14 +152,16 @@ func SessionsRemoved(count int) string {
 	return "Removed: " + sessionCount(count) + "."
 }
 
-// SessionsKept says the user did not agree, so nothing was removed.
-func SessionsKept() string {
+// NothingRemoved says the user did not agree, so nothing was removed, as
+// redit-local sessions and servers say it.
+func NothingRemoved() string {
 	return "Kept: nothing was removed."
 }
 
-// SessionsStopped says redit-local sessions was stopped at its question.
-func SessionsStopped() string {
-	return "Cancelled: redit-local sessions stopped; nothing was removed."
+// RemoveStopped says redit-local's command, sessions or servers, was stopped
+// at its question.
+func RemoveStopped(command string) string {
+	return "Cancelled: redit-local " + command + " stopped; nothing was removed."
 }
 
 // SessionsAllOpen says remove all found only sessions open now.
@@ -167,8 +169,9 @@ func SessionsAllOpen() string {
 	return "OK: nothing was removed; every session is open now."
 }
 
-// SessionsNotRead says the sessions folder could not be listed.
-func SessionsNotRead(folder string, err error) string {
+// FolderNotListed says a folder of redit-local's, the sessions folder or the
+// servers' keys, could not be listed.
+func FolderNotListed(folder string, err error) string {
 	return problem("redit-local could not list "+folder+" ("+reason(err)+")",
 		"Check that the folder is yours and you can read it, then try again.")
 }

@@ -1,10 +1,9 @@
 ---
-id: DRAFT-43
-title: Rotate and revoke a server's own key
+id: DRAFT-59
+title: Keep one key per server when two setups run at once
 status: Draft
 assignee: []
-created_date: '2026-12-24T08:17:32Z'
-updated_date: '2026-12-24T15:00:57Z'
+created_date: '2026-12-25T01:09:37Z'
 labels: []
 dependencies: []
 ---
@@ -12,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From RD-67's review. setup always reuses the key this computer keeps for a host, and older kept keys for the same host stay valid in the helper, so replacing or removing one server's key means deleting files in servers/ by hand. Add a way: setup replaces the kept key when asked, removing the old file once the server holds the new one, and a command removes one server's key.
+From the fifth outside review (3.4), carried from DRAFT-43, which became RD-99 without it. Two setup runs for the same host at once can both find no kept key and each make one, and both files stay valid in the helper. redit-local servers now shows them as one server with 2 keys, and servers remove clears both; serializing setup per host, or keeping only the key the server holds once setup ends, would prevent it.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done
@@ -25,9 +24,3 @@ From RD-67's review. setup always reuses the key this computer keeps for a host,
 - [ ] #6 Findings from the code reviewer are resolved.
 - [ ] #7 CHANGELOG.md is updated if the change is visible to users.
 <!-- DOD:END -->
-
-## Implementation Notes
-
-<!-- SECTION:NOTES:BEGIN -->
-From the fifth outside review (3.4): two setup runs for the same host at once can both find no kept key and each make one, and both files stay. Serializing setup per host, or keeping only the key the server holds once setup ends, belongs with this draft.
-<!-- SECTION:NOTES:END -->

@@ -101,16 +101,16 @@ func TestSessionsLines(t *testing.T) {
 		},
 		{"removed one", SessionsRemoved(1), "Removed: 1 session."},
 		{"removed", SessionsRemoved(2), "Removed: 2 sessions."},
-		{"declined", SessionsKept(), "Kept: nothing was removed."},
+		{"declined", NothingRemoved(), "Kept: nothing was removed."},
 		{
 			"stopped",
-			SessionsStopped(),
+			RemoveStopped("sessions"),
 			"Cancelled: redit-local sessions stopped; nothing was removed.",
 		},
 		{"all open", SessionsAllOpen(), "OK: nothing was removed; every session is open now."},
 		{
 			"not read",
-			SessionsNotRead(`C:\s`, errors.New("access is denied")),
+			FolderNotListed(`C:\s`, errors.New("access is denied")),
 			`Problem: redit-local could not list C:\s (access is denied). Check that the folder is yours and you ` +
 				"can read it, then try again.",
 		},

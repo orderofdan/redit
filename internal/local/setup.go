@@ -194,6 +194,39 @@ func yes(answer string) bool {
 	return answer == "y" || answer == "yes"
 }
 
+// An asker asks before a command of redit-local's removes anything: sessions
+// or servers.
+type asker struct {
+	command   string
+	reader    *answerReader
+	out, errs io.Writer
+}
+
+// agree asks the change's question; when the user does not agree, or stops
+// redit-local first, it says so and gives the status to end with.
+func (c asker) agree(ctx context.Context, change string) (int, bool) {
+	_ = output.Say(c.out, change)
+	_ = output.Say(c.out, output.Ask())
+	answer, ok := c.reader.read(ctx)
+	switch {
+	case !ok:
+		return sayProblem(c.errs, output.RemoveStopped(c.command)), false
+	case !yes(answer):
+		return sayDone(c.out, output.NothingRemoved()), false
+	}
+	return exitOK, true
+}
+
+// newAsker asks for command on in; its reader stops with a.reader.stop.
+func newAsker(command string, in io.Reader, out, errs io.Writer) asker {
+	return asker{
+		command: command,
+		reader:  newAnswerReader(bufio.NewReader(in)),
+		out:     out,
+		errs:    errs,
+	}
+}
+
 // key reads this computer's key, or makes it when there is none, or a new one
 // when the file does not hold a key, or makes it private, keeping it, when
 // others can read it (owner, 2026-12-21), each when the user agrees; without

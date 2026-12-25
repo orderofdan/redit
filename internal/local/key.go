@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
@@ -198,33 +199,64 @@ func readServerKey(folder, id string) (serverKey, error) {
 	return serverKey{key: key, host: host}, nil
 }
 
-// findServerKey finds the key this computer keeps for host, named as setup
-// was given it, in any letter case, as ssh matches it; nil when it keeps
-// none. A file it cannot use is left out, as the helper leaves it out, and
-// one for host that others can read is named in unusable (RD-83).
-func findServerKey(folder, host string) (key []byte, unusable []string, err error) {
+// A keptKey is a server's own key that this computer keeps: its file, the
+// name setup was given, the key, nil when other users can read the file, and
+// when the file was made.
+type keptKey struct {
+	file string
+	host string
+	key  []byte
+	made time.Time
+}
+
+// keptKeys lists the server keys kept in folder, in their files' order,
+// leaving out a file that does not hold a key and a server's name, as the
+// helper leaves it out; none when there is no folder.
+func keptKeys(folder string) ([]keptKey, error) {
 	entries, err := os.ReadDir(folder)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil
+		return nil, nil
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("list the server keys: %w", err)
+		return nil, fmt.Errorf("list the server keys: %w", err)
 	}
+	var kept []keptKey
 	for _, entry := range entries {
 		id, ok := strings.CutSuffix(entry.Name(), ".key")
 		if !ok {
 			continue
 		}
 		sk, err := readServerKey(folder, id)
+		if err != nil && !errors.Is(err, errKeyNotPrivate) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil { // gone since the folder was listed
+			continue
+		}
+		kept = append(kept, keptKey{
+			file: serverKeyPath(folder, id), host: sk.host, key: sk.key, made: info.ModTime(),
+		})
+	}
+	return kept, nil
+}
+
+// findServerKey finds the key this computer keeps for host, named as setup
+// was given it, in any letter case, as ssh matches it; nil when it keeps
+// none. A file it cannot use is left out, as the helper leaves it out, and
+// one for host that others can read is named in unusable (RD-83).
+func findServerKey(folder, host string) (key []byte, unusable []string, err error) {
+	kept, err := keptKeys(folder)
+	for _, k := range kept {
 		switch {
-		case !strings.EqualFold(sk.host, host):
-		case err == nil && key == nil:
-			key = sk.key
-		case errors.Is(err, errKeyNotPrivate):
-			unusable = append(unusable, serverKeyPath(folder, id))
+		case !strings.EqualFold(k.host, host):
+		case k.key == nil:
+			unusable = append(unusable, k.file)
+		case key == nil:
+			key = k.key
 		}
 	}
-	return key, unusable, nil
+	return key, unusable, err
 }
 
 // writeServerKey keeps a server's key in folder, made private, in a new

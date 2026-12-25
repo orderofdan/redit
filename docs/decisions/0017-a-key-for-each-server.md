@@ -27,3 +27,7 @@ Chosen: a key for each server, named in redit's challenge (RD-67). setup makes a
 - Bad: every server set up before needs setup again; until then redit there opens nothing on this computer.
 - Bad: older kept keys for the same server stay valid in the helper until deleted (DRAFT-43), and setup skips a kept file it cannot use and makes another, without saying so (DRAFT-44).
 - Bad: the KeyID travels before anything is proved; it tells nothing about the key, and a program that takes the helper's port while it is down learns a stable name for the server, which says nothing it does not already know.
+
+## Update 2026-12-24
+
+`redit-local servers` lists the servers whose keys this computer keeps, and `redit-local servers remove HOST` removes every key kept for one server, in any letter case, after asking, so the helper refuses that server at its next handshake (RD-99). A key is replaced by removing it and running setup for the server again, which makes a new key when none is kept and offers to replace the old one on the server. The owner chose this over an option of setup's that replaces the key in one step, and over a question at every setup run. The consequences above that name DRAFT-43 are settled by it: one server's keys are removed with the command rather than by deleting files, and older keys kept for the same server are removed with it.

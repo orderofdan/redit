@@ -29,11 +29,12 @@ const (
 // Main runs redit-local with its arguments and returns its exit status: run,
 // the helper, setup HOST, editor, which chooses the editor, doctor, which
 // checks this computer, doctor HOST, which checks a server too, sessions,
-// which lists, opens or removes kept copies, history, which says how the
-// latest sessions ended, log, which says the latest lines of run, stop,
-// which stops run, login on or off, which start run at login or stop that,
-// or ssh, which connects as ssh does with a socket of its own, or version,
-// which says which build it is.
+// which lists, opens or removes kept copies, servers, which lists the
+// servers whose keys this computer keeps or deletes one's, history, which
+// says how the latest sessions ended, log, which says the latest lines of
+// run, stop, which stops run, login on or off, which start run at login or
+// stop that, or ssh, which connects as ssh does with a socket of its own, or
+// version, which says which build it is.
 func Main(args []string, in io.Reader, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -42,6 +43,9 @@ func Main(args []string, in io.Reader, out, errs io.Writer) int {
 		syscall.SIGHUP,
 	)
 	defer stop()
+	if len(args) > 0 && withArgs[args[0]] != nil {
+		return withArgs[args[0]](ctx, args[1:], in, out, errs)
+	}
 	switch {
 	case len(args) == 1 && args[0] == "run":
 		return Run(ctx, out, errs)
@@ -49,10 +53,6 @@ func Main(args []string, in io.Reader, out, errs io.Writer) int {
 		return RunStop(ctx, out, errs)
 	case len(args) == 2 && args[0] == "login" && (args[1] == "on" || args[1] == "off"):
 		return RunLogin(ctx, args[1] == "on", out, errs)
-	case len(args) > 0 && args[0] == "ssh":
-		return RunSSH(ctx, args[1:], in, out, errs)
-	case len(args) > 0 && args[0] == "sessions":
-		return RunSessions(ctx, args[1:], in, out, errs)
 	case len(args) == 1 && args[0] == "log":
 		return RunLog(ctx, out, errs)
 	case len(args) == 1 && args[0] == "history":
@@ -70,6 +70,13 @@ func Main(args []string, in io.Reader, out, errs io.Writer) int {
 	default:
 		return sayProblem(errs, usage(args))
 	}
+}
+
+// withArgs are the commands that take their own arguments and the input.
+var withArgs = map[string]func(context.Context, []string, io.Reader, io.Writer, io.Writer) int{
+	"ssh":      RunSSH,
+	"sessions": RunSessions,
+	"servers":  RunServers,
 }
 
 // versionLine says which build this redit-local is (RD-5.6).

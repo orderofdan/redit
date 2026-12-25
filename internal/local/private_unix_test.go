@@ -108,9 +108,9 @@ func shareWithOthers(t *testing.T, file string) {
 	}
 }
 
-// redit-local sessions says a sessions folder it cannot list, rather than
-// that none is kept (RD-70).
-func TestSessionsNotRead(t *testing.T) {
+// redit-local sessions and servers say a folder they cannot list, rather
+// than that none is kept (RD-70, RD-99).
+func TestFolderNotListed(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root reads anything")
 	}
@@ -121,10 +121,15 @@ func TestSessionsNotRead(t *testing.T) {
 	}
 	//nolint:gosec // G302: lets the test folder go.
 	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
-	c, out, errs := sessionsFor(t, root, "", "")
-	if status := c.run(t.Context(), nil); status != exitFailed ||
+	sessions, out, errs := sessionsFor(t, root, "", "")
+	if status := sessions.run(t.Context(), nil); status != exitFailed ||
 		!strings.HasPrefix(errs.String(), "Problem: redit-local could not list "+root+" (") {
-		t.Errorf("status %d, said %q, %q", status, out, errs)
+		t.Errorf("sessions: status %d, said %q, %q", status, out, errs)
+	}
+	servers, out, errs := serversFor(t, root, "")
+	if status := servers.run(t.Context(), nil); status != exitFailed ||
+		!strings.HasPrefix(errs.String(), "Problem: redit-local could not list "+root+" (") {
+		t.Errorf("servers: status %d, said %q, %q", status, out, errs)
 	}
 }
 
