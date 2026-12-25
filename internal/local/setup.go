@@ -70,13 +70,11 @@ func (s *Setup) Run(ctx context.Context) int {
 	}
 	s.reader = newAnswerReader(s.Answers)
 	defer s.reader.stop()
-	if !s.chooseEditor(ctx) {
-		return exitFailed
-	}
-	keyText, ok := s.keys(ctx)
+	keyText, release, ok := s.prepareHere(ctx)
 	if !ok {
 		return exitFailed
 	}
+	defer release()
 	tagged := tagsWork(ctx, s.SSHVersions)
 	if !tagged && s.taggedBlockThere() {
 		return s.problem(output.ConfigNeedsNewerSSH(s.ConfigFile, s.Host))
@@ -100,7 +98,7 @@ func (s *Setup) Run(ctx context.Context) int {
 	install := s.planServer(ctx, probe, keyText, program)
 	config.agreed = config.changed && s.ask(ctx, config.question, true)
 	if s.cancelled || ctx.Err() != nil {
-		s.say(output.SetupStoppedAtQuestion(s.Host))
+		s.say(output.SetupStopped(s.Host))
 		return exitFailed
 	}
 	return s.finish(ctx, probe, install, config)
@@ -135,7 +133,7 @@ func (s *Setup) chooseEditor(ctx context.Context) bool {
 	err := s.editor.ask(s.say, func() (string, bool) { return s.reader.read(ctx) })
 	switch {
 	case errors.Is(err, errStopped):
-		s.say(output.SetupStoppedAtQuestion(s.Host))
+		s.say(output.SetupStopped(s.Host))
 		return false
 	case err != nil:
 		return s.fail(saveProblem(err, s.editor.file))
@@ -251,13 +249,73 @@ func (s *Setup) key(ctx context.Context) bool {
 	return true
 }
 
-// keys makes sure of this computer's own key, which redit-local stop and
-// doctor use, then gives the server's own (serverKeyText).
-func (s *Setup) keys(ctx context.Context) ([]byte, bool) {
-	if !s.key(ctx) {
-		return nil, false
+// prepareHere does what this computer needs before the server is asked
+// anything: it asks for the editor when none is chosen, makes sure of this
+// computer's own key, which redit-local stop and doctor use, takes the
+// server's lock (lockServer), then gives the server's own key
+// (serverKeyText) and the function that lets the lock go.
+func (s *Setup) prepareHere(ctx context.Context) ([]byte, func(), bool) {
+	if !s.chooseEditor(ctx) || !s.key(ctx) {
+		return nil, nil, false
 	}
-	return s.serverKeyText()
+	release, ok := s.lockServer(ctx)
+	if !ok {
+		return nil, nil, false
+	}
+	keyText, ok := s.serverKeyText()
+	if !ok {
+		release()
+		return nil, nil, false
+	}
+	return keyText, release, true
+}
+
+// setupLockWait is how long setup waits between tries for the lock another
+// setup for the same server holds.
+const setupLockWait = time.Second
+
+// setupLockFile is the lock file of setup for host in the servers' folder,
+// named by the SHA-256 of the name in lower case, so every letter case has
+// the same and no name makes a path. The kept keys are compared with
+// strings.EqualFold (findServerKey), which also folds a few letters outside ASCII that
+// ToLower leaves, such as the long s; ssh's host names are ASCII in practice.
+func setupLockFile(folder, host string) string {
+	return filepath.Join(folder, ".setup-"+core.Sum([]byte(strings.ToLower(host)))[:16]+".lock")
+}
+
+// lockServer takes the lock that keeps one setup at a time for the server,
+// in any letter case, so two never both make it a key (RD-100); while
+// another setup holds it, it says so and tries again each second, until it
+// gets it or ctx ends. Doctor HOST, which makes nothing, takes none.
+func (s *Setup) lockServer(ctx context.Context) (func(), bool) {
+	if s.Check {
+		return func() {}, true
+	}
+	folder := serverKeysFolder(s.KeyFile)
+	file := setupLockFile(folder, s.Host)
+	if err := ensureServersFolder(folder); err != nil {
+		return nil, s.fail(output.SetupFailed(s.Host, err)) // as when its key is kept there
+	}
+	release, err := lockAt(file, false)
+	if errors.Is(err, errLockHeld) {
+		s.say(output.SetupWaiting(s.Host))
+	}
+	for errors.Is(err, errLockHeld) {
+		select {
+		case <-ctx.Done():
+			s.say(output.SetupStopped(s.Host))
+			return nil, false
+		case <-time.After(setupLockWait):
+		}
+		release, err = lockAt(file, false)
+	}
+	if le, ok := errors.AsType[*lockError](err); ok {
+		err = le.err // the line names the file
+	}
+	if err != nil {
+		return nil, s.fail(output.SetupLockFailed(s.Host, file, err))
+	}
+	return release, true
 }
 
 // serverKeyText gives the key the server gets, as its key file holds it:
@@ -325,7 +383,7 @@ func (s *Setup) declined() {
 	case s.Check:
 		s.problem(output.DoctorNeedsSetup(s.Host))
 	case s.cancelled:
-		s.say(output.SetupStoppedAtQuestion(s.Host))
+		s.say(output.SetupStopped(s.Host))
 	default:
 		s.say(output.SetupNothingAgreed(s.Host))
 	}

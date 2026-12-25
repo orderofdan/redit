@@ -74,10 +74,26 @@ func ServerFileUnreadable(host, file string) string {
 	)
 }
 
-// SetupStoppedAtQuestion says setup was stopped at a question, before it
-// changed anything.
-func SetupStoppedAtQuestion(host string) string {
+// SetupStopped says setup was stopped at a question, or while it waited
+// for another setup of the same server, before it changed anything.
+func SetupStopped(host string) string {
 	return "Cancelled: setup for " + host + " stopped; nothing was changed on " + host + " or in your SSH config."
+}
+
+// SetupWaiting says setup waits for another setup for the same server to
+// end (RD-100).
+func SetupWaiting(host string) string {
+	return "Waiting: another redit-local setup for " + host + " is running; this one goes on when it ends, " +
+		"or press Ctrl+C to stop it."
+}
+
+// SetupLockFailed says setup could not take the lock that keeps a second
+// setup for the same server waiting (RD-100).
+func SetupLockFailed(host, file string, err error) string {
+	return problem(
+		"setup for "+host+" could not lock "+file+" ("+reason(err)+")",
+		"Check that the folder is yours and you can write to it, then run redit-local setup "+host+" again.",
+	)
 }
 
 // SetupStoppedBeforeConfig says setup was stopped after the server's changes

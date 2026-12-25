@@ -24,8 +24,8 @@ const (
 	changeLock = ".change.lock"
 )
 
-// A lockError is a lock file in the sessions folder that could not be
-// opened or locked, for another reason than a lock held.
+// A lockError is a lock file that could not be opened or locked, for
+// another reason than a lock held.
 type lockError struct {
 	file string
 	err  error
@@ -36,17 +36,22 @@ func (e *lockError) Error() string { return "lock " + e.file + ": " + e.err.Erro
 func (e *lockError) Unwrap() error { return e.err }
 
 // lockSessions takes the lock named in the sessions folder root, making the
-// folder and the file, private to the user, when they are not there; it gives
-// the function that lets the lock go, or errLockHeld when wait is false and
-// another process holds it. On a file system that takes no locks it goes on
-// without one.
+// folder, private to the user, when it is not there (lockAt).
 func lockSessions(root, name string, wait bool) (func(), error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, fmt.Errorf("make %s: %w", root, err)
 	}
-	f, err := openLockFile(filepath.Join(root, name))
+	return lockAt(filepath.Join(root, name), wait)
+}
+
+// lockAt takes the lock on file, making it, private to the user, when it is
+// not there; it gives the function that lets the lock go, or errLockHeld
+// when wait is false and another process holds it. On a file system that
+// takes no locks it goes on without one.
+func lockAt(file string, wait bool) (func(), error) {
+	f, err := openLockFile(file)
 	if err != nil {
-		return nil, &lockError{file: filepath.Join(root, name), err: err}
+		return nil, &lockError{file: file, err: err}
 	}
 	switch err := lockOpen(f, wait); {
 	case errors.Is(err, errNoLocks):
@@ -57,7 +62,7 @@ func lockSessions(root, name string, wait bool) (func(), error) {
 		return nil, errLockHeld
 	case err != nil:
 		_ = f.Close()
-		return nil, &lockError{file: f.Name(), err: err}
+		return nil, &lockError{file: file, err: err}
 	}
 	return func() {
 		unlockOpen(f)

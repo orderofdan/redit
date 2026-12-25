@@ -304,7 +304,7 @@ func TestSetupChoosesEditor(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if stopped.Run(ctx) != exitFailed ||
-		!strings.HasSuffix(stopped.out.String(), output.SetupStoppedAtQuestion("web1")+"\n") ||
+		!strings.HasSuffix(stopped.out.String(), output.SetupStopped("web1")+"\n") ||
 		len(stopped.server.scripts) != 0 {
 		t.Errorf("stopped: said %q, %d scripts", stopped.out, len(stopped.server.scripts))
 	}

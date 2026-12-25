@@ -1,9 +1,9 @@
 ---
 id: DRAFT-59
-title: Keep one key per server when two setups run at once
+title: servers remove waits for a setup of the same server
 status: Draft
 assignee: []
-created_date: '2026-12-25T01:09:37Z'
+created_date: '2026-12-25T02:45:29Z'
 labels: []
 dependencies: []
 ---
@@ -11,7 +11,7 @@ dependencies: []
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-From the fifth outside review (3.4), carried from DRAFT-43, which became RD-99 without it. Two setup runs for the same host at once can both find no kept key and each make one, and both files stay valid in the helper. redit-local servers now shows them as one server with 2 keys, and servers remove clears both; serializing setup per host, or keeping only the key the server holds once setup ends, would prevent it.
+From RD-100's review. redit-local servers remove HOST does not take the setup lock, so it can remove the key a running setup for that server has kept and is about to install, leaving the server set up with a key the helper no longer has. Taking the server's setup lock, or refusing while it is held, would prevent it.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Definition of Done

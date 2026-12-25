@@ -447,3 +447,21 @@ func askerFor(t *testing.T, command, answers string) (a asker, out, errs *bytes.
 	t.Cleanup(a.reader.stop)
 	return a, out, errs
 }
+
+// holdSetupLock takes the lock of setup for host, as another setup running
+// does, beside keyFile; the test lets it go with the release it gives, or
+// at its end.
+func holdSetupLock(t *testing.T, keyFile, host string) (release func()) {
+	t.Helper()
+	folder := serverKeysFolder(keyFile)
+	if err := ensureServersFolder(folder); err != nil {
+		t.Fatal(err)
+	}
+	held, err := lockAt(setupLockFile(folder, host), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release = sync.OnceFunc(held)
+	t.Cleanup(release)
+	return release
+}

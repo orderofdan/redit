@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- Two redit-local setup runs for the same server no longer both give it a key: the second waits, saying so, until the first ends.
 - redit-local servers lists the servers whose keys this computer keeps, and redit-local servers remove HOST deletes one server's keys after asking, which cuts that server off at once; run redit-local setup HOST afterwards to give it a new key.
 - redit offers T at the question which computer only when a terminal editor would start on the server.
 - When a write fails, redit names the file as it does in its other lines, not by the temporary copy sudoedit or crontab gave it, except where the line gives a command or a place to look.

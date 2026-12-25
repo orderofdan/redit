@@ -262,14 +262,27 @@ func findServerKey(folder, host string) (key []byte, unusable []string, err erro
 // writeServerKey keeps a server's key in folder, made private, in a new
 // file only the user can read (RD-67).
 func writeServerKey(folder, host string, key []byte) error {
-	if _, err := os.Stat(folder); errors.Is(err, fs.ErrNotExist) {
-		// Another setup may make it meanwhile, which is as good.
-		if err := makePrivateDir(folder); err != nil && !errors.Is(err, fs.ErrExist) {
-			return err
-		}
+	if err := ensureServersFolder(folder); err != nil {
+		return err
 	}
 	return writePrivateFile(
 		serverKeyFile(folder, key),
 		[]byte(proto.KeyText(key)+host+"\n"),
 	)
+}
+
+// ensureServersFolder makes the folder of the servers' keys, private to the
+// user, when it is not there, with the folder it is in.
+func ensureServersFolder(folder string) error {
+	if _, err := os.Stat(folder); !errors.Is(err, fs.ErrNotExist) {
+		return nil // a folder that is there, or cannot be looked at, is said when it is used
+	}
+	if err := os.MkdirAll(filepath.Dir(folder), 0o700); err != nil {
+		return fmt.Errorf("make %s: %w", filepath.Dir(folder), err)
+	}
+	// Another setup may make it meanwhile, which is as good.
+	if err := makePrivateDir(folder); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	return nil
 }

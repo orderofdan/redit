@@ -320,6 +320,18 @@ func TestSetup(t *testing.T) {
 			"Change: replace redit on web1 with the one " +
 				"built into this redit-local, as ~/.local/bin/redit.",
 		},
+		{
+			"waiting",
+			SetupWaiting("web1"),
+			"Waiting: another redit-local setup for web1 is running; this one goes on when it ends, or press " +
+				"Ctrl+C to stop it.",
+		},
+		{
+			"lock failed",
+			SetupLockFailed("web1", `C:\r\servers\.setup-ab.lock`, errors.New("access is denied")),
+			`Problem: setup for web1 could not lock C:\r\servers\.setup-ab.lock (access is denied). Check that ` +
+				"the folder is yours and you can write to it, then run redit-local setup web1 again.",
+		},
 		{"replace key", ChangeReplaceKey("web1", ".redit/keys/pc.key"), "Change: replace the key " +
 			"~/.redit/keys/pc.key on web1 with a key of its own; the key there now, from before, from another " +
 			"computer of this computer's name, or removed with redit-local servers remove, does not open files " +
@@ -503,7 +515,7 @@ func TestSetup(t *testing.T) {
 		},
 		{
 			"stopped at a question",
-			SetupStoppedAtQuestion("web1"),
+			SetupStopped("web1"),
 			"Cancelled: setup for web1 stopped; nothing was changed on web1 or in your SSH config.",
 		},
 		{

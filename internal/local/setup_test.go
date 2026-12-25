@@ -593,7 +593,7 @@ func TestSetupStoppedAtQuestion(t *testing.T) {
 			)
 			s := newSetup(t, "", &scripted{answers: []string{probe}})
 			if s.Run(stopAtQuestion(t, s, stopAt)) != exitFailed ||
-				!strings.HasSuffix(s.out.String(), output.SetupStoppedAtQuestion("web1")+"\n") ||
+				!strings.HasSuffix(s.out.String(), output.SetupStopped("web1")+"\n") ||
 				strings.Contains(s.out.String(), "Skipped: ") {
 				t.Errorf("said %q, errors %q", s.out, s.err)
 			}

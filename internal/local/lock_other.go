@@ -43,7 +43,7 @@ func unlockOpen(f *os.File) {
 // openLockFile opens a lock file, making it readable only by its owner when
 // there is none.
 func openLockFile(file string) (*os.File, error) {
-	//nolint:gosec // G304: redit-local's own lock file, in its sessions folder.
+	//nolint:gosec // G304: redit-local's own lock file, in its sessions or servers folder.
 	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0o600)
 	return f, err //nolint:wrapcheck // the caller names the file.
 }
