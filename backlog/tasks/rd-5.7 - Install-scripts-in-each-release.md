@@ -1,11 +1,11 @@
 ---
 id: RD-5.7
 title: Install scripts in each release
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-25T15:11:37Z'
-updated_date: '2026-12-25T15:55:09Z'
+updated_date: '2026-12-25T16:07:10Z'
 labels: []
 dependencies: []
 parent_task_id: RD-5
@@ -21,7 +21,7 @@ The owner found the README's install commands convoluted (2026-12-25) and chose 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 curl -fsSL .../install.sh | sh installs redit-local for this macOS or Linux computer into ~/.local/bin after checking SHA256SUMS, installs nothing when the checksum differs or a download fails, and says how to add ~/.local/bin to PATH when it is missing.
-- [ ] #2 irm .../install.ps1 | iex installs redit-local.exe into %LOCALAPPDATA%\Programs\redit after checking SHA256SUMS, adds that folder to the user's PATH once, keeping its other entries as they are, installs nothing when the checksum differs or a download fails, and never closes the PowerShell window it runs in.
+- [x] #2 irm .../install.ps1 | iex installs redit-local.exe into %LOCALAPPDATA%\Programs\redit after checking SHA256SUMS, adds that folder to the user's PATH once, keeping its other entries as they are, installs nothing when the checksum differs or a download fails, and never closes the PowerShell window it runs in.
 - [x] #3 The release workflow publishes both scripts, and the README installs and updates with them.
 <!-- AC:END -->
 
@@ -56,4 +56,12 @@ Review: all blockers, bugs and should-fix items fixed, and the nice-to-haves too
 DoD 5 does not apply: the install scripts write no server file and handle no edited copy; they replace only redit-local on this computer, through a new name and a rename on macOS and Linux. AC 2 is ticked once CI's Windows job has run TestPowerShellInstalls.
 
 CI run 51808964630 failed on three points, fixed: macOS's mktemp -d makes its folder elsewhere when TMPDIR is not a folder, so the no-temporary-folder case now uses a fake mktemp that fails; Windows PowerShell 5.1 started from PowerShell 7 gets 7's PSModulePath and cannot load Get-FileHash, which a user could meet too, so install.ps1 computes the checksum with .NET's SHA256, and the tests now give powershell.exe the module path pwsh hands its children whenever pwsh is installed, which fails without the fix on this PC; and TestPowerShellInstalls closed its registry key before the cleanup that puts PATH back, so the key now closes in a cleanup registered first.
+
+CI run 51811237875 at 5a89be8 passed on Linux, macOS, Windows and FreeBSD; TestPowerShellInstalls ran on the Windows runner.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Installing and updating redit-local is now one line: irm https://github.com/orderofdan/redit/releases/latest/download/install.ps1 | iex in PowerShell, or curl -fsSL https://github.com/orderofdan/redit/releases/latest/download/install.sh | sh on macOS and Linux. The scripts are published with each release, check the download against SHA256SUMS, install where the README's earlier commands did, and handle PATH; the README was rewritten around them. They can only be tried once a release exists: RD-5.5's notes list the owner's checks on Windows, a Mac and an Ubuntu desktop.
+<!-- SECTION:FINAL_SUMMARY:END -->
