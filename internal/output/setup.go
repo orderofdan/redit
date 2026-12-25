@@ -100,6 +100,13 @@ func SetupWaiting(host string) string {
 	) + "; this setup goes on when it ends, or press Ctrl+C to stop it."
 }
 
+// ConfigWaiting says setup waits for another setup to finish changing the
+// SSH config (RD-102).
+func ConfigWaiting(file string) string {
+	return "Waiting: another redit-local setup is changing " + file + "; this setup looks at it again when " +
+		"that one ends, or press Ctrl+C to stop it."
+}
+
 // SetupLockFailed says setup could not take the lock that keeps a second
 // setup for the same server waiting (RD-100).
 func SetupLockFailed(host, file string, err error) string {
@@ -548,10 +555,15 @@ func ConfigNotPlainText(file string) string {
 	)
 }
 
-// ConfigChangedMeanwhile says the config changed while setup was asking.
-func ConfigChangedMeanwhile(file string) string {
-	return problem("setup did not change "+file+", because it changed while setup was running",
-		"Run setup again, so it can look and ask again.")
+// ConfigChangedMeanwhile says the config changed while setup was asking or
+// waiting, and whether setup changed the server before it (RD-102).
+func ConfigChangedMeanwhile(file, host string, serverChanged bool) string {
+	what := "setup did not change " + file
+	if serverChanged {
+		what = "setup changed " + host + " but not " + file
+	}
+	return problem(what+", because it changed while setup was running",
+		"Run redit-local setup "+host+" again, so it can look and ask again.")
 }
 
 // ConfigChangedAfterSetup says another program changed the SSH config after

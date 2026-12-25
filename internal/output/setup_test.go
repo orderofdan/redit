@@ -327,6 +327,12 @@ func TestSetup(t *testing.T) {
 				"ends, or press Ctrl+C to stop it.",
 		},
 		{
+			"config waiting",
+			ConfigWaiting("/home/bob/.ssh/config"),
+			"Waiting: another redit-local setup is changing /home/bob/.ssh/config; this setup looks at it again " +
+				"when that one ends, or press Ctrl+C to stop it.",
+		},
+		{
 			"lock failed",
 			SetupLockFailed("web1", `C:\r\servers\.setup-ab.lock`, errors.New("access is denied")),
 			`Problem: setup for web1 could not lock C:\r\servers\.setup-ab.lock (access is denied). Check that ` +
@@ -457,9 +463,15 @@ func TestSetup(t *testing.T) {
 		},
 		{
 			"changed meanwhile",
-			ConfigChangedMeanwhile("/c"),
-			"Problem: setup did not change /c, because it changed " +
-				"while setup was running. Run setup again, so it can look and ask again.",
+			ConfigChangedMeanwhile("/c", "web1", false),
+			"Problem: setup did not change /c, because it changed while setup was running. Run redit-local " +
+				"setup web1 again, so it can look and ask again.",
+		},
+		{
+			"config changed after the server",
+			ConfigChangedMeanwhile("/c", "web1", true),
+			"Problem: setup changed web1 but not /c, because it changed while setup was running. Run " +
+				"redit-local setup web1 again, so it can look and ask again.",
 		},
 		{
 			"not written",

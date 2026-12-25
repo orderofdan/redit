@@ -49,13 +49,16 @@ type Setup struct {
 	// says this computer keeps none for it yet.
 	serverKey    []byte
 	serverKeyNew bool
-	editor       *editorChoice                                         // asked first when set
-	reditFor     func(system, machine string) ([]byte, error)          // ReditFor; tests replace it
-	putConfig    func(file string, content []byte, existed bool) error // putConfig; tests replace it
-	reader       *answerReader
-	cancelled    bool   // the user stopped setup at a question
-	afterEnd     string // a line said after setup's last line, or "" for none
-	skipped      int    // in a check, changes setup cannot make, said as Skipped lines
+	// serverChanged is whether setup changed the server, said when it stops
+	// or fails before the SSH config (RD-102).
+	serverChanged bool
+	editor        *editorChoice                                         // asked first when set
+	reditFor      func(system, machine string) ([]byte, error)          // ReditFor; tests replace it
+	putConfig     func(file string, content []byte, existed bool) error // putConfig; tests replace it
+	reader        *answerReader
+	cancelled     bool   // the user stopped setup at a question
+	afterEnd      string // a line said after setup's last line, or "" for none
+	skipped       int    // in a check, changes setup cannot make, said as Skipped lines
 	// forwardIgnored is setup's block already in the config, which ssh does
 	// not use (RD-95).
 	forwardIgnored bool
@@ -270,8 +273,8 @@ func (s *Setup) prepareHere(ctx context.Context) ([]byte, func(), bool) {
 	return keyText, release, true
 }
 
-// setupLockWait is how long setup waits between tries for the lock another
-// setup for the same server holds.
+// setupLockWait is how long setup waits between tries for a lock another
+// process holds: a server's (RD-100) or the SSH config's (RD-102).
 const setupLockWait = time.Second
 
 // setupLockFile is the lock file of setup for host in the servers' folder,
@@ -296,24 +299,57 @@ func (s *Setup) lockServer(ctx context.Context) (func(), bool) {
 	if err := ensureServersFolder(folder); err != nil {
 		return nil, s.fail(output.SetupFailed(s.Host, err)) // as when its key is kept there
 	}
+	return s.takeLock(ctx, file, output.SetupWaiting(s.Host))
+}
+
+// takeLock takes the lock on file and gives the function that lets it go;
+// while another process holds it, it says waiting once and tries again each
+// setupLockWait, until it gets it, or ctx ends, which it says as a stop.
+// Any other failure is said with the file.
+func (s *Setup) takeLock(ctx context.Context, file, waiting string) (func(), bool) {
 	release, err := lockAt(file, false)
 	if errors.Is(err, errLockHeld) {
-		s.say(output.SetupWaiting(s.Host))
+		s.say(waiting)
 	}
 	for errors.Is(err, errLockHeld) {
 		select {
 		case <-ctx.Done():
-			s.say(output.SetupStopped(s.Host))
+			s.say(s.stoppedLine())
 			return nil, false
 		case <-time.After(setupLockWait):
 		}
 		release, err = lockAt(file, false)
 	}
-	err = lockCause(err) // the line names the file
 	if err != nil {
-		return nil, s.fail(output.SetupLockFailed(s.Host, file, err))
+		return nil, s.fail(output.SetupLockFailed(s.Host, file, lockCause(err)))
 	}
 	return release, true
+}
+
+// stoppedLine says setup stopped before the SSH config changed, and
+// whether it had changed the server by then.
+func (s *Setup) stoppedLine() string {
+	if s.serverChanged {
+		return output.SetupStoppedBeforeConfig(s.Host)
+	}
+	return output.SetupStopped(s.Host)
+}
+
+// configLock is the lock file, beside this computer's key, that setup holds
+// while it changes the SSH config, so two setups, for different servers,
+// never both find it unchanged and write over each other (RD-102).
+const configLock = "ssh-config.lock"
+
+// writeConfig takes the SSH config's lock, then changes the config
+// (changeConfig), holding the lock until the change is checked or put back.
+func (s *Setup) writeConfig(ctx context.Context, c configChange) bool {
+	file := filepath.Join(filepath.Dir(s.KeyFile), configLock)
+	release, ok := s.takeLock(ctx, file, output.ConfigWaiting(s.ConfigFile))
+	if !ok {
+		return false
+	}
+	defer release()
+	return s.changeConfig(ctx, c)
 }
 
 // serverKeyText gives the key the server gets, as its key file holds it:
@@ -649,6 +685,7 @@ func (s *Setup) apply(ctx context.Context, in core.Install, config configChange)
 		if err := InstallOnServer(ctx, s.Server, in); err != nil {
 			return s.problem(ServerProblem(s.Host, err))
 		}
+		s.serverChanged = true
 	}
 	if config.agreed && !s.writeConfig(ctx, config) {
 		return exitFailed
@@ -750,20 +787,20 @@ func forwardsSocket(resolved, socket string) bool {
 	return strings.Contains(resolved, "\nremoteforward "+socket+" ")
 }
 
-// writeConfig writes the SSH config, after checking nothing changed it since
+// changeConfig writes the SSH config, after checking nothing changed it since
 // setup read it and keeping a private copy of it, then checks with ssh -G
 // that ssh reads it and the forward is there; on any failure or a stop it
 // puts the old one back.
-func (s *Setup) writeConfig(ctx context.Context, c configChange) bool {
+func (s *Setup) changeConfig(ctx context.Context, c configChange) bool {
 	now, err := os.ReadFile(s.ConfigFile)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return s.fail(output.ConfigNotWritten(s.ConfigFile, err))
 	}
 	if string(now) != c.old || (err == nil) != c.existed {
-		return s.fail(output.ConfigChangedMeanwhile(s.ConfigFile))
+		return s.fail(output.ConfigChangedMeanwhile(s.ConfigFile, s.Host, s.serverChanged))
 	}
 	if ctx.Err() != nil {
-		s.say(output.SetupStoppedBeforeConfig(s.Host))
+		s.say(s.stoppedLine())
 		return false
 	}
 	backup, madeDir, err := s.prepareConfig(c)
@@ -781,9 +818,7 @@ func (s *Setup) writeConfig(ctx context.Context, c configChange) bool {
 	undo := undoConfig{c: c, backup: backup, madeDir: madeDir}
 	switch {
 	case ctx.Err() != nil:
-		undo.line, undo.why, undo.stopped = output.SetupStoppedBeforeConfig(
-			s.Host,
-		), output.WhyStopped, true
+		undo.line, undo.why, undo.stopped = s.stoppedLine(), output.WhyStopped, true
 	case resolveErr == nil && forwardsSocket(resolved, c.socket):
 		removeCopy(backup)
 		return true

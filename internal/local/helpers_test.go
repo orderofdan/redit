@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/orderofdan/redit/internal/core"
@@ -449,15 +450,21 @@ func askerFor(t *testing.T, command, answers string) (a asker, out, errs *bytes.
 }
 
 // holdSetupLock takes the lock of setup for host, as another setup running
-// does, beside keyFile; the test lets it go with the release it gives, or
-// at its end.
+// does, beside keyFile (holdLock).
 func holdSetupLock(t *testing.T, keyFile, host string) (release func()) {
 	t.Helper()
 	folder := serverKeysFolder(keyFile)
 	if err := ensureServersFolder(folder); err != nil {
 		t.Fatal(err)
 	}
-	held, err := lockAt(setupLockFile(folder, host), false)
+	return holdLock(t, setupLockFile(folder, host))
+}
+
+// holdLock takes the lock on file, as another process does; the test lets
+// it go with the release it gives, or at its end.
+func holdLock(t *testing.T, file string) (release func()) {
+	t.Helper()
+	held, err := lockAt(file, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,5 +479,18 @@ func blockLockFile(t *testing.T, file string) {
 	t.Helper()
 	if err := os.MkdirAll(file, 0o700); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// stillWaiting checks, in a synctest bubble, that what sends on done has not
+// ended after a few tries of a lock.
+func stillWaiting[T any](t *testing.T, done <-chan T) {
+	t.Helper()
+	time.Sleep(3 * setupLockWait)
+	synctest.Wait()
+	select {
+	case <-done:
+		t.Fatal("went on while another held the lock")
+	default:
 	}
 }

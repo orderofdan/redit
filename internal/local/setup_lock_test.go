@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
 )
@@ -37,13 +38,7 @@ func TestSetupWaitsForAnother(t *testing.T) {
 			release, _ := s.lockServer(t.Context())
 			got <- release
 		}()
-		time.Sleep(3 * setupLockWait)
-		synctest.Wait()
-		select {
-		case <-got:
-			t.Fatal("went on while the other setup held the lock")
-		default:
-		}
+		stillWaiting(t, got)
 		first()
 		release := <-got
 		if release == nil {
@@ -170,5 +165,155 @@ func TestSetupLockFails(t *testing.T) {
 		want,
 	) {
 		t.Errorf("said %q, want it to start %q", errs.String(), want)
+	}
+}
+
+// holdConfigLock takes the SSH config's lock beside s's key, as another
+// setup changing the config does (holdLock).
+func holdConfigLock(t *testing.T, s aSetup) (release func()) {
+	t.Helper()
+	return holdLock(t, configLockFile(s))
+}
+
+// configLockFile is the SSH config's lock file beside s's key.
+func configLockFile(s aSetup) string {
+	return filepath.Join(filepath.Dir(s.KeyFile), configLock)
+}
+
+// A setup that would change the SSH config waits, saying so, while another
+// setup changes it. When that one changed the config, the waiting one
+// writes nothing, so the other's lines stay; when it left the config as it
+// was, the waiting one goes on and writes its lines (RD-102).
+func TestSetupWaitsForTheConfig(t *testing.T) {
+	for _, changed := range []bool{true, false} {
+		s := configCase(t, "Host a\n")
+		other := holdConfigLock(t, s)
+		synctest.Test(t, func(t *testing.T) {
+			done := make(chan int, 1)
+			go func() { done <- s.Run(t.Context()) }()
+			stillWaiting(t, done)
+			if changed {
+				s.config(t, "Host a\nHost other\n") // the other setup's lines
+			}
+			other()
+			want := exitOK
+			if changed {
+				want = exitFailed
+			}
+			if status := <-done; status != want {
+				t.Errorf("changed %v: status %d", changed, status)
+			}
+		})
+		if !strings.Contains(s.out.String(), output.ConfigWaiting(s.ConfigFile)+"\n") {
+			t.Errorf("changed %v: did not say it waits: %q", changed, s.out.String())
+		}
+		got, _ := readTestFile(s.ConfigFile)
+		switch {
+		case changed && (string(got) != "Host a\nHost other\n" ||
+			s.err.String() != output.ConfigChangedMeanwhile(s.ConfigFile, "web1", false)+"\n"):
+			t.Errorf("changed: the config holds %q, errors %q", got, s.err.String())
+		case !changed && !strings.Contains(string(got), forward):
+			t.Errorf("unchanged: the config holds %q, errors %q", got, s.err.String())
+		}
+	}
+}
+
+// The SSH config's lock is held while ssh -G checks the config and while
+// setup puts it back, and let go once setup ends (RD-102).
+func TestSetupHoldsTheConfigLock(t *testing.T) {
+	t.Parallel()
+	for _, used := range []bool{true, false} {
+		s := configCase(t, "Host a\n")
+		resolve := s.Resolve
+		held := 0
+		s.Resolve = func(ctx context.Context, host string) (string, error) {
+			if _, err := lockAt(configLockFile(s), false); errors.Is(err, errLockHeld) {
+				held++
+			}
+			if !used { // ssh ignores the lines, so setup puts the config back
+				return "\nuser bob\n", nil
+			}
+			return resolve(ctx, host)
+		}
+		s.putConfig = func(file string, content []byte, existed bool) error {
+			if _, err := lockAt(configLockFile(s), false); errors.Is(err, errLockHeld) {
+				held++
+			}
+			return putConfig(file, content, existed)
+		}
+		s.Run(t.Context())
+		if want := 2; !used && held < want || used && held != want {
+			t.Errorf("used %v: the lock was held at %d of the steps", used, held)
+		}
+		release, err := lockAt(configLockFile(s), false)
+		if err != nil {
+			t.Fatalf("used %v: after setup: %v", used, err)
+		}
+		release()
+	}
+}
+
+// Ctrl+C while setup waits for the SSH config stops it with the config as
+// it was, saying whether the server was changed (RD-102).
+func TestSetupStopsWaitingForTheConfig(t *testing.T) {
+	for _, install := range []bool{false, true} {
+		s := configCase(t, "Host a\n")
+		if install { // redit is not on the server yet, so setup installs it first
+			s = newSetup(t, "y\ny\n", &scripted{})
+			key := s.keyText(t)
+			s.server.answers = []string{
+				probeAnswer(core.Sum(key), "", core.DirPrivate),
+				probeAnswer(core.Sum(key), core.Sum(testProgram), core.DirPrivate), // installed
+			}
+			s.config(t, "Host a\n")
+		}
+		holdConfigLock(t, s)
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan int, 1)
+			go func() { done <- s.Run(ctx) }()
+			stillWaiting(t, done)
+			cancel()
+			if status := <-done; status != exitFailed {
+				t.Errorf("install %v: status %d", install, status)
+			}
+		})
+		stopped := output.SetupStopped("web1")
+		if install {
+			stopped = output.SetupStoppedBeforeConfig("web1")
+		}
+		if want := output.ConfigWaiting(
+			s.ConfigFile,
+		) + "\n" + stopped + "\n"; !strings.HasSuffix(
+			s.out.String(),
+			want,
+		) {
+			t.Errorf("install %v: said %q, want it to end %q", install, s.out.String(), want)
+		}
+		if got, _ := readTestFile(s.ConfigFile); string(got) != "Host a\n" {
+			t.Errorf("install %v: the config holds %q", install, got)
+		}
+	}
+}
+
+// An SSH config lock setup cannot take is said, naming it, and the config
+// stays as it was (RD-102).
+func TestSetupConfigLockFails(t *testing.T) {
+	t.Parallel()
+	s := configCase(t, "Host a\n")
+	blockLockFile(t, configLockFile(s))
+	if status := s.Run(t.Context()); status != exitFailed {
+		t.Errorf("status %d", status)
+	}
+	if want := "Problem: setup for web1 could not lock " + configLockFile(
+		s,
+	) + " ("; !strings.HasPrefix(
+		s.err.String(),
+		want,
+	) {
+		t.Errorf("said %q, want it to start %q", s.err.String(), want)
+	}
+	if got, _ := readTestFile(s.ConfigFile); string(got) != "Host a\n" {
+		t.Errorf("the config holds %q", got)
 	}
 }

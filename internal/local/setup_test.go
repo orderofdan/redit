@@ -877,7 +877,7 @@ func TestSetupConfigChanged(t *testing.T) {
 		return s.out.Write(p)
 	})
 	if s.Run(t.Context()) != exitFailed ||
-		s.err.String() != output.ConfigChangedMeanwhile(s.ConfigFile)+"\n" {
+		s.err.String() != output.ConfigChangedMeanwhile(s.ConfigFile, "web1", false)+"\n" {
 		t.Errorf("errors %q", s.err)
 	}
 	if got, _ := readTestFile(s.ConfigFile); string(got) != "Host edited\n" {
@@ -1087,7 +1087,8 @@ func TestSetupConfigChangedAfterWrite(t *testing.T) {
 	}
 }
 
-// Ctrl+C while ssh -G checks the config puts the old one back and says so.
+// Ctrl+C while ssh -G checks the config puts the old one back and says so;
+// the server, already set up, was not changed (RD-102).
 func TestSetupStoppedAtCheck(t *testing.T) {
 	t.Parallel()
 	s := configCase(t, "Host a\n")
@@ -1097,7 +1098,7 @@ func TestSetupStoppedAtCheck(t *testing.T) {
 		return "", context.Canceled
 	}
 	if s.Run(ctx) != exitFailed ||
-		!strings.HasSuffix(s.out.String(), output.SetupStoppedBeforeConfig("web1")+"\n") {
+		!strings.HasSuffix(s.out.String(), output.SetupStopped("web1")+"\n") {
 		t.Errorf("said %q, errors %q", s.out, s.err)
 	}
 	if got, _ := readTestFile(s.ConfigFile); string(got) != "Host a\n" {
