@@ -770,48 +770,46 @@ func putBack(written []*pending) []*WriteError {
 	return failed
 }
 
-// uncreate removes a file WriteAll created, closing it first, as some systems
-// remove no open file; closeAll closing it again changes nothing. A name that
-// no longer leads to the file it made, as when another program moved a file
-// there, is left alone: redit removes only what it made.
+// uncreate removes a file WriteAll created and closes it; closeAll closing
+// it again changes nothing. A name that no longer leads to the file it made,
+// as when another program moved a file there, is left alone: redit removes
+// only what it made.
 //
 // It compares while the file is still open, so its inode cannot be reused by
 // the file found, and looks and removes through its folder opened once, so a
 // folder on the path swapped for a link meanwhile cannot make it remove the
-// same name elsewhere (RD-75). One already gone is as good as removed. The
-// look after a failed removal comes once the file is closed, so a regular
-// file that took its inode by then gets the removal's own error, which keeps
-// its record, rather than ErrNotMade.
+// same name elsewhere (RD-75). One already gone is as good as removed. It
+// keeps the file open until the removal, which on FreeBSD removes the name
+// only while it leads to that file (RD-107).
 func (p *pending) uncreate() error {
+	defer func() { _ = p.f.Close() }() // nothing written by now
 	r, name, err := openFolder(p.file)
 	if err != nil {
-		_ = p.f.Close()
 		return goneIsRemoved(err)
 	}
 	defer r.Close() //nolint:errcheck // a folder only read and removed from.
 	now, err := r.Lstat(name)
-	same := err == nil && os.SameFile(now, p.made)
-	_ = p.f.Close()
 	switch {
 	case err != nil:
 		return goneIsRemoved(err)
-	case !same:
+	case !os.SameFile(now, p.made):
 		return ErrNotMade
 	}
 	if beforeRemove != nil {
 		beforeRemove(p.file)
 	}
-	return removeOnly(r, name, p.made, ErrNotMade)
+	return removeOnly(r, name, p.f, p.made, ErrNotMade)
 }
 
-// removeOnly removes the file made, or seen, from the folder r holds, by its
-// name, never a folder put there (RD-106). When the removal fails and the
-// name leads to something else by then, that is other, which says another file
+// removeOnly removes the file f holds open, made, or seen, from the folder r
+// holds, by its name, never a folder put there (RD-106), and on FreeBSD only
+// while the name leads to f (RD-107). When the removal fails and the name
+// leads to something else by then, that is other, which says another file
 // is at the name; when it leads nowhere, the file is as good as removed. A
 // folder is never the file, even with its inode, which a file closed before
-// its removal, as uncreate's, gives up.
-func removeOnly(r *os.Root, name string, made os.FileInfo, other error) error {
-	err := removeFile(r, name)
+// its removal, as on Windows, gives up.
+func removeOnly(r *os.Root, name string, f openFile, made os.FileInfo, other error) error {
+	err := removeFile(r, name, f)
 	if err == nil {
 		return nil
 	}

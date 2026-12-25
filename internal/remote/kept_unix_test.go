@@ -888,52 +888,59 @@ func TestRemoveInTheFolderLookedAt(t *testing.T) { //nolint:paralleltest // sets
 	checkSwapped(t, moved, decoy)
 }
 
-// An empty folder put at the name between the last look and the removal is
-// left there: removeIfSame and uncreate remove a file, never a folder, and
-// say another file is at the name; a name gone by then is as good as
-// removed (RD-106).
-func TestRemoveLeavesAFolder(t *testing.T) { //nolint:paralleltest // sets beforeRemove.
+// Another program may put something at the name between the last look and
+// the removal. Neither removal removes a folder put there (RD-106), nor, on
+// FreeBSD, another file (RD-107), and both say another file is at the name;
+// on Linux and macOS another file is removed, the gap SECURITY.md states. A
+// name gone by then is as good as removed.
+func TestRemoveWhatIsPutAtTheName(t *testing.T) { //nolint:paralleltest // sets beforeRemove.
 	t.Cleanup(func() { beforeRemove = nil })
-	for _, folder := range []bool{true, false} {
-		putAt := func(file string) {
-			beforeRemove = func(string) {
+	for _, tt := range []struct {
+		name  string
+		put   func(file string) error
+		stays bool
+	}{
+		{"nothing", func(string) error { return nil }, false},
+		{"a folder", func(file string) error { return os.Mkdir(file, 0o700) }, true},
+		{"another file", func(file string) error { return os.WriteFile(file, []byte("theirs"), 0o600) }, removesOnlyTheOpenFile},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			beforeRemove = func(file string) {
 				err := os.Remove(file)
-				if err == nil && folder {
-					err = os.Mkdir(file, 0o700)
+				if err == nil {
+					err = tt.put(file)
 				}
 				if err != nil {
 					t.Error(err)
 				}
 			}
-		}
-		check := func(file string, err, want error) {
-			t.Helper()
-			if !folder {
-				want = nil
+			check := func(file string, err, other error) {
+				t.Helper()
+				if !tt.stays {
+					other = nil
+				}
+				if !errors.Is(err, other) {
+					t.Errorf("error %v, want %v", err, other)
+				}
+				if _, err := os.Lstat(file); (err == nil) != tt.stays {
+					t.Errorf("there %v, want %v", err == nil, tt.stays)
+				}
 			}
-			if !errors.Is(err, want) {
-				t.Errorf("a folder at the name %v: error %v, want %v", folder, err, want)
-			}
-			if info, err := os.Lstat(file); folder && (err != nil || !info.IsDir()) {
-				t.Errorf("the folder put at the name is gone: %v", err)
-			}
-		}
 
-		file := writeTestFile(t, "ne")
-		seen, err := os.Lstat(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		putAt(file)
-		check(file, removeIfSame(file, []byte("ne"), seen), ErrReplaced)
+			file := writeTestFile(t, "ne")
+			seen, err := os.Lstat(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(file, removeIfSame(file, []byte("ne"), seen), ErrReplaced)
 
-		file = newTestFile(t)
-		p, err := create(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		putAt(file)
-		check(file, p.uncreate(), ErrNotMade)
+			file = newTestFile(t)
+			p, err := create(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(file, p.uncreate(), ErrNotMade)
+		})
 	}
 }
 

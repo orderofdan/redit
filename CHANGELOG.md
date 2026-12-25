@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- On FreeBSD, when redit removes a new file again after a failed write, or at R after a crash, it removes it only while its name still leads to the file redit made, in one step, so a file another program puts there meanwhile is left alone.
 - When redit removes a new file again after a failed write, or at R after a crash, it never removes a folder another program put at that name meanwhile.
 - When redit cannot look at a new file the moment it creates it, it leaves the file there, empty, and says so, rather than remove whatever is at that name by then.
 - When redit puts a file back after a failed write, it gives that file its modification time back even if another file was put at its name meanwhile, and leaves the other file's time alone.

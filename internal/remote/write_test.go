@@ -623,11 +623,11 @@ func createdPending(t *testing.T, f *fakeFile) *pending {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer opened.Close() //nolint:errcheck // read only.
 	made, err := opened.Stat()
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.real = keptOpen(t, opened)
 	return &pending{file: file, f: f, created: true, made: made, wrote: slices.Clone(f.content)}
 }
 

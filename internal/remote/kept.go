@@ -500,8 +500,8 @@ func (ed Editor) removeMade(l *keptLook) {
 // folder on the path swapped for a link meanwhile cannot make it remove the
 // same name elsewhere, and holds the file's lock while it does, leaving one
 // another program holds a lock on, as errLocked (RD-75). Unix removes a file
-// that is open; Windows, where redit only builds and tests, may refuse,
-// which RemoveFailed says.
+// that is open, and FreeBSD only while the name leads to it (RD-107);
+// Windows, where redit only builds and tests, closes it first.
 func removeIfSame(file string, held []byte, seen os.FileInfo) error {
 	r, name, err := openFolder(file)
 	if err != nil {
@@ -531,7 +531,7 @@ func removeIfSame(file string, held []byte, seen os.FileInfo) error {
 	if beforeRemove != nil {
 		beforeRemove(file)
 	}
-	return removeOnly(r, name, info, ErrReplaced)
+	return removeOnly(r, name, f, info, ErrReplaced)
 }
 
 // openRegularIn opens a regular file in a root, never a special file, which
