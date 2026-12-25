@@ -797,6 +797,7 @@ func TestWriteProblemNames(t *testing.T) {
 		{fmt.Errorf("%s %w", copyPath, ErrBusy), output.Busy(name, output.CopyStays)},
 		{&UndoneError{Err: full}, output.WriteUndone(name, full)},
 		{&UndoneError{Err: full, Created: true}, output.CreateUndone(name, full)},
+		{&LeftEmptyError{Err: full}, output.CreateLeftEmpty(copyPath, full)},
 		{&CopyError{Folder: "/root/.redit/copies", Err: full}, output.CopyFailed(name, "/root/.redit/copies", full)},
 		{&WriteError{File: copyPath, Kept: "/k", Err: full}, output.WriteFailed(copyPath, "/k", full)},
 		{fmt.Errorf("%s: %w", copyPath, ErrLeadsElsewhere), output.LeadsElsewhere(copyPath, output.CopyStays)},

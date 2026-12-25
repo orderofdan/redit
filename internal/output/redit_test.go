@@ -470,6 +470,13 @@ func TestRedit(t *testing.T) {
 				"Your edited copy stays on your computer. Try again once the cause is fixed.",
 		},
 		{
+			"create left empty",
+			CreateLeftEmpty("/etc/new.conf", diskFull),
+			"Problem: creating /etc/new.conf failed (no space left on device), and redit left it there, empty, " +
+				"since it could not check that it was the file it made. Your edited copy stays on your computer. " +
+				"Look at what is there and remove it if you do not want it, then run redit again.",
+		},
+		{
 			"not put back, created",
 			NotPutBack("/etc/new.conf", "", diskFull),
 			"Problem: redit created /etc/new.conf and could not remove it again (no space left on device), so it holds " +

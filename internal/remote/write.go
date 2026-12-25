@@ -274,7 +274,9 @@ func (e *BatchError) Unwrap() error {
 // by then (O_EXCL, which also refuses a link), with the mode the umask leaves
 // of 0666, as editors give a new file, with an empty copy and a record that
 // says it was made, so a run after a crash knows it (RD-61). Every failure
-// removes it again, and so does putting the files back. A file that is there by then appeared
+// removes it again, and so does putting the files back, except one another
+// program locks, or redit cannot look at, the moment it is made, which is
+// left empty (create). A file that is there by then appeared
 // meanwhile: a link there is refused, and anything else is opened without
 // following a link and is a conflict, even when empty, until the change is
 // Agreed to write over what it holds (prepareChange).
@@ -575,13 +577,14 @@ func create(file string) (*pending, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create %s: %w", file, err)
 	}
-	info, err := f.Stat()
+	info, err := lookAtMade(f)
 	if err != nil {
+		// Without its identity, uncreate cannot tell it from a file another
+		// program put at the name since, so it stays, empty, and the session
+		// ends with a line that says so; a later run opens it as a file that
+		// exists (RD-105).
 		_ = f.Close()
-		_ = os.Remove(
-			file,
-		) // just made, empty; without its identity, not removable through its folder
-		return nil, fmt.Errorf("create %s: %w", file, err)
+		return nil, fmt.Errorf("create %s: %w", file, &LeftEmptyError{Err: err})
 	}
 	if afterCreate != nil {
 		afterCreate(file)
@@ -604,6 +607,9 @@ func create(file string) (*pending, error) {
 // afterCreate is called between create's making a file and locking it; only
 // tests set it, to lock the file as another program could at that moment.
 var afterCreate func(file string)
+
+// lookAtMade looks at the file create made; only tests replace it, to fail.
+var lookAtMade = (*os.File).Stat
 
 // closeAll closes the files. The data is synced or the error is decided; a
 // failed close cannot lose what Sync wrote, so its error adds nothing.
@@ -830,6 +836,19 @@ func (p *pending) unmake() error {
 	}
 	return err
 }
+
+// LeftEmptyError is a file redit made and could not look at, which it left
+// there, empty, since it could not tell it from a file another program put
+// at the name meanwhile (RD-105).
+type LeftEmptyError struct {
+	Err error
+}
+
+func (e *LeftEmptyError) Error() string {
+	return "made and left empty: " + e.Err.Error()
+}
+
+func (e *LeftEmptyError) Unwrap() error { return e.Err }
 
 // ErrNotMade is a created file's name that leads to another file by now,
 // which redit leaves alone.

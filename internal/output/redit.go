@@ -706,6 +706,20 @@ func CreateUndone(file string, err error) string {
 	)
 }
 
+// CreateLeftEmpty says redit made a new file and left it there, empty, since
+// it could not look at it to check that the file at the name was still the
+// one it made (RD-105).
+func CreateLeftEmpty(file string, err error) string {
+	return problem(
+		"creating "+file+" failed ("+reason(
+			err,
+		)+"), and redit left it there, empty, since it could not "+
+			"check that it was the file it made",
+		"Look at what is there and remove it if you do not want it, then run redit again.",
+		CopyStays,
+	)
+}
+
 // WriteUndone says a write failed and the original was put back, so the file
 // is as it was.
 func WriteUndone(file string, err error) string {

@@ -781,6 +781,35 @@ func TestCreateLockedAtOnce(t *testing.T) { //nolint:paralleltest // sets afterC
 	}
 }
 
+// A file redit just created that it cannot look at is left there, empty,
+// since without its identity no removal can tell it from a file another
+// program put at the name meanwhile (RD-105). Not parallel: it sets create's
+// look, which the parallel tests leave as it is.
+func TestCreateLookFails(t *testing.T) { //nolint:paralleltest // sets lookAtMade.
+	file := newTestFile(t)
+	failed := errors.New("look failed")
+	look := lookAtMade
+	lookAtMade = func(*os.File) (os.FileInfo, error) { return nil, failed }
+	t.Cleanup(func() { lookAtMade = look })
+	err := WriteAll(
+		[]Change{{File: file, Content: []byte("N\n"), New: true}},
+		filepath.Join(t.TempDir(), "copies"),
+		nil, nil)
+	if got, want := WriteProblem(
+		file,
+		"new",
+		err,
+	), output.CreateLeftEmpty(
+		file,
+		failed,
+	); got != want {
+		t.Errorf("said %q, want %q", got, want)
+	}
+	if got := readTestFile(t, file); got != "" {
+		t.Errorf("the file holds %q, want it left empty", got)
+	}
+}
+
 // Waiting on a locked file that exists creates no New file of the session,
 // rather than making and removing it at every try (RD-62). Not parallel, as
 // TestCreateLockedAtOnce.

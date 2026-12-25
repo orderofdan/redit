@@ -151,6 +151,7 @@ func WriteProblem(file, name string, err error) string {
 	var copyErr *CopyError
 	var folderGone *FolderGoneError
 	var lockErr *LockError
+	var leftEmpty *LeftEmptyError
 	// A write's own failures come first: they can wrap a permission error
 	// too, but only one at the open means redit never touched the file.
 	switch {
@@ -172,6 +173,8 @@ func WriteProblem(file, name string, err error) string {
 		return output.WriteUndone(name, undone.Err)
 	case errors.As(err, &copyErr):
 		return output.CopyFailed(name, copyErr.Folder, copyErr.Err)
+	case errors.As(err, &leftEmpty):
+		return output.CreateLeftEmpty(file, leftEmpty.Err)
 	default:
 		return fileProblemAs(file, name, err, output.CopyStays)
 	}

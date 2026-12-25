@@ -6,6 +6,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ### Added
 
+- When redit cannot look at a new file the moment it creates it, it leaves the file there, empty, and says so, rather than remove whatever is at that name by then.
 - When redit puts a file back after a failed write, it gives that file its modification time back even if another file was put at its name meanwhile, and leaves the other file's time alone.
 - Two redit-local setup runs for different servers no longer risk writing over each other's lines in your SSH config: the second waits, saying so, while the first changes it, and then asks you to run it again rather than write over the first one's lines.
 - Two redit-local setup runs for the same server no longer both give it a key: the second waits, saying so, until the first ends.
