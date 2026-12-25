@@ -465,3 +465,12 @@ func holdSetupLock(t *testing.T, keyFile, host string) (release func()) {
 	t.Cleanup(release)
 	return release
 }
+
+// blockLockFile puts a folder where a lock file goes, which no system opens
+// as a file, so taking the lock fails.
+func blockLockFile(t *testing.T, file string) {
+	t.Helper()
+	if err := os.MkdirAll(file, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}

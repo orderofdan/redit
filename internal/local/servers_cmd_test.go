@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
 	"github.com/orderofdan/redit/internal/proto"
+	"github.com/orderofdan/redit/internal/testutil"
 )
 
 // serversFor is redit-local servers on folder, with answers to its
@@ -262,5 +264,105 @@ func TestServersCommand(t *testing.T) { // not parallel: it sets the folders' va
 	if status := Main([]string{"servers"}, strings.NewReader(""), &out, &errs); status != exitOK ||
 		out.String() != output.Servers(serverKeysFolder(keyFile), nil)[0]+"\n" {
 		t.Errorf("status %d, said %q, %q", status, out.String(), errs.String())
+	}
+}
+
+// servers remove refuses, asking nothing and removing nothing, while a
+// setup for the server, in any letter case, runs (RD-101).
+func TestServersRemoveRefusedDuringSetup(t *testing.T) {
+	t.Parallel()
+	folder, web1 := serversFixture(t)
+	holdSetupLock(t, filepath.Join(filepath.Dir(folder), "key"), "WEB1")
+	c, out, errs := serversFor(t, folder, "y\n")
+	if status := c.run(
+		t.Context(),
+		[]string{"remove", "web1"},
+	); status != exitFailed ||
+		out.Len() > 0 ||
+		errs.String() != output.ServerLockHeld("web1")+"\n" {
+		t.Errorf("status %d, said %q and %q", status, out.String(), errs.String())
+	}
+	for _, file := range web1 {
+		if _, err := os.Lstat(file); err != nil {
+			t.Errorf("%s: %v", file, err)
+		}
+	}
+}
+
+// While servers remove asks, it holds the server's setup lock, so a setup
+// started meanwhile waits; it lets the lock go once it ends (RD-101).
+func TestServersRemoveHoldsTheLock(t *testing.T) {
+	t.Parallel()
+	folder, _ := serversFixture(t)
+	answers, typed := io.Pipe()
+	t.Cleanup(func() { _ = typed.Close() })
+	var out testutil.Buffer
+	c := serversCmd{asker: newAsker("servers", answers, &out, new(bytes.Buffer)), folder: folder}
+	t.Cleanup(c.reader.stop)
+	done := make(chan int, 1)
+	go func() { done <- c.run(t.Context(), []string{"remove", "web1"}) }()
+	// Polled: nothing signals when the question has been said.
+	if !testutil.Eventually(
+		10*time.Second,
+		func() bool { return strings.Contains(out.String(), output.Ask()) },
+	) {
+		t.Fatalf("never asked; said %q", out.String())
+	}
+	// A setup for the server started now waits; stopped at once, it says so
+	// and gives up, so the test never waits.
+	stopped, cancel := context.WithCancel(t.Context())
+	cancel()
+	var said strings.Builder
+	setup := &Setup{Host: "WEB1", KeyFile: filepath.Join(filepath.Dir(folder), "key"), Out: &said}
+	if release, ok := setup.lockServer(stopped); ok {
+		release()
+		t.Error("a setup during the question took the lock")
+	}
+	if want := output.SetupWaiting(
+		"WEB1",
+	) + "\n" + output.SetupStopped(
+		"WEB1",
+	) + "\n"; said.String() != want {
+		t.Errorf("the setup said %q, want %q", said.String(), want)
+	}
+	lock := setupLockFile(folder, "web1")
+	_, _ = typed.Write([]byte("y\n"))
+	if status := <-done; status != exitOK {
+		t.Errorf("status %d", status)
+	}
+	release, err := lockAt(lock, false)
+	if err != nil {
+		t.Fatalf("after remove: %v", err)
+	}
+	release()
+}
+
+// A setup lock servers remove cannot take is said, naming it, and nothing
+// is removed (RD-101).
+func TestServersRemoveLockFails(t *testing.T) {
+	t.Parallel()
+	folder, web1 := serversFixture(t)
+	lock := setupLockFile(folder, "web1")
+	blockLockFile(t, lock)
+	c, out, errs := serversFor(t, folder, "y\n")
+	want := "Problem: redit-local could not lock " + lock + " ("
+	if status := c.run(
+		t.Context(),
+		[]string{"remove", "web1"},
+	); status != exitFailed ||
+		out.Len() > 0 ||
+		!strings.HasPrefix(errs.String(), want) {
+		t.Errorf(
+			"status %d, said %q and %q, want it to start %q",
+			status,
+			out.String(),
+			errs.String(),
+			want,
+		)
+	}
+	for _, file := range web1 {
+		if _, err := os.Lstat(file); err != nil {
+			t.Errorf("%s went: %v", file, err)
+		}
 	}
 }

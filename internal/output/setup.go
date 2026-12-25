@@ -80,20 +80,31 @@ func SetupStopped(host string) string {
 	return "Cancelled: setup for " + host + " stopped; nothing was changed on " + host + " or in your SSH config."
 }
 
-// SetupWaiting says setup waits for another setup for the same server to
-// end (RD-100).
+// lockHolders says what holds a server's setup lock: another setup for it,
+// or redit-local servers remove (RD-100, RD-101).
+func lockHolders(host string) string {
+	return "a redit-local setup or servers remove for " + host + " is running"
+}
+
+// lockNotTaken is the next step when a lock file cannot be taken, before
+// running the command again.
+func lockNotTaken(command string) string {
+	return "Check that the folder is yours and you can write to it, then run " + command + " again."
+}
+
+// SetupWaiting says setup waits for another setup for the same server, or
+// a servers remove, to end (RD-100).
 func SetupWaiting(host string) string {
-	return "Waiting: another redit-local setup for " + host + " is running; this one goes on when it ends, " +
-		"or press Ctrl+C to stop it."
+	return "Waiting: " + lockHolders(
+		host,
+	) + "; this setup goes on when it ends, or press Ctrl+C to stop it."
 }
 
 // SetupLockFailed says setup could not take the lock that keeps a second
 // setup for the same server waiting (RD-100).
 func SetupLockFailed(host, file string, err error) string {
-	return problem(
-		"setup for "+host+" could not lock "+file+" ("+reason(err)+")",
-		"Check that the folder is yours and you can write to it, then run redit-local setup "+host+" again.",
-	)
+	return problem("setup for "+host+" could not lock "+file+" ("+reason(err)+")",
+		lockNotTaken("redit-local setup "+host))
 }
 
 // SetupStoppedBeforeConfig says setup was stopped after the server's changes

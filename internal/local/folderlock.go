@@ -35,6 +35,15 @@ func (e *lockError) Error() string { return "lock " + e.file + ": " + e.err.Erro
 
 func (e *lockError) Unwrap() error { return e.err }
 
+// lockCause is the cause of a lockError, for a line that names the file
+// itself; any other error as it is.
+func lockCause(err error) error {
+	if le, ok := errors.AsType[*lockError](err); ok {
+		return le.err
+	}
+	return err
+}
+
 // lockSessions takes the lock named in the sessions folder root, making the
 // folder, private to the user, when it is not there (lockAt).
 func lockSessions(root, name string, wait bool) (func(), error) {

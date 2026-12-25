@@ -92,6 +92,20 @@ func TestServersRemoveLines(t *testing.T) {
 				"yours, then run redit-local servers remove web1 again.",
 		},
 		{
+			"setup running",
+			ServerLockHeld("web1"),
+			"Problem: a redit-local setup or servers remove for web1 is running, so nothing was removed and " +
+				"web1 can still open files on this computer. Let it finish, or stop it with Ctrl+C in its " +
+				"terminal, then run redit-local servers remove web1 again.",
+		},
+		{
+			"lock failed",
+			ServerLockFailed("web1", `C:\k\.setup-ab.lock`, denied),
+			`Problem: redit-local could not lock C:\k\.setup-ab.lock (access is denied), so nothing was removed ` +
+				"and web1 can still open files on this computer. Check that the folder is yours and you can write " +
+				"to it, then run redit-local servers remove web1 again.",
+		},
+		{
 			"not kept",
 			ServerNotKept("web9"),
 			"Problem: this computer keeps no key for web9. Run redit-local servers to list the servers this " +

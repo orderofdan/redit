@@ -323,8 +323,8 @@ func TestSetup(t *testing.T) {
 		{
 			"waiting",
 			SetupWaiting("web1"),
-			"Waiting: another redit-local setup for web1 is running; this one goes on when it ends, or press " +
-				"Ctrl+C to stop it.",
+			"Waiting: a redit-local setup or servers remove for web1 is running; this setup goes on when it " +
+				"ends, or press Ctrl+C to stop it.",
 		},
 		{
 			"lock failed",

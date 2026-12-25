@@ -309,9 +309,7 @@ func (s *Setup) lockServer(ctx context.Context) (func(), bool) {
 		}
 		release, err = lockAt(file, false)
 	}
-	if le, ok := errors.AsType[*lockError](err); ok {
-		err = le.err // the line names the file
-	}
+	err = lockCause(err) // the line names the file
 	if err != nil {
 		return nil, s.fail(output.SetupLockFailed(s.Host, file, err))
 	}

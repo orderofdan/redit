@@ -159,9 +159,7 @@ func TestSetupLockFails(t *testing.T) {
 	t.Parallel()
 	keyFile := filepath.Join(t.TempDir(), "redit", "key")
 	file := setupLockFile(serverKeysFolder(keyFile), "web1")
-	if err := os.MkdirAll(file, 0o700); err != nil { // a folder where the lock file goes
-		t.Fatal(err)
-	}
+	blockLockFile(t, file)
 	var errs strings.Builder
 	s := &Setup{Host: "web1", KeyFile: keyFile, Out: new(strings.Builder), Errors: &errs}
 	if _, ok := s.lockServer(t.Context()); ok {

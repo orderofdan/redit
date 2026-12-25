@@ -64,9 +64,23 @@ func (c serversCmd) run(ctx context.Context, args []string) int {
 	return c.remove(ctx, kept[i])
 }
 
-// remove deletes a server's keys once the user agrees; a key already gone
-// counts as removed.
+// remove deletes a server's keys once the user agrees, holding the
+// server's setup lock; a key already gone counts as removed.
 func (c serversCmd) remove(ctx context.Context, s keptServer) int {
+	// Not while a setup for the server runs, which may have kept a key it is
+	// about to install; and a setup started meanwhile waits (RD-101). The keys
+	// were listed just before: a setup keeps its key only before it installs
+	// it over ssh, so none can keep one and end in between.
+	lock := setupLockFile(c.folder, s.shown.Host)
+	release, err := lockAt(lock, false)
+	err = lockCause(err) // the line names the file
+	switch {
+	case errors.Is(err, errLockHeld):
+		return sayProblem(c.errs, output.ServerLockHeld(s.shown.Host))
+	case err != nil:
+		return sayProblem(c.errs, output.ServerLockFailed(s.shown.Host, lock, err))
+	}
+	defer release()
 	if status, ok := c.agree(ctx, output.ChangeRemoveServer(s.shown)); !ok {
 		return status
 	}

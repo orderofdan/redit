@@ -88,16 +88,44 @@ func ServerPartlyRemoved(host string, removed, total int) string {
 	) + " keys for " + host + "."
 }
 
+// stillOpens says what a key that was not removed lets host do.
+func stillOpens(host string) string {
+	return host + " can still open files on this computer"
+}
+
+// removeAgain is the command that tries the removal again.
+func removeAgain(host string) string {
+	return "redit-local servers remove " + host
+}
+
 // ServerKeyNotRemoved says a server's key file could not be removed, and
 // whether the server can still open files with it.
 func ServerKeyNotRemoved(host, file string, usable bool, err error) string {
 	what := "redit-local could not remove " + file + " (" + reason(err) + ")"
 	if usable {
-		what += ", so " + host + " can still open files on this computer"
+		what += ", so " + stillOpens(host)
 	}
+	return problem(what, "Check that the file is yours, then run "+removeAgain(host)+" again.")
+}
+
+// ServerLockHeld says servers remove removed nothing, as a setup for the
+// same server, or another servers remove, holds its setup lock (RD-101).
+func ServerLockHeld(host string) string {
 	return problem(
-		what,
-		"Check that the file is yours, then run redit-local servers remove "+host+" again.",
+		lockHolders(host)+", so nothing was removed and "+stillOpens(host),
+		"Let it finish, or stop it with Ctrl+C in its terminal, then run "+removeAgain(
+			host,
+		)+" again.",
+	)
+}
+
+// ServerLockFailed says servers remove could not take the server's setup
+// lock, so it removed nothing (RD-101).
+func ServerLockFailed(host, file string, err error) string {
+	return problem(
+		"redit-local could not lock "+file+" ("+reason(err)+"), so nothing was removed and "+
+			stillOpens(host),
+		lockNotTaken(removeAgain(host)),
 	)
 }
 
