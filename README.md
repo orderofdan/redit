@@ -92,7 +92,7 @@ Run `redit-local stop`, run the line from Installing again, and start the helper
 
 ## Working on redit
 
-You need Go 1.27 or later (the module fetches go1.27.5 by itself), Git, and Node.js for the task tracker. Run `go run ./internal/dev setup` once after cloning: it enables the git hooks in `.githooks` and builds the pinned tools. Work is tracked with Backlog.md, which `scripts/backlog` installs inside this repo on first use: `scripts/backlog task list --plain`.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to report a problem, how to set up and run the checks, and what a pull request must meet.
 
 To build `redit-local` with the `redit` it installs on servers inside it, run `go run ./internal/dev dist`; the result is `dist/redit-local`, which you run wherever this README says `redit-local`. `go run ./internal/dev dist darwin/arm64` builds it for another system, and `go run ./internal/dev dist all` for the six systems a release holds, with a `SHA256SUMS` file to check them.
 
