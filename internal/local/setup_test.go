@@ -87,6 +87,17 @@ func (s aSetup) serverKeyText(t *testing.T) []byte {
 	return []byte(proto.KeyText(key))
 }
 
+// onceWritten makes ssh -G answer as check does once setup's lines are in the
+// config, and before that, when setup looks for a forward elsewhere, find none.
+func (s *Setup) onceWritten(check func(context.Context, string) (string, error)) {
+	s.Resolve = func(ctx context.Context, host string) (string, error) {
+		if config, _ := readTestFile(s.ConfigFile); !core.HasHostBlock(string(config), host) {
+			return "\nuser bob\n", nil
+		}
+		return check(ctx, host)
+	}
+}
+
 // config writes the SSH config the setup starts from.
 func (s aSetup) config(t *testing.T, text string) {
 	t.Helper()
@@ -770,6 +781,50 @@ func TestDoctorHostTaggedConfig(t *testing.T) {
 	}
 }
 
+// Without a block of setup's in the config, a forward ssh already makes to the
+// right port is enough, unless an ssh that knows tags would not skip it for
+// redit-local ssh; a block of setup's is kept up to date all the same.
+func TestSetupForwardElsewhere(t *testing.T) {
+	t.Parallel()
+	const none = "\nuser bob\n"
+	hostForm, _, _ := core.SetHostBlock("", "web1", []string{forward}, false)
+	for _, tt := range []struct {
+		name, config, plain, tagged string
+		plainErr, taggedErr         error
+		version                     string
+		ready                       bool
+	}{
+		{name: "skipped with the tag", plain: forwardTo(23348), tagged: none, version: "OpenSSH_10.3p1", ready: true},
+		{name: "ssh without tags", plain: forwardTo(23348), version: "OpenSSH_8.1p1", ready: true},
+		{name: "not skipped with the tag", plain: forwardTo(23348), tagged: forwardTo(23348), version: "OpenSSH_10.3p1"},
+		{name: "another port", plain: forwardTo(1), tagged: none, version: "OpenSSH_10.3p1"},
+		{name: "no forward", plain: none, tagged: none, version: "OpenSSH_10.3p1"},
+		{name: "ssh -G fails", plainErr: errors.New("no"), version: "OpenSSH_10.3p1"},
+		{name: "ssh -G fails with the tag", plain: forwardTo(23348), taggedErr: errors.New("no"), version: "OpenSSH_10.3p1"},
+		{name: "setup's older block", config: hostForm, plain: forwardTo(23348), tagged: none, version: "OpenSSH_10.3p1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := configCase(t, tt.config)
+			s.Check = true // says the change setup would offer
+			s.SSHVersions = func(context.Context) ([]string, error) { return []string{tt.version}, nil }
+			s.Resolve = func(context.Context, string) (string, error) { return tt.plain, tt.plainErr }
+			s.ResolveTagged = func(context.Context, string) (string, error) { return tt.tagged, tt.taggedErr }
+			status := s.Run(t.Context())
+			offered := strings.Contains(s.out.String(), output.ChangeConfig(
+				s.ConfigFile,
+				"web1",
+				[]string{core.HostHeader("web1", true), forward},
+				tt.config != "",
+				true,
+			))
+			if (status == exitOK) != tt.ready || offered == tt.ready {
+				t.Errorf("status %d, said %q, errors %q", status, s.out, s.err)
+			}
+		})
+	}
+}
+
 // A config already in the Match form, with another change agreed, here
 // replacing redit, ends with the Done line that names redit-local ssh.
 func TestSetupDoneWithMatchForm(t *testing.T) {
@@ -932,7 +987,7 @@ func TestSetupKeepsCopy(t *testing.T) {
 	t.Parallel()
 	s := configCase(t, "Host a\n")
 	resolve := s.Resolve
-	s.Resolve = func(ctx context.Context, host string) (string, error) {
+	s.onceWritten(func(ctx context.Context, host string) (string, error) {
 		copies, _ := filepath.Glob(
 			filepath.Join(filepath.Dir(s.KeyFile), "ssh-config-before-setup-*"),
 		)
@@ -940,7 +995,7 @@ func TestSetupKeepsCopy(t *testing.T) {
 			t.Errorf("copies %v holding %q", copies, held)
 		}
 		return resolve(ctx, host)
-	}
+	})
 	if s.Run(t.Context()) != exitOK {
 		t.Errorf("errors %q", s.err)
 	}
@@ -1049,12 +1104,12 @@ func TestSetupConfigChangedAfterWrite(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			why := output.WhyNotUsed("web1")
-			s.Resolve = func(context.Context, string) (string, error) {
+			s.onceWritten(func(context.Context, string) (string, error) {
 				if tt.stop {
 					cancel()
 				}
 				return "host web1\n", nil // no forward: put back
-			}
+			})
 			if tt.stop {
 				why = output.WhyStopped
 			}
@@ -1093,10 +1148,10 @@ func TestSetupStoppedAtCheck(t *testing.T) {
 	t.Parallel()
 	s := configCase(t, "Host a\n")
 	ctx, cancel := context.WithCancel(t.Context())
-	s.Resolve = func(context.Context, string) (string, error) {
+	s.onceWritten(func(context.Context, string) (string, error) {
 		cancel()
 		return "", context.Canceled
-	}
+	})
 	if s.Run(ctx) != exitFailed ||
 		!strings.HasSuffix(s.out.String(), output.SetupStopped("web1")+"\n") {
 		t.Errorf("said %q, errors %q", s.out, s.err)
