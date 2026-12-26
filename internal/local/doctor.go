@@ -281,16 +281,16 @@ func (d *Doctor) otherServers(hosts []string) []string {
 }
 
 // forward checks that ssh forwards this computer's socket on host to the port,
-// and gives whether it said anything: with no forward, a host without setup's
-// lines in the SSH config is left out, as its key alone does not say the user
-// still wants one.
+// and gives whether it said anything: a host without setup's lines in the SSH
+// config is left out when ssh makes no forward or cannot read its settings, as
+// its key alone does not say the user still wants one.
 func (d *Doctor) forward(ctx context.Context, host string, port int, lines bool) bool {
 	resolved, err := d.Resolve(ctx, host)
 	f, ok := forwardFor(resolved, d.Name)
 	switch {
 	case ctx.Err() != nil:
 		return false
-	case err != nil:
+	case err != nil && lines:
 		d.problem(output.ResolveFailed(host, sshSaid(err)))
 	case ok && f.Port == port:
 		d.say(output.DoctorForward(host, port))

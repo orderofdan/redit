@@ -59,8 +59,8 @@ func forwardTo(port int) string {
 
 // A server this computer keeps a key for, without setup's lines in the SSH
 // config, is checked when ssh forwards the socket there, as through a file the
-// config includes, and left out when it does not; one with setup's lines, in
-// any letter case, is said once.
+// config includes, and left out when it does not or ssh -G fails; one with
+// setup's lines, in any letter case, is said once.
 func TestDoctorForwardElsewhere(t *testing.T) {
 	t.Parallel()
 	block, _, _ := core.SetHostBlock("", "WEB1", []string{forward}, false)
@@ -72,7 +72,7 @@ func TestDoctorForwardElsewhere(t *testing.T) {
 		{"forwarded", "", forwardTo(23348), nil, output.DoctorForward("web1", 23348), ""},
 		{"another port", "", forwardTo(1), nil, "", output.DoctorNoForward("web1", 23348)},
 		{"not forwarded", "", "\nuser bob\n", nil, "", "no servers"},
-		{"ssh -G fails", "", "", errors.New("no"), "", output.ResolveFailed("web1", "")},
+		{"ssh -G fails", "", "", errors.New("no"), "", "no servers"},
 		{"setup's lines too", block, forwardTo(23348), nil, output.DoctorForward("WEB1", 23348), ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -103,14 +103,14 @@ func TestDoctorForwardElsewhere(t *testing.T) {
 }
 
 // A folder of server keys that cannot be listed is a problem, and the servers
-// with setup's lines are still checked.
+// with setup's lines are still checked. Every system refuses a NUL in a path,
+// where Windows takes a file in the folder's place for no folder.
 func TestDoctorServerKeysNotListed(t *testing.T) {
 	t.Parallel()
 	d := doctorFor(t, 1, nil, forwardTo(1))
-	folder := serverKeysFolder(d.KeyFile)
-	writeFiles(t, map[string]string{folder: "a file, not a folder"})
+	d.KeyFile = "a\x00b/key"
 	d.forwards(t.Context(), 1)
-	if !strings.HasPrefix(d.errs.String(), "Problem: redit-local could not list "+folder+" (") ||
+	if !strings.HasPrefix(d.errs.String(), "Problem: redit-local could not list ") ||
 		d.out.String() != output.DoctorForward("web1", 1)+"\n" {
 		t.Errorf("said %q, problems %q", d.out.String(), d.errs.String())
 	}
