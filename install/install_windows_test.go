@@ -69,6 +69,9 @@ func (r release) powerShellScript(t *testing.T, shell, local, script string) str
 		"LOCALAPPDATA=" + local, "TMP=" + tmp, "TEMP=" + tmp,
 		// PowerShell 7 checks for updates and sends telemetry at start.
 		"POWERSHELL_TELEMETRY_OPTOUT=1", "POWERSHELL_UPDATECHECK=Off",
+		// Without the folders of a redit-local installed on this computer,
+		// so the session finds only the one the script installs (RD-114).
+		"PATH=" + r.bin + string(os.PathListSeparator) + pathWithout("redit-local.exe"),
 	}
 	if modules := pwshModulePath(); shell == "powershell.exe" && modules != "" {
 		// As when started from PowerShell 7, which hands it 7's module
@@ -242,4 +245,16 @@ func TestPowerShellCutShort(t *testing.T) {
 			empty(t, local)
 		})
 	}
+}
+
+// pathWithout is this process's PATH without the folders that hold program.
+func pathWithout(program string) string {
+	var kept []string
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		//nolint:gosec // G703: only looks whether this process's own PATH folder holds the program.
+		if _, err := os.Stat(filepath.Join(dir, program)); err != nil {
+			kept = append(kept, dir)
+		}
+	}
+	return strings.Join(kept, string(os.PathListSeparator))
 }
