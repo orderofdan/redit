@@ -147,14 +147,15 @@ func RunDoctorHost(ctx context.Context, host string, out, errs io.Writer) int {
 // the settings name none; it says why when it cannot.
 func setupFor(host string, in io.Reader, out, errs io.Writer, chooseEditor bool) (*Setup, bool) {
 	s := &Setup{
-		Host:        host,
-		Server:      SSH{Host: host, Errors: errs},
-		Resolve:     ResolveWithSSH,
-		SSHVersions: SSHVersionsWithSSH,
-		Answers:     bufio.NewReader(in),
-		Out:         out,
-		Errors:      errs,
-		Name:        computerName(),
+		Host:          host,
+		Server:        SSH{Host: host, Errors: errs},
+		Resolve:       ResolveWithSSH,
+		ResolveTagged: ResolveTaggedWithSSH,
+		SSHVersions:   SSHVersionsWithSSH,
+		Answers:       bufio.NewReader(in),
+		Out:           out,
+		Errors:        errs,
+		Name:          computerName(),
 	}
 	f, err := localFiles()
 	if err == nil {

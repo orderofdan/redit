@@ -6,6 +6,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/orderofdan/redit/internal/core"
 	"github.com/orderofdan/redit/internal/output"
@@ -16,8 +18,8 @@ import (
 // check, OK or a problem with how to fix it, without changing anything: the
 // settings, the editor, this computer's key, how many sessions are kept,
 // redit-local run answering on the port, whether redit-local run starts at login as login on would set it up
-// now, and, for each server setup wrote into the SSH config, that ssh
-// forwards this computer's socket there to the port.
+// now, and, for each server set up, that ssh forwards this computer's socket
+// there to the port.
 type Doctor struct {
 	SettingsFile string
 	KeyFile      string
@@ -232,8 +234,10 @@ func (d *Doctor) notRunning(ctx context.Context, port int, key []byte) {
 	}
 }
 
-// forwards checks, for each server with setup's lines in the SSH config,
-// that ssh forwards this computer's socket there to the port.
+// forwards checks, for each server with setup's lines in the SSH config, and
+// each other one setup made a key for that ssh forwards this computer's
+// socket to, such as through lines in a file the config includes, that the
+// forward leads to the port.
 func (d *Doctor) forwards(ctx context.Context, port int) {
 	config, err := os.ReadFile(d.ConfigFile)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -241,30 +245,61 @@ func (d *Doctor) forwards(ctx context.Context, port int) {
 		return
 	}
 	hosts := core.SetupHosts(string(config))
-	if len(hosts) == 0 {
-		d.problem(output.DoctorNoServers(d.ConfigFile))
-		return
-	}
 	tagged := tagsWork(ctx, d.SSHVersions)
 	for _, host := range hosts {
 		if !tagged && core.HasTaggedBlock(string(config), host) {
 			d.problem(output.ConfigNeedsNewerSSH(d.ConfigFile, host))
 			continue
 		}
-		resolved, err := d.Resolve(ctx, host)
-		switch {
-		case ctx.Err() != nil:
-			return
-		case err != nil:
-			d.problem(output.ResolveFailed(host, sshSaid(err)))
-			continue
-		}
-		if f, ok := forwardFor(resolved, d.Name); ok && f.Port == port {
-			d.say(output.DoctorForward(host, port))
-		} else {
-			d.problem(output.DoctorNoForward(host, port))
+		d.forward(ctx, host, port, true)
+	}
+	found := len(hosts) > 0
+	for _, host := range d.otherServers(hosts) {
+		found = d.forward(ctx, host, port, false) || found
+	}
+	if !found && ctx.Err() == nil {
+		d.problem(output.DoctorNoServers(d.ConfigFile))
+	}
+}
+
+// otherServers lists the servers this computer keeps keys for that are not in
+// hosts, in any letter case, as ssh matches setup's lines.
+func (d *Doctor) otherServers(hosts []string) []string {
+	folder := serverKeysFolder(d.KeyFile)
+	kept, err := keptServers(folder)
+	if err != nil {
+		d.problem(output.FolderNotListed(folder, err))
+	}
+	var others []string
+	for _, s := range kept {
+		host := s.shown.Host
+		if !slices.ContainsFunc(hosts, func(h string) bool { return strings.EqualFold(h, host) }) {
+			others = append(others, host)
 		}
 	}
+	return others
+}
+
+// forward checks that ssh forwards this computer's socket on host to the port,
+// and gives whether it said anything: with no forward, a host without setup's
+// lines in the SSH config is left out, as its key alone does not say the user
+// still wants one.
+func (d *Doctor) forward(ctx context.Context, host string, port int, lines bool) bool {
+	resolved, err := d.Resolve(ctx, host)
+	f, ok := forwardFor(resolved, d.Name)
+	switch {
+	case ctx.Err() != nil:
+		return false
+	case err != nil:
+		d.problem(output.ResolveFailed(host, sshSaid(err)))
+	case ok && f.Port == port:
+		d.say(output.DoctorForward(host, port))
+	case ok || lines:
+		d.problem(output.DoctorNoForward(host, port))
+	default:
+		return false
+	}
+	return true
 }
 
 func (d *Doctor) say(line string) {

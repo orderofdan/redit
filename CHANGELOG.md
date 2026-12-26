@@ -7,6 +7,7 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 ### Changed
 
 - Redit's lines and docs spell the application's name Redit; commands such as `redit FILE` and `redit-local setup` stay in lower case.
+- `redit-local setup` and `redit-local doctor` accept setup's SSH config lines wherever ssh finds them, such as in a file your SSH config includes or in one block for several servers, instead of only in `~/.ssh/config`.
 
 ## [0.1.0] - 2026-12-25
 

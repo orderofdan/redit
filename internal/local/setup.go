@@ -33,6 +33,8 @@ type Setup struct {
 	ConfigFile string // the user's SSH config
 	Server     Server
 	Resolve    func(ctx context.Context, host string) (string, error) // what ssh -G HOST prints
+	// ResolveTagged is Resolve with the tag of redit-local ssh.
+	ResolveTagged func(ctx context.Context, host string) (string, error)
 	// SSHVersions is what ssh -V prints for each ssh on this computer;
 	// without it, or with one older than 9.4, setup writes the Host form of
 	// its lines (core.HostHeader).
@@ -97,6 +99,7 @@ func (s *Setup) Run(ctx context.Context) int {
 	if !ok {
 		return exitFailed
 	}
+	config.changed = config.changed && !s.forwardElsewhere(ctx, config)
 	s.checkForward(ctx, config)
 	install := s.planServer(ctx, probe, keyText, program)
 	config.agreed = config.changed && s.ask(ctx, config.question, true)
@@ -768,6 +771,29 @@ func (s *Setup) fail(line string) bool {
 	return false
 }
 
+// forwardElsewhere says whether ssh already forwards the socket through lines
+// other than a block of setup's in the SSH config, such as ones the user moved
+// to a file it includes, or wrote for several servers, so setup need not add
+// its own. A block of setup's in the config is still kept up to date, and with
+// an ssh that knows tags, lines redit-local ssh cannot skip do not count, since
+// it sends the user back to setup for ones it can.
+func (s *Setup) forwardElsewhere(ctx context.Context, c configChange) bool {
+	if core.HasHostBlock(c.old, s.Host) {
+		return false
+	}
+	resolved, err := s.Resolve(ctx, s.Host)
+	want := core.Forward{Socket: c.socket, Port: s.Port}
+	if err != nil || !slices.Contains(core.Forwards(resolved), want) {
+		return false
+	}
+	if !c.tagged {
+		return true
+	}
+	resolved, err = s.ResolveTagged(ctx, s.Host)
+	_, still := forwardFor(resolved, s.Name)
+	return err == nil && !still
+}
+
 // checkForward checks, when setup's block for the host is already in the SSH
 // config, that ssh still forwards the socket, as another program may have
 // changed the config since so that ssh ignores the block; setup then ends
@@ -969,6 +995,11 @@ func sshVersion(ctx context.Context, program string) (string, error) {
 // an SSHError with ssh's own last line.
 func ResolveWithSSH(ctx context.Context, host string) (string, error) {
 	return resolveSSH(ctx, "ssh", host, nil)
+}
+
+// ResolveTaggedWithSSH is ResolveWithSSH for a connection of redit-local ssh.
+func ResolveTaggedWithSSH(ctx context.Context, host string) (string, error) {
+	return resolveSSH(ctx, "ssh", host, []string{"-P", core.SSHTag})
 }
 
 // resolveSSH is what program -G prints for host with the ssh options given

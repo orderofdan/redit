@@ -50,8 +50,17 @@ func TestEditThroughSSHD(t *testing.T) {
 		t.Fatal(err)
 	}
 	setup := Setup{
-		Host: testHost, Name: name, Port: freePort(t), KeyFile: keyFile, ConfigFile: srv.config,
-		Server: SSH{Host: testHost}, Resolve: ResolveWithSSH, SSHVersions: SSHVersionsWithSSH,
+		Host:       testHost,
+		Name:       name,
+		Port:       freePort(t),
+		KeyFile:    keyFile,
+		ConfigFile: srv.config,
+		Server: SSH{
+			Host: testHost,
+		},
+		Resolve:       ResolveWithSSH,
+		ResolveTagged: ResolveTaggedWithSSH,
+		SSHVersions:   SSHVersionsWithSSH,
 	}
 	tagged := tagsWork(t.Context(), SSHVersionsWithSSH)
 	wantAllDone(t, testHost, 5, runSetup(t, setup, strings.Repeat("y\n", 5), redit), tagged)

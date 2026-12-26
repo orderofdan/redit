@@ -57,6 +57,65 @@ func forwardTo(port int) string {
 	return "\nremoteforward /run/user/1000/redit-pc.sock [127.0.0.1]:" + strconv.Itoa(port) + "\n"
 }
 
+// A server this computer keeps a key for, without setup's lines in the SSH
+// config, is checked when ssh forwards the socket there, as through a file the
+// config includes, and left out when it does not; one with setup's lines, in
+// any letter case, is said once.
+func TestDoctorForwardElsewhere(t *testing.T) {
+	t.Parallel()
+	block, _, _ := core.SetHostBlock("", "WEB1", []string{forward}, false)
+	for _, tt := range []struct {
+		name, config, resolved string
+		err                    error
+		out, errs              string // "no servers" stands for that problem
+	}{
+		{"forwarded", "", forwardTo(23348), nil, output.DoctorForward("web1", 23348), ""},
+		{"another port", "", forwardTo(1), nil, "", output.DoctorNoForward("web1", 23348)},
+		{"not forwarded", "", "\nuser bob\n", nil, "", "no servers"},
+		{"ssh -G fails", "", "", errors.New("no"), "", output.ResolveFailed("web1", "")},
+		{"setup's lines too", block, forwardTo(23348), nil, output.DoctorForward("WEB1", 23348), ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			d := doctorFor(t, 23348, nil, tt.resolved)
+			d.Resolve = func(context.Context, string) (string, error) { return tt.resolved, tt.err }
+			writeFiles(t, map[string]string{d.ConfigFile: tt.config})
+			if err := writeServerKey(
+				serverKeysFolder(d.KeyFile),
+				"web1",
+				make([]byte, proto.KeySize),
+			); err != nil {
+				t.Fatal(err)
+			}
+			d.forwards(t.Context(), 23348)
+			errs := tt.errs
+			if errs == "no servers" {
+				errs = output.DoctorNoServers(d.ConfigFile)
+			}
+			if got := strings.TrimSpace(d.out.String()); got != tt.out {
+				t.Errorf("said %q, want %q", got, tt.out)
+			}
+			if got := strings.TrimSpace(d.errs.String()); got != errs {
+				t.Errorf("problems %q, want %q", got, errs)
+			}
+		})
+	}
+}
+
+// A folder of server keys that cannot be listed is a problem, and the servers
+// with setup's lines are still checked.
+func TestDoctorServerKeysNotListed(t *testing.T) {
+	t.Parallel()
+	d := doctorFor(t, 1, nil, forwardTo(1))
+	folder := serverKeysFolder(d.KeyFile)
+	writeFiles(t, map[string]string{folder: "a file, not a folder"})
+	d.forwards(t.Context(), 1)
+	if !strings.HasPrefix(d.errs.String(), "Problem: redit-local could not list "+folder+" (") ||
+		d.out.String() != output.DoctorForward("web1", 1)+"\n" {
+		t.Errorf("said %q, problems %q", d.out.String(), d.errs.String())
+	}
+}
+
 // With everything in place, every check is OK and says so; the helper takes
 // the doctor's handshake without a word.
 func TestDoctorAllOK(t *testing.T) {

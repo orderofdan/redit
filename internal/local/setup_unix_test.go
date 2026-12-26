@@ -20,15 +20,20 @@ import (
 )
 
 // realResolver is ssh -G -F config HOST with this computer's own ssh, found
-// before any fake ssh goes first on PATH; the test is skipped without one.
-func realResolver(t *testing.T, config string) func(context.Context, string) (string, error) {
+// before any fake ssh goes first on PATH, with the options given before it;
+// the test is skipped without one.
+func realResolver(
+	t *testing.T,
+	config string,
+	options ...string,
+) func(context.Context, string) (string, error) {
 	t.Helper()
 	ssh, err := exec.LookPath("ssh")
 	if err != nil {
 		t.Skip("no ssh client to read the config")
 	}
 	return func(ctx context.Context, host string) (string, error) {
-		args := []string{"-G", "-F", config, "--", host}
+		args := append(slices.Clone(options), "-G", "-F", config, "--", host)
 		//nolint:gosec // G204: the test's own ssh and config.
 		printed, resolveErr := exec.CommandContext(ctx, ssh, args...).Output()
 		return "\n" + string(printed), resolveErr
@@ -151,5 +156,29 @@ func TestSetupOddHome(t *testing.T) {
 		`RemoteForward "/home/a b/50%%off/.redit/redit-pc.sock" 127.0.0.1:23348`,
 	) {
 		t.Errorf("the config holds %q", written)
+	}
+}
+
+// Lines for several servers in a file the SSH config includes, as this
+// computer's own ssh reads them, are enough: setup asks nothing and leaves the
+// config as it was.
+func TestSetupIncludedLines(t *testing.T) {
+	included := filepath.Join(t.TempDir(), "shared")
+	config := `Include "` + included + `"` + "\n"
+	s := configCase(t, config)
+	s.Resolve = realResolver(t, s.ConfigFile)
+	s.ResolveTagged = realResolver(t, s.ConfigFile, "-P", core.SSHTag)
+	header := "Host web0 web1"
+	if tagsWork(t.Context(), SSHVersionsWithSSH) {
+		s.SSHVersions = SSHVersionsWithSSH
+		header = "Match originalhost web0,web1 !tagged " + core.SSHTag
+	}
+	writeFiles(t, map[string]string{included: header + "\n    " + forward + "\n"})
+	if status := s.Run(t.Context()); status != exitOK ||
+		s.out.String() != output.SetupUnchanged("web1")+"\n" {
+		t.Errorf("status %d, said %q, errors %q", status, s.out, s.err)
+	}
+	if got, _ := readTestFile(s.ConfigFile); string(got) != config {
+		t.Errorf("the config holds %q, want it as it was", got)
 	}
 }
