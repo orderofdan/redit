@@ -4,6 +4,10 @@ All notable user-visible changes. Format: [Keep a Changelog 1.1.0](https://keepa
 
 ## [Unreleased]
 
+### Fixed
+
+- `redit-local sessions open` finds copies in older sessions even when an earlier numbered folder is empty or missing, reports unavailable copies separately and leaves the expiry date unchanged if the editor cannot start.
+
 ### Changed
 
 - Redit's lines and docs spell the application's name Redit; commands such as `redit FILE` and `redit-local setup` stay in lower case.

@@ -232,21 +232,71 @@ func TestSessionsProblems(t *testing.T) {
 		) {
 		t.Errorf("no editor: said %q", errs)
 	}
+	if _, ok := aboutOf(t, made[2].Dir); ok {
+		t.Error("failed launch marked the old session as reopened")
+	}
 }
 
-// open starts the chosen editor on the session's copies, the test binary as
-// a fake editor, and says they are copies redit writes nothing from.
-func TestSessionsOpen(t *testing.T) { // not parallel: it sets the fake editor's variable
+func TestSessionsOldGaps(t *testing.T) {
+	t.Parallel()
 	root, made := keptFixture(t)
-	record := filepath.Join(t.TempDir(), "args")
+	dir := made[2].Dir
+	if err := os.Remove(made[2].Files[0]); err != nil {
+		t.Fatal(err)
+	}
+	second := filepath.Join(dir, "2", "motd")
+	writeFiles(t, map[string]string{second: "copy"})
+	for _, gap := range []string{"empty", "absent"} {
+		if gap == "absent" {
+			if err := os.Remove(filepath.Join(dir, "1")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		kept, err := keptFolders(root, listedAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(kept[2].files, []string{second}) ||
+			!slices.Equal(kept[2].shown.Names, []string{"motd"}) {
+			t.Errorf("%s first folder: %+v", gap, kept[2])
+		}
+	}
+}
+
+func sessionEditor(t *testing.T) (settings, record string) {
+	t.Helper()
+	record = filepath.Join(t.TempDir(), "args")
 	t.Setenv(fakeEditorOut, record)
-	settings := filepath.Join(t.TempDir(), "settings.toml")
+	settings = filepath.Join(t.TempDir(), "settings.toml")
 	writeFiles(
 		t,
 		map[string]string{
 			settings: "editor_command = ['" + strings.ReplaceAll(os.Args[0], `'`, `''`) + "']\n",
 		},
 	)
+	return settings, record
+}
+
+func openedCopies(t *testing.T, record string) []string {
+	t.Helper()
+	if !testutil.Eventually(10*time.Second, func() bool {
+		info, err := os.Stat(record)
+		return err == nil && info.Size() > 0
+	}) {
+		t.Fatal("the editor did not start")
+	}
+	starts := readStarts(t, record)
+	if len(starts) != 1 {
+		t.Fatalf("expected one editor launch, got %q", starts)
+	}
+	return starts[0]
+}
+
+// open starts the chosen editor on the session's copies, the test binary as
+// a fake editor, and says they are copies redit writes nothing from.
+func TestSessionsOpen(t *testing.T) { // not parallel: it sets the fake editor's variable
+	root, made := keptFixture(t)
+	settings, record := sessionEditor(t)
 	c, out, errs := sessionsFor(t, root, settings, "")
 	if status := c.run(t.Context(), []string{"open", "2"}); status != exitOK {
 		t.Fatalf("status %d, said %q", status, errs)
@@ -257,16 +307,8 @@ func TestSessionsOpen(t *testing.T) { // not parallel: it sets the fake editor's
 	); out.String() != want+"\n" {
 		t.Errorf("said %q, want %q", out, want)
 	}
-	// The editor is another process, which the command does not wait for.
-	if !testutil.Eventually(
-		10*time.Second,
-		func() bool { _, err := os.Stat(record); return err == nil },
-	) {
-		t.Fatal("the fake editor did not start")
-	}
-	starts := readStarts(t, record)
-	if len(starts) != 1 || len(starts[0]) != 2 || starts[0][0] != made[1].Files[0] {
-		t.Errorf("the editor got %q, want the session's copies", starts)
+	if got := openedCopies(t, record); !slices.Equal(got, made[1].Files) {
+		t.Errorf("the editor got %q, want the session's copies", got)
 	}
 	// Opening again keeps the copies 14 more days (RD-73).
 	if a, _ := aboutOf(
@@ -278,12 +320,30 @@ func TestSessionsOpen(t *testing.T) { // not parallel: it sets the fake editor's
 	}
 }
 
+func TestSessionsOpenPartial(t *testing.T) {
+	root, made := keptFixture(t)
+	settings, record := sessionEditor(t)
+	if err := os.Remove(made[1].Files[1]); err != nil {
+		t.Fatal(err)
+	}
+	c, out, errs := sessionsFor(t, root, settings, "")
+	status := c.run(t.Context(), []string{"open", "2"})
+	want := output.SessionOpened([]string{"hosts"}, programName(os.Args[0]))
+	if status != exitFailed || out.String() != want+"\n" ||
+		errs.String() != output.SessionMissing([]string{"motd"}, made[1].Dir)+"\n" {
+		t.Errorf("partial open: status %d, said %q, %q", status, out, errs)
+	}
+	if got := openedCopies(t, record); !slices.Equal(got, made[1].Files[:1]) {
+		t.Errorf("partial open: got %q", got)
+	}
+}
+
 // Opening again a folder from before RD-70 gives it an about file that
 // records only the time, so it is kept 14 more days, and its copies are still
 // found anew at each look: an editor's swap file beside one while it was
 // reopened is not taken as the copy once it is gone (RD-73).
 func TestSessionsReopenOld(t *testing.T) {
-	t.Parallel()
+	settings, record := sessionEditor(t)
 	root, made := keptFixture(t)
 	before, err := keptFolders(root, listedAt)
 	if err != nil {
@@ -291,13 +351,11 @@ func TestSessionsReopenOld(t *testing.T) {
 	}
 	swap := filepath.Join(made[2].Dir, "1", ".crontab.swp")
 	writeFiles(t, map[string]string{swap: "swap"})
-	during, err := keptFolders(root, listedAt)
-	if err != nil {
-		t.Fatal(err)
+	c, _, errs := sessionsFor(t, root, settings, "")
+	if status := c.run(t.Context(), []string{"open", "3"}); status != exitOK {
+		t.Fatalf("status %d, said %q", status, errs)
 	}
-	if err = reopen(during[2], listedAt); err != nil {
-		t.Fatal(err)
-	}
+	openedCopies(t, record)
 	if a, ok := aboutOf(
 		t,
 		made[2].Dir,

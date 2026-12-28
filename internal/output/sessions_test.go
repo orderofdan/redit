@@ -63,6 +63,21 @@ func TestSessionsLines(t *testing.T) {
 				"redit-local sessions open 2 again.",
 		},
 		{
+			"retention failed",
+			SessionRetentionFailed(
+				2,
+				`C:\s\20261224-163200-aaaaaaaa`,
+				errors.New("access is denied"),
+			),
+			`Problem: the editor started for session 2, but Redit could not extend its retention in ` +
+				`C:\s\20261224-163200-aaaaaaaa: access is denied. Copy any edits you need before the session expires.`,
+		},
+		{
+			"missing",
+			SessionMissing([]string{"hosts"}, "/tmp/session"),
+			"Problem: could not open hosts. Check the copies in /tmp/session.",
+		},
+		{
 			"open now",
 			SessionOpenNow(2),
 			"Problem: session 2 is open now. Finish it in its SSH terminal first. If no redit-local run is " +
@@ -71,7 +86,8 @@ func TestSessionsLines(t *testing.T) {
 		{
 			"no copies",
 			SessionNoCopies(2),
-			"Problem: session 2 holds no copies to open. Run redit-local sessions remove 2 to remove its folder.",
+			"Problem: no copies could be opened for session 2. Run redit-local sessions and check the " +
+				"session folder for files you need.",
 		},
 		{
 			"not there",
