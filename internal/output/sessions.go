@@ -105,6 +105,18 @@ func SessionNotMarked(number int, dir string, err error) string {
 	)
 }
 
+// SessionRetentionFailed reports a failure to extend the lifetime of copies already opened.
+func SessionRetentionFailed(number int, dir string, err error) string {
+	return problem("the editor started for session "+strconv.Itoa(number)+
+		", but Redit could not extend its retention in "+dir+": "+reason(err),
+		"Copy any edits you need before the session expires.")
+}
+
+// SessionMissing names the copies left out when only part of a session opened.
+func SessionMissing(names []string, dir string) string {
+	return problem("could not open "+List(names), "Check the copies in "+dir+".")
+}
+
 // SessionOpenNow says a session is open now, so redit-local sessions leaves
 // it alone.
 func SessionOpenNow(number int) string {
@@ -117,9 +129,8 @@ func SessionOpenNow(number int) string {
 
 // SessionNoCopies says a session's folder holds none of its copies.
 func SessionNoCopies(number int) string {
-	n := strconv.Itoa(number)
-	return problem("session "+n+" holds no copies to open",
-		"Run redit-local sessions remove "+n+" to remove its folder.")
+	return problem("no copies could be opened for session "+strconv.Itoa(number),
+		"Run redit-local sessions and check the session folder for files you need.")
 }
 
 // SessionNotThere says there is no session of that number.

@@ -90,10 +90,7 @@ func copyName(i int, p string) string {
 // Describe writes what the session is into its folder, under a new name and
 // renamed, so a reader finds it whole or not at all.
 func (s *Session) Describe(a sessionAbout) error {
-	text, err := json.Marshal(a)
-	if err == nil {
-		err = s.root.WriteFile(aboutFile+".new", text, 0o600)
-	}
+	err := stageAbout(s.root, a)
 	if err == nil {
 		err = s.root.Rename(aboutFile+".new", aboutFile)
 	}
@@ -101,6 +98,17 @@ func (s *Session) Describe(a sessionAbout) error {
 		return fmt.Errorf("describe the session: %w", err)
 	}
 	s.about = a
+	return nil
+}
+
+func stageAbout(r *os.Root, a sessionAbout) error {
+	text, err := json.Marshal(a)
+	if err == nil {
+		err = r.WriteFile(aboutFile+".new", text, 0o600)
+	}
+	if err != nil {
+		return fmt.Errorf("prepare session details: %w", err)
+	}
 	return nil
 }
 

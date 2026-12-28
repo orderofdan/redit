@@ -59,6 +59,8 @@ If you keep other sessions open on the server, as in tmux or a second window, co
 
 After a cancel, a failure or a dropped connection, your edited copies stay on this computer for 14 days. `redit-local sessions` lists them, newest first; `redit-local sessions open NUMBER` opens one session's copies in your editor again, and `redit-local sessions remove NUMBER`, or `remove all`, removes them.
 
+If some copies are missing, `redit-local sessions open NUMBER` opens the available ones, names the ones it could not open and exits with status 1. Check the session folder before removing it. Starting the editor keeps the session for another 14 days. If the editor cannot start, the expiry date stays the same.
+
 ## Commands
 
 - `redit-local run`: the helper, which waits for redit and opens files in your editor. `redit-local stop` stops it.

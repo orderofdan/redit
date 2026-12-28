@@ -3,7 +3,6 @@ package local
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/orderofdan/redit/internal/output"
+	"github.com/orderofdan/redit/internal/proto"
 )
 
 // A sessionsCmd is redit-local sessions: it lists the kept sessions under
@@ -30,10 +30,12 @@ type sessionsCmd struct {
 // A keptFolder is a kept session's folder, its copies, what it says of
 // itself, and what it is shown as.
 type keptFolder struct {
-	dir   string
-	files []string
-	about sessionAbout
-	shown output.KeptSession
+	dir       string
+	files     []string
+	available []string
+	missing   []string
+	about     sessionAbout
+	shown     output.KeptSession
 }
 
 // RunSessions is redit-local sessions [open NUMBER | remove NUMBER | remove
@@ -98,6 +100,26 @@ func (c sessionsCmd) list(kept []keptFolder) int {
 // open starts the chosen editor on a session's copies, without waiting for
 // it: they are copies, which redit writes nothing from.
 func (c sessionsCmd) open(n int, k keptFolder) int {
+	release, err := lockSessions(c.root, changeLock, true)
+	if err != nil {
+		return sayProblem(c.errs, output.FolderNotListed(c.root, err))
+	}
+	defer release()
+	r, err := os.OpenRoot(k.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return sayProblem(c.errs, output.SessionGone(n))
+	}
+	if err != nil {
+		return sayProblem(c.errs, output.FolderNotListed(k.dir, err))
+	}
+	defer func() { _ = r.Close() }()
+	return c.openCopies(n, r, readKeptIn(r, k.dir, k.shown.Began, c.now))
+}
+
+func (c sessionsCmd) openCopies(n int, r *os.Root, k keptFolder) int {
+	if k.shown.Open {
+		return sayProblem(c.errs, output.SessionOpenNow(n))
+	}
 	if len(k.files) == 0 {
 		return sayProblem(c.errs, output.SessionNoCopies(n))
 	}
@@ -105,37 +127,30 @@ func (c sessionsCmd) open(n int, k keptFolder) int {
 	if err != nil {
 		return sayProblem(c.errs, startProblem(err, c.settingsFile))
 	}
-	switch err := reopen(k, c.now); {
-	case errors.Is(err, fs.ErrNotExist):
-		return sayProblem(c.errs, output.SessionGone(n))
-	case err != nil:
+	k.about.Reopened = c.now
+	if err := stageAbout(r, k.about); err != nil {
 		return sayProblem(c.errs, output.SessionNotMarked(n, k.dir, err))
 	}
 	rule := settings.ChosenEditor()
-	if _, err := rule.Start(k.files, settings.WindowPerFile); err != nil {
-		return sayProblem(c.errs, editorProblem(err, c.settingsFile))
+	wait, startErr := rule.Start(k.files, settings.WindowPerFile)
+	if wait == nil {
+		if err := r.Remove(aboutFile + ".new"); err != nil {
+			_ = output.Say(c.errs, output.SessionNotMarked(n, k.dir, err))
+		}
+	} else {
+		go func() { _ = wait() }()
+		if err := r.Rename(aboutFile+".new", aboutFile); err != nil {
+			return sayProblem(c.errs, output.SessionRetentionFailed(n, k.dir, err))
+		}
 	}
-	return sayDone(c.out, output.SessionOpened(k.shown.Names, rule.Display))
-}
-
-// reopen notes in a session's folder that its copies were opened again now,
-// so the cleanup keeps them 14 more days (RD-73). A folder from before RD-70
-// gets an about file that says only that, and that its copies are guessed.
-func reopen(k keptFolder, now time.Time) error {
-	// So the cleanup does not remove it meanwhile, as old (RD-93).
-	release, err := lockSessions(filepath.Dir(k.dir), changeLock, true)
-	if err != nil {
-		return err
+	if startErr != nil {
+		return sayProblem(c.errs, editorProblem(startErr, c.settingsFile))
 	}
-	defer release()
-	r, err := os.OpenRoot(k.dir)
-	if err != nil {
-		return fmt.Errorf("open the session's folder: %w", err)
+	status := sayDone(c.out, output.SessionOpened(k.available, rule.Display))
+	if len(k.missing) != 0 {
+		return sayProblem(c.errs, output.SessionMissing(k.missing, k.dir))
 	}
-	defer r.Close() //nolint:errcheck // Describe renamed its file whole.
-	a := k.about
-	a.Reopened = now
-	return describeIn(r, a)
+	return status
 }
 
 func (c sessionsCmd) remove(ctx context.Context, n int, k keptFolder) int {
@@ -214,12 +229,16 @@ func keptFolders(root string, now time.Time) ([]keptFolder, error) {
 // one without it made in the last minute is taken as open, as one being made
 // has none for a moment.
 func readKept(dir string, made, now time.Time) keptFolder {
-	k := keptFolder{dir: dir, shown: output.KeptSession{Began: made}}
 	r, err := os.OpenRoot(dir)
 	if err != nil {
-		return k
+		return keptFolder{dir: dir, shown: output.KeptSession{Began: made}}
 	}
 	defer r.Close() //nolint:errcheck // read only.
+	return readKeptIn(r, dir, made, now)
+}
+
+func readKeptIn(r *os.Root, dir string, made, now time.Time) keptFolder {
+	k := keptFolder{dir: dir, shown: output.KeptSession{Began: made}}
 	a, ok := aboutIn(r)
 	if !ok {
 		k.shown.Open = now.Sub(made) < time.Minute
@@ -232,10 +251,13 @@ func readKept(dir string, made, now time.Time) keptFolder {
 	for i, p := range a.Paths {
 		name := copyName(i, p)
 		if a.Guessed {
-			name = path.Join(strconv.Itoa(i+1), p)
+			name = p
 		}
 		if info, err := r.Lstat(name); err == nil && info.Mode().IsRegular() {
 			k.files = append(k.files, filepath.Join(dir, filepath.FromSlash(name)))
+			k.available = append(k.available, path.Base(p))
+		} else {
+			k.missing = append(k.missing, path.Base(p))
 		}
 		k.shown.Names = append(k.shown.Names, path.Base(p))
 	}
@@ -250,18 +272,20 @@ func readKept(dir string, made, now time.Time) keptFolder {
 // first regular file in each numbered folder, in their numbers' order.
 func oldCopies(r *os.Root) []string {
 	var names []string
-	for i := 1; ; i++ {
-		entries, err := fs.ReadDir(r.FS(), strconv.Itoa(i))
-		if err != nil { // past the last one
-			return names
+	for i := 1; i <= proto.MaxFiles; i++ {
+		dir := strconv.Itoa(i)
+		entries, err := fs.ReadDir(r.FS(), dir)
+		if err != nil {
+			continue
 		}
 		for _, e := range entries {
 			if e.Type().IsRegular() {
-				names = append(names, e.Name())
+				names = append(names, path.Join(dir, e.Name()))
 				break
 			}
 		}
 	}
+	return names
 }
 
 // editorProblem says why the editor did not start: its own problem when it
