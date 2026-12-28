@@ -45,8 +45,8 @@ pathAdvice() {
 		fi
 		;;
 	esac
-	if grep -qs '\.local/bin' "$HOME/$profile"; then
-		echo "Next: ~/$profile puts ~/.local/bin on your PATH; $after."
+	if grep -Eqs '^[[:space:]]*(export[[:space:]]+)?PATH=[^#]*\.local/bin([:"[:space:]]|$)' "$HOME/$profile"; then
+		echo "Next: ~/$profile mentions ~/.local/bin in PATH. Please $after and check with command -v redit-local."
 		return
 	fi
 	echo "Next: ~/.local/bin is not on your PATH. Run this line, then $after:"
@@ -77,6 +77,8 @@ main() {
 	fi
 	name=redit-local-$os-$arch
 	dir=$HOME/.local/bin
+	[ ! -d "$dir/redit-local" ] ||
+		problem "$dir/redit-local is a folder. Move it aside, then run this again."
 
 	tmp=$(mktemp -d) || problem "making a temporary folder failed. Check that TMPDIR, or /tmp, is a folder you can write to, then run this again."
 	trap 'rm -rf "$tmp" "$dir/.redit-local.new"' EXIT
@@ -94,7 +96,8 @@ main() {
 	mkdir -p "$dir" &&
 		cp "$tmp/$name" "$dir/.redit-local.new" &&
 		chmod 755 "$dir/.redit-local.new" &&
-		mv -f "$dir/.redit-local.new" "$dir/redit-local" ||
+		mv -f "$dir/.redit-local.new" "$dir/redit-local" &&
+		[ -f "$dir/redit-local" ] && [ -x "$dir/redit-local" ] ||
 		problem "installing $dir/redit-local failed. Check that you can write to $dir, then run this again."
 	echo "Installed: $dir/redit-local."
 	case :$PATH: in

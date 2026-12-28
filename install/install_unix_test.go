@@ -155,8 +155,14 @@ func TestShellInstalls(t *testing.T) {
 		},
 		{
 			name: "Debian's profile", run: shellRun{shell: "bash"},
-			files:  map[string]string{".profile": "PATH=\"$HOME/.local/bin:$PATH\"\n"},
-			advice: "Next: ~/.profile puts ~/.local/bin on your PATH; " + after + ".\n",
+			files: map[string]string{".profile": "PATH=\"$HOME/.local/bin:$PATH\"\n"},
+			advice: "Next: ~/.profile mentions ~/.local/bin in PATH. Please " + after +
+				" and check with command -v redit-local.\n",
+		},
+		{
+			name: "commented PATH", run: shellRun{shell: "bash"},
+			files:  map[string]string{".profile": "  # export PATH=$HOME/.local/bin:$PATH\n"},
+			advice: advice(".profile"),
 		},
 		{name: "sha256sum", run: shellRun{shell: "zsh", hasher: "sha256sum", pathHasBin: true}},
 		{name: "shasum", run: shellRun{shell: "zsh", hasher: "shasum", pathHasBin: true}},
@@ -185,6 +191,21 @@ func TestShellInstalls(t *testing.T) {
 			empty(t, bin, "redit-local")
 		})
 	}
+}
+
+func TestShellDestinationFolder(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	dir := filepath.Join(home, ".local", "bin", "redit-local")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, err := newRelease(t).shell(t, shellRun{home: home, shell: "bash"})
+	if err == nil || !strings.Contains(out, dir+" is a folder") ||
+		strings.Contains(out, "Installed:") {
+		t.Fatalf("install.sh said %q, %v", out, err)
+	}
+	empty(t, dir)
 }
 
 // fakeUname is a uname that says the system and processor given.
